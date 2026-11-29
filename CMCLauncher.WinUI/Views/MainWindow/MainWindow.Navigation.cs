@@ -4,6 +4,7 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -53,8 +54,7 @@ public sealed partial class MainWindow
     DispatcherTimer? sidebarAnimator;
     double sidebarScale = 1;
     string profileButtonLabel = "还未添加账号";
-    MenuFlyout? collapsedSubmenuFlyout;
-    string? collapsedSubmenuKey;
+    MenuFlyout? collapsedSubmenu;
 
     // 侧栏只构建一次；页面正文按需重建，选中态由 SyncNavigation 单独同步。
     void BuildNavigation()
@@ -95,6 +95,16 @@ public sealed partial class MainWindow
         (string Title, string Glyph, string Page)[] children
     )
     {
+        var menu = new MenuFlyout
+        {
+            Placement = FlyoutPlacementMode.Right,
+            ShouldConstrainToRootBounds = true,
+        };
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(collapsedSubmenu, menu))
+                collapsedSubmenu = null;
+        };
         Button root = null!;
         root = NavButton(
             title,
@@ -104,7 +114,13 @@ public sealed partial class MainWindow
             {
                 if (sidebarCollapsed)
                 {
-                    ToggleCollapsedSubmenu(key, root, children);
+                    var wasOpen = ReferenceEquals(collapsedSubmenu, menu);
+                    CloseCollapsedSubmenu();
+                    if (!wasOpen)
+                    {
+                        collapsedSubmenu = menu;
+                        menu.ShowAt(root);
+                    }
                     return;
                 }
                 expandedNavigation = expandedNavigation == key ? "" : key;
@@ -126,26 +142,39 @@ public sealed partial class MainWindow
                 description.Margin = new Thickness(11, 10, 0, 4);
                 description.Foreground = Brush("CommunityResourcesHeading");
                 submenu.Children.Add(description);
+                menu.Items.Add(new MenuFlyoutSeparator());
+                var heading = new MenuFlyoutItem { IsEnabled = false, FontSize = 11 };
+                menu.Opening += (_, _) => heading.Text = Ui("Community resources");
+                menu.Items.Add(heading);
             }
+            void Navigate()
+            {
+                CloseCollapsedSubmenu();
+                if (
+                    page == child.Page
+                    && expandedNavigation == key
+                    && (page != "version-settings" || kind == "overview")
+                )
+                    return;
+                page = child.Page;
+                if (page == "version-settings")
+                    kind = "overview";
+                expandedNavigation = key;
+                Render();
+            }
+            var item = new MenuFlyoutItem
+            {
+                Icon = new FontIcon { Glyph = child.Glyph, FontSize = 15 },
+            };
+            item.Click += (_, _) => Navigate();
+            menu.Items.Add(item);
             var button = NavButton(
                 child.Title,
                 child.Glyph,
                 child.Page,
-                () =>
-                {
-                    if (
-                        page == child.Page
-                        && expandedNavigation == key
-                        && (page != "version-settings" || kind == "overview")
-                    )
-                        return;
-                    page = child.Page;
-                    if (page == "version-settings")
-                        kind = "overview";
-                    expandedNavigation = key;
-                    Render();
-                }
+                Navigate
             );
+            menu.Opening += (_, _) => item.Text = Ui(child.Title);
             button.Padding = new Thickness(11, 2, 8, 2);
             button.MinHeight = 27;
             button.Height = 28;
@@ -363,82 +392,14 @@ public sealed partial class MainWindow
         {
             RuntimeLog.Write("WARN", "Sidebar state save: " + ex.Message);
         }
-        if (!sidebarCollapsed)
-            CloseCollapsedSubmenu();
         SyncSidebarCollapse(true);
-    }
-
-    // 折叠态下一级菜单仅显示图标，点击时通过浮动菜单展示并跳转二级入口。
-    void ToggleCollapsedSubmenu(
-        string key,
-        Button anchor,
-        (string Title, string Glyph, string Page)[] children
-    )
-    {
-        if (collapsedSubmenuFlyout != null && collapsedSubmenuKey == key)
-        {
-            CloseCollapsedSubmenu();
-            return;
-        }
-        CloseCollapsedSubmenu();
-        var menu = new MenuFlyout
-        {
-            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom,
-            ShouldConstrainToRootBounds = true,
-        };
-        foreach (var child in children)
-        {
-            if (key == "downloads" && child.Page == "download-mod")
-            {
-                menu.Items.Add(new MenuFlyoutSeparator());
-                var heading = new MenuFlyoutItem
-                {
-                    Text = Ui("Community resources"),
-                    IsEnabled = false,
-                    FontSize = 11,
-                };
-                menu.Items.Add(heading);
-            }
-            var item = new MenuFlyoutItem
-            {
-                Text = Ui(child.Title),
-                Icon = new FontIcon { Glyph = child.Glyph, FontSize = 15 },
-            };
-            item.Click += (_, _) =>
-            {
-                if (
-                    page == child.Page
-                    && expandedNavigation == key
-                    && (page != "version-settings" || kind == "overview")
-                )
-                {
-                    CloseCollapsedSubmenu();
-                    return;
-                }
-                page = child.Page;
-                if (page == "version-settings")
-                    kind = "overview";
-                expandedNavigation = key;
-                CloseCollapsedSubmenu();
-                Render();
-            };
-            menu.Items.Add(item);
-        }
-        collapsedSubmenuFlyout = menu;
-        collapsedSubmenuKey = key;
-        menu.ShowAt(anchor);
-    }
-
-    void CloseCollapsedSubmenu()
-    {
-        collapsedSubmenuFlyout?.Hide();
-        collapsedSubmenuFlyout = null;
-        collapsedSubmenuKey = null;
     }
 
     void SyncSidebarCollapse(bool animate)
     {
         var collapsed = sidebarCollapsed;
+        if (!collapsed)
+            CloseCollapsedSubmenu();
         var to = ScaledSidebarBaseWidth;
         if (!animate || !pageFrameReady || !systemUi.AnimationsEnabled)
         {
@@ -479,6 +440,13 @@ public sealed partial class MainWindow
         timer.Start();
     }
 
+    void CloseCollapsedSubmenu()
+    {
+        var menu = collapsedSubmenu;
+        collapsedSubmenu = null;
+        menu?.Hide();
+    }
+
     // 折叠态下同步导航元素显隐：隐藏文字标签、展开箭头与子菜单，图标保持原位居中。
     void ApplySidebarVisuals(bool collapsed)
     {
@@ -489,6 +457,8 @@ public sealed partial class MainWindow
         {
             if (button.Content is not Grid row)
                 continue;
+            if (button.Tag is string key && key.StartsWith("root:", StringComparison.Ordinal))
+                button.Padding = collapsed ? new Thickness(0, 3, 0, 3) : new Thickness(10, 3, 8, 3);
             if (collapsed)
             {
                 row.ColumnSpacing = 0;
@@ -528,6 +498,10 @@ public sealed partial class MainWindow
             : ScrollBarVisibility.Auto;
         NavigationScroll.HorizontalScrollBarVisibility = horizontalVisibility;
         NavigationScroll.HorizontalScrollMode = collapsed ? ScrollMode.Disabled : ScrollMode.Auto;
+        if (collapsed)
+            NavigationScroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        else
+            NavigationScroll.ClearValue(Control.HorizontalContentAlignmentProperty);
         TitleLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         ApplyToggleButtonCollapse(collapsed);
         ApplyTaskManagerCollapse(collapsed);
@@ -536,6 +510,10 @@ public sealed partial class MainWindow
 
     void ApplyToggleButtonCollapse(bool collapsed)
     {
+        SidebarToggle.HorizontalContentAlignment = collapsed
+            ? HorizontalAlignment.Stretch
+            : HorizontalAlignment.Left;
+        SidebarToggle.Padding = collapsed ? new Thickness(0, 2, 0, 2) : new Thickness(10, 2, 10, 2);
         SidebarToggleRow.ColumnDefinitions.Clear();
         if (collapsed)
         {
@@ -565,6 +543,9 @@ public sealed partial class MainWindow
 
     void ApplyTaskManagerCollapse(bool collapsed)
     {
+        TaskManagerButton.Padding = collapsed
+            ? new Thickness(0, 8, 0, 8)
+            : new Thickness(10, 8, 10, 8);
         TaskManagerLabel.Visibility = collapsed
             ? Visibility.Collapsed
             : Visibility.Visible;
