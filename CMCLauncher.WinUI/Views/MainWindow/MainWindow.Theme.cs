@@ -80,9 +80,8 @@ public sealed partial class MainWindow
         {
             if (!micaEnabled)
                 return c;
-            // Keep the foreground readable over a bright or dark desktop.
-            c.A = Math.Max(GlassSurface(c).A, lightTheme ? (byte)224 : (byte)232);
-            return c;
+            // 玻璃透明度完全由"不透明度"设置支配：0% 完全透明透出桌面，100% 完全不透明。
+            return GlassSurface(c);
         }
         // Win7 Aero 风格：在透明玻璃之上叠加顶部弧形高光，模拟 Aero 的窗框反光。
         // 仅当液态玻璃开启且 GlassStyle=="aero" 时显示；深色主题反光更明显。

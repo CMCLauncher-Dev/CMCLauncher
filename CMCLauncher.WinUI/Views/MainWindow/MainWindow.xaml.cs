@@ -240,6 +240,10 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         InitializeCaptionButtons();
         InitializeFullClientFrame();
+        // 启动即挂透明背景，不等 Activated 事件：激活前默认系统材质在分层窗口
+        // 路径下会退化为不透明白底。真正提升液态玻璃由 ApplyBackdrop 接管。
+        if (!Verifying)
+            SystemBackdrop = new TransparentBackdrop();
         Activated += InitializeVisibleBackdrop;
         // Frame 加载前先缓存正文，等它准备好后再执行首次导航。
         var startupUpdateChecked = false;

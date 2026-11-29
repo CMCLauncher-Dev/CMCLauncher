@@ -117,11 +117,13 @@ public sealed partial class MainWindow
                 stableBackdrop = SystemBackdrop;
                 if (glass)
                     check(
-                        WindowBackground.Color.A >= (lightTheme ? 224 : 232)
+                        WindowBackground.Color.A == (byte)Math.Round(
+                            Math.Clamp(store.Config.Settings.GlassOpacityPercent, 0, 100) * 255 / 100.0
+                        )
                             && Sidebar.Parent is Microsoft.UI.Xaml.Controls.Panel contentGrid
                             && ReferenceEquals(contentGrid.Background, WindowBackground)
                             && CaptionClose.Visibility == Microsoft.UI.Xaml.Visibility.Visible,
-                        "glass keeps its theme tint on the visible content background and retains custom caption buttons"
+                        "glass maps its opacity onto the visible content background and retains custom caption buttons: " + store.Config.Settings.GlassOpacityPercent
                     );
                 CustomTitleBar.UpdateLayout();
                 var closeEdge = CaptionClose.TransformToVisual(CustomTitleBar).TransformPoint(

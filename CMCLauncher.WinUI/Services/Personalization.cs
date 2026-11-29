@@ -108,6 +108,7 @@ public sealed partial class MainWindow
     }
 
     bool startupGlassSuspended;
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? backdropUnlockTimer;
     bool GlassActive => store.Config.Settings.MicaEffect && !startupGlassSuspended;
 
     void InitializeVisibleBackdrop(object sender, WindowActivatedEventArgs args)
@@ -122,11 +123,19 @@ public sealed partial class MainWindow
         ApplyTheme();
         CompositionTarget.Rendering += CompleteVisibleBackdrop;
         Closed += (_, _) => CompositionTarget.Rendering -= CompleteVisibleBackdrop;
+        // 兜底：若首次渲染回调被延迟（窗口失焦/无合成活动），超时后强制恢复玻璃，
+        // 避免启动挂起永久停留在不透明白底上，让透明度设置始终生效。
+        backdropUnlockTimer = DispatcherQueue.CreateTimer();
+        backdropUnlockTimer.Interval = TimeSpan.FromMilliseconds(500);
+        backdropUnlockTimer.Tick += (_, _) => CompleteVisibleBackdrop(null, null!);
+        backdropUnlockTimer.Start();
+        Closed += (_, _) => backdropUnlockTimer?.Stop();
     }
 
     void CompleteVisibleBackdrop(object? sender, object args)
     {
         CompositionTarget.Rendering -= CompleteVisibleBackdrop;
+        backdropUnlockTimer?.Stop();
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             if (Content == null)
