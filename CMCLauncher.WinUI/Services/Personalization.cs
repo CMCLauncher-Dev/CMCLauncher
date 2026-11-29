@@ -455,6 +455,21 @@ public sealed partial class MainWindow
         };
         showScrollBars.Toggled += async (_, _) =>
         {
+            // 关键守卫：同步期间忽略控件事件，避免"装载配置 → 控件反写 → 覆盖配置"的循环。
+            //
+            // syncingAppearanceControls 标志用于区分布局中的两类 Toggled 触发：
+            //   1) 真正的用户操作  —— 用户在界面上拨动开关，需要把新值写入配置并持久化；
+            //   2) 程序化同步操作  —— 启动装载设置、应用外观预设、恢复设置等场景会主动给
+            //      IsOn 赋值（见 presetNames.SelectionChanged 中 syncingAppearanceControls=true
+            //      包住的同步块），赋值瞬间控件会再触发一次 Toggled。
+            //
+            // 若这里不拦截第 2 类触发，程序同步就会被当成用户操作回写配置，出现两个 bug：
+            //   - 反馈循环：同步块内逐个写控件时，每次触发又会反写 settings 并再次 ApplyPersonalization，
+            //     导致界面反复刷新、甚至把刚同步的过半值存成最终结果；
+            //   - 过期值覆盖：启动异步装载时初始 IsOn 是按默认值赋的，若用户还没碰过设置，
+            //     该事件会把默认值写回并覆盖磁盘上真正保存过的用户设置。
+            //
+            // 因此同步期间直接跳过，等 finally 把标志复位后，后续真实的用户操作才会进入写入分支。
             if (syncingAppearanceControls)
                 return;
             settings.ShowScrollBars = showScrollBars.IsOn;
@@ -497,6 +512,10 @@ public sealed partial class MainWindow
         opacitySaveTimer.Tick += async (_, _) => await SaveAppearance();
         glassOpacity.ValueChanged += (_, args) =>
         {
+            // 与 showScrollBars.Toggled 的守卫同源：同步块会设置 glassOpacity.Value，
+            // 用预设中的不透明度还原滑杆，赋值即触发本事件，必须拦截以防把装载值写回配置。
+            // !double.IsFinite 额外过滤滑杆暂时产生的 NaN/Infinity（如同步期间布局未稳），
+            // 避免把非法数值存进 if. 只有两项都通过后才是真实的用户拖动分支。
             if (syncingAppearanceControls || !double.IsFinite(args.NewValue))
                 return;
             settings.GlassOpacityPercent = (int)Math.Round(Math.Clamp(args.NewValue, 0, 100));
@@ -582,6 +601,9 @@ public sealed partial class MainWindow
         };
         showGlassCardBorders.Toggled += async (_, _) =>
         {
+            // 与 showScrollBars.Toggled 的守卫同源：同步块赋值 showGlassCardBorders.IsOn
+            // 还原卡片描边开关时触发本事件；跳过程序性触发后，卡片主题重刷(ApplyCardTheme)
+            // 只发生在用户真实切换时，避免载入预设瞬间对每张卡片无谓地重复重刷。
             if (syncingAppearanceControls)
                 return;
             settings.ShowGlassCardBorders = showGlassCardBorders.IsOn;
@@ -975,6 +997,9 @@ public sealed partial class MainWindow
             }
             finally
             {
+                // 同步块结束后复位标志：此后控件事件再触发才会被视为"用户操作"，
+                // 写入 settings 并持久化。复位用 finally 保证无论中间赋值是否抛异常，
+                // 标志都不会残留为 true，否则设置页的所有控件将被永久静默。
                 syncingAppearanceControls = false;
             }
         };
@@ -1062,6 +1087,9 @@ public sealed partial class MainWindow
 
     async Task SaveAppearance()
     {
+        // 同步期间不做持久化与应用：控件反写都被各事件守卫拦下，正常不会走到这里；
+        // 此守卫兜住其他仍在同步期触发的保存路径，确保磁盘上始终落盘最新且一致的
+        // 用户设置，而不是装载过程中的中间状态。
         if (syncingAppearanceControls)
             return;
         ApplyPersonalization();

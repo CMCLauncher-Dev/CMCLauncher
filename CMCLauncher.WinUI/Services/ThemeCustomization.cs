@@ -353,6 +353,16 @@ public sealed partial class MainWindow
 
     // 原生与自定义选项固定保留，JSON 主题按目录内容加入中间。
     string[] ColorPresetIds => ["native", .. themeCatalog.Presets.Select(p => p.Id), "custom"];
+    // 外观控件同步守卫标志，定义在 ThemeCustomization.cs、用法在 Personalization.cs，
+    // 两个文件同属 MainWindow 的 partial 类，故共享同一字段。
+    // 它是"装载配置 → 控件反写 → 覆盖配置"反馈循环的唯一闸门（机制见
+    // Personalization.cs 中 showScrollBars.Toggled 的详细注释）。引用它的处理器：
+    //   - 本文件 theme/colorPreset 下拉（ThemeEditor 里的 'Preset' 下拉框）；
+    //   - Personalization.cs 中 theme / micaEffect / glassStyle / showGlassCardBorders /
+    //     glassOpacity / blurBackground / showScrollBars 全部外观控件的事件处理器，
+    //     以及 SaveAppearance() 的保存入口。
+    // 注意：标志只在 Personalization.cs 的 presetNames.SelectionChanged（应用预设/恢复
+    // 设置）同步块里置位与复位，宿主必须用自己的赋值来触发本文件的控件事件。
     bool syncingAppearanceControls;
 
     int ColorPresetIndex(string id)
@@ -482,6 +492,10 @@ public sealed partial class MainWindow
                 preset.SelectedIndex == ColorPresetIndex("custom")
                     ? Visibility.Visible
                     : Visibility.Collapsed;
+            // 与 showScrollBars.Toggled 同样的守卫（机制见 Personalization.cs 详细注释）：
+            // 同步块会设置本下拉框 SelectedIndex 还原"预设"选择（colorPreset），赋值瞬间
+            // 触发本事件；此处拦截程序性触发，只放行用户真实的选择，避免预设装载时
+            // ColorPreset 被中间值覆盖。SelectedIndex < 0 兜住列表尚无合法选项时的空选。
             if (syncingAppearanceControls || preset.SelectedIndex < 0)
                 return;
             // 切换色板预设只改颜色，不再改写字号/缩放等排版，避免导航栏随预设跳变。
