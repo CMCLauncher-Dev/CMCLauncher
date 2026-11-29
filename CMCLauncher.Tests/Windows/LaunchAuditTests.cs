@@ -66,8 +66,8 @@ static class LaunchAuditTests
             return 0;
         }
         var report = args[Array.IndexOf(args, "--audit-report") + 1];
-        var natives = args.Single(a => a.StartsWith("-Djava.library.path="))[
-            "-Djava.library.path=".Length..
+        var natives = args.Single(a => a.StartsWith("-Dorg.lwjgl.librarypath="))[
+            "-Dorg.lwjgl.librarypath=".Length..
         ];
         File.WriteAllText(
             report,
@@ -166,7 +166,7 @@ static class LaunchAuditTests
             {
                 new JsonObject
                 {
-                    ["name"] = "fixture:lib:1",
+                    ["name"] = "org.lwjgl:lwjgl:3.1.6",
                     ["downloads"] = new JsonObject
                     {
                         ["artifact"] = Artifact("library", library, "fixture/lib.jar"),
@@ -180,7 +180,7 @@ static class LaunchAuditTests
                 },
                 new JsonObject
                 {
-                    ["name"] = "fixture:lib:1",
+                    ["name"] = "org.lwjgl:lwjgl:3.1.6",
                     ["downloads"] = new JsonObject
                     {
                         ["artifact"] = Artifact("library", library, "fixture/lib.jar"),
@@ -190,6 +190,7 @@ static class LaunchAuditTests
             ["arguments"] = new JsonObject
             {
                 ["jvm"] = new JsonArray(
+                    "-Djava.library.path=${game_directory}",
                     "-DignoreList=client-extra,${version_name}.jar",
                     "-p",
                     "${library_directory}/a.jar${classpath_separator}${library_directory}/a.jar"
@@ -244,6 +245,10 @@ static class LaunchAuditTests
                 "Native preparation must finish and honor exclusions before process start"
             );
             var arguments = report["arguments"].Items().Select(a => a.ToString()).ToArray();
+            Check(
+                arguments.Contains("-Djava.library.path=" + instance.Directory),
+                "The LWJGL search path must coexist with the profile's Java library path"
+            );
             Check(
                 arguments.Contains("-DignoreList=client-extra,Renamed Pack.jar,1.21.1.jar"),
                 "Renamed pack client exclusion"

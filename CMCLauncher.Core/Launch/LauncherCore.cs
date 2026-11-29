@@ -1953,6 +1953,19 @@ public sealed partial class LauncherCore : IDisposable
                 );
         if (!jvm.Any(a => a.StartsWith("-Djava.library.path=", StringComparison.Ordinal)))
             jvm.Add("-Djava.library.path=" + natives);
+        // Legacy LWJGL 3 profiles extract classifier archives outside the classpath.
+        // Point LWJGL at those files directly, even when the profile sets java.library.path.
+        const string lwjglLibraryPath = "-Dorg.lwjgl.librarypath";
+        if (
+            !result.Concat(jvm).Any(a =>
+                a == lwjglLibraryPath || a.StartsWith(lwjglLibraryPath + "=", StringComparison.Ordinal)
+            )
+            && EffectiveLibraries(version).Any(lib =>
+                lib.S("name").StartsWith("org.lwjgl:lwjgl:", StringComparison.Ordinal)
+                && NativeArchive(lib) != null
+            )
+        )
+            jvm.Add(lwjglLibraryPath + "=" + natives);
         if (
             !jvm.Any(a =>
                 a is "-cp" or "-classpath" or "--class-path"

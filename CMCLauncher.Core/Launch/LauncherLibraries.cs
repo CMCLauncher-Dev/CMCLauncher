@@ -18,6 +18,12 @@ public sealed partial class LauncherCore
         lib["natives"]?.S(MinecraftPlatform.OsName)
             .Replace("${arch}", Environment.Is64BitProcess ? "64" : "32") ?? "";
 
+    static JsonNode? NativeArchive(JsonNode lib)
+    {
+        var classifier = NativeClassifier(lib);
+        return classifier.Length > 0 ? lib["downloads"]?["classifiers"]?[classifier] : null;
+    }
+
     // Select the platform first. Some manifests list the same coordinate for
     // multiple OSes, then repeat it to declare a separate native archive.
     internal static IReadOnlyList<JsonNode> EffectiveLibraries(JsonNode version) =>
@@ -50,10 +56,9 @@ public sealed partial class LauncherCore
         var downloads = libraries.Select((lib, index) =>
         {
             var key = LibraryCoordinateKey(lib);
-            var classifier = NativeClassifier(lib);
             var artifact = lib["downloads"]?["artifact"];
             var includeArtifact = (artifact != null || lib["downloads"] == null) && (transferFile != null || artifactKeys.Add(key));
-            var native = classifier.Length > 0 ? lib["downloads"]?["classifiers"]?[classifier] : null;
+            var native = NativeArchive(lib);
             return (lib, index, includeArtifact, artifact, native);
         }).ToArray();
         var done = 0;
