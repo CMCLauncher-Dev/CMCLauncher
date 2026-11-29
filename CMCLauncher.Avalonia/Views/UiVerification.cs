@@ -915,6 +915,47 @@ public sealed partial class MainWindow
         session.Store.Config.Settings.UiMenuScale = originalMenuScale;
         ApplyNavigationMetrics();
         checks.Add("PASS menu scaling preserves WinUI sidebar and row proportions");
+        var collapseClick = new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent);
+        sidebarToggle.RaiseEvent(collapseClick);
+        if (!session.Store.Config.Settings.SidebarCollapsed
+            || navigationGroups.Values.Any(group => group.IsExpanded)
+            || navigationVisuals["root:settings"].Label.IsVisible
+            || sidebarBrandLabel.IsVisible)
+            throw new IOException("Collapsed sidebar must leave only the aligned navigation icons.");
+        navigationButtons["root:settings"].RaiseEvent(
+            new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (collapsedNavigationMenu is not { IsOpen: true, Placement: PlacementMode.Right } menu
+            || menu.Items.Count != LauncherNavigation.Groups.Single(group => group.Key == "settings").Entries.Count)
+            throw new IOException("Collapsed settings did not open its submenu on the right.");
+        menu.Hide();
+        await Navigate("appearance");
+        var sidebarVisibility = pageContent.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(control => Equals(control.Tag, "show-sidebar-toggle"));
+        sidebarVisibility.IsChecked = false;
+        if (sidebarToggle.IsVisible || !session.Store.Config.Settings.SidebarCollapsed)
+            throw new IOException("Hiding the sidebar button changed the collapse state.");
+        sidebarVisibility.IsChecked = true;
+        for (var attempt = 0; attempt < 40 && !sidebarToggle.IsEnabled; attempt++)
+            await Task.Delay(25);
+        sidebarToggle.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (session.Store.Config.Settings.SidebarCollapsed || !sidebarBrandLabel.IsVisible)
+            throw new IOException("Re-enabling the sidebar button did not restore access to expansion.");
+        await session.Save();
+        checks.Add("PASS collapsed sidebar, right-aligned submenus and visibility settings");
+        var opacityControls = pageContent.GetVisualDescendants().OfType<NumericUpDown>().ToArray();
+        var cardOpacity = opacityControls.Single(control => Equals(control.Tag, "card-opacity"));
+        var selectionOpacity = opacityControls.Single(control => Equals(control.Tag, "selected-item-opacity"));
+        var previousCardOpacity = cardOpacity.Value;
+        var previousSelectionOpacity = selectionOpacity.Value;
+        cardOpacity.Value = 65;
+        selectionOpacity.Value = 70;
+        if (Math.Abs(cardSurfaceBrush.Opacity - .65) > .001
+            || navigationVisuals.Values.Where(visual => visual.Selected)
+                .Any(visual => Math.Abs(visual.Background.Opacity - .70) > .001))
+            throw new IOException("Opacity controls did not update the current page and navigation.");
+        cardOpacity.Value = previousCardOpacity;
+        selectionOpacity.Value = previousSelectionOpacity;
+        checks.Add("PASS card and selection opacity preview");
         await Navigate("settings");
         var headings = pageContent
             .GetVisualDescendants()

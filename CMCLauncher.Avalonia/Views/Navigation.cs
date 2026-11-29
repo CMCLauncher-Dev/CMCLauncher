@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 
@@ -52,6 +53,11 @@ public sealed partial class MainWindow
         previousPage;
 
     Button? taskNavigationButton;
+    Button sidebarToggle = null!;
+    ScrollViewer sidebarScroll = null!;
+    StackPanel sidebarBrand = null!;
+    TextBlock sidebarBrandLabel = null!;
+    MenuFlyout? collapsedNavigationMenu;
     Border? taskCountBadge;
     TextBlock? taskCountText;
 
@@ -84,19 +90,54 @@ public sealed partial class MainWindow
         var menuScale = settings.UiMenuScale;
         var fontScale = settings.UiFontSize / 14;
         var factor = Math.Max(menuScale, fontScale);
+        var collapsed = settings.SidebarCollapsed;
         if (scaling.Child is Grid shell)
-            shell.ColumnDefinitions[0].Width = new GridLength(204 * factor);
+            shell.ColumnDefinitions[0].Width = new GridLength((collapsed ? 60 : 204) * factor);
+        sidebarToggle.IsVisible = settings.ShowSidebarToggle;
+        sidebarToggle.Height = 32 * factor;
+        sidebarBrand.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        sidebarBrandLabel.IsVisible = !collapsed;
+        sidebarBrandLabel.Foreground = Foreground;
+        if (sidebarToggle.Content is global::Avalonia.Controls.Shapes.Path toggleIcon)
+            toggleIcon.Stroke = Foreground;
+        sidebarScroll.HorizontalScrollBarVisibility = collapsed
+            ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         foreach (var (key, visual) in navigationVisuals)
         {
             var child = !key.StartsWith("root:");
+            var iconOnly = collapsed && !child;
             visual.Button.Height = (child ? 28 : 32) * factor;
             visual.Button.MinHeight = (child ? 27 : 30) * factor;
             visual.Button.Padding = child
                 ? new Thickness(11 * menuScale, 2 * menuScale, 8 * menuScale, 2 * menuScale)
-                : new Thickness(10 * menuScale, 3 * menuScale, 8 * menuScale, 3 * menuScale);
+                : new Thickness(iconOnly ? 0 : 10 * menuScale, 3 * menuScale, iconOnly ? 0 : 8 * menuScale, 3 * menuScale);
             visual.Label.FontSize = 14 * fontScale;
             visual.Icon.Width = 18 * fontScale;
             visual.Icon.Height = (key == "root:more" ? 5 : 18) * fontScale;
+            if (!child && visual.Button.Content is Grid row)
+            {
+                row.ColumnSpacing = iconOnly ? 0 : 9;
+                row.ColumnDefinitions[0].Width = new GridLength(iconOnly ? 0 : 4);
+                row.ColumnDefinitions[1].Width = iconOnly ? GridLength.Star : new GridLength(18);
+                row.ColumnDefinitions[2].Width = iconOnly ? new GridLength(0) : GridLength.Star;
+                row.ColumnDefinitions[3].Width = new GridLength(iconOnly ? 0 : 14);
+                visual.Indicator.IsVisible = visual.Label.IsVisible = !iconOnly;
+                if (row.Children.LastOrDefault() is global::Avalonia.Controls.Shapes.Path { Tag: "chevron" } chevron)
+                    chevron.IsVisible = !iconOnly;
+            }
+        }
+        if (taskNavigationButton is { Content: Grid taskRow } tasks)
+        {
+            tasks.Padding = new Thickness(collapsed ? 0 : 10, 8);
+            taskRow.ColumnSpacing = collapsed ? 0 : 10;
+            taskRow.ColumnDefinitions[0].Width = collapsed ? GridLength.Star : new GridLength(16);
+            taskRow.ColumnDefinitions[1].Width = collapsed ? new GridLength(0) : GridLength.Star;
+            taskRow.ColumnDefinitions[2].Width = collapsed ? new GridLength(0) : GridLength.Auto;
+            taskRow.Children.OfType<TextBlock>().Single().IsVisible = !collapsed;
+            Grid.SetColumn(taskCountBadge!, collapsed ? 0 : 2);
+            taskCountBadge!.HorizontalAlignment = collapsed ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+            taskCountBadge.VerticalAlignment = collapsed ? VerticalAlignment.Top : VerticalAlignment.Center;
+            taskCountBadge.Margin = collapsed ? new Thickness(0, -8, 0, 0) : new Thickness(0);
         }
         RefreshTaskNavigation();
     }
@@ -108,6 +149,7 @@ public sealed partial class MainWindow
         tasks.Name = "TaskDrawerButton";
         tasks.HorizontalAlignment = HorizontalAlignment.Stretch;
         tasks.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        tasks.MinWidth = 0;
         tasks.Padding = new Thickness(10, 8);
         tasks.CornerRadius = new CornerRadius(5);
         tasks.Margin = new Thickness(5, 14, 5, 0);
@@ -159,27 +201,57 @@ public sealed partial class MainWindow
         tasks.Content = row;
         DockPanel.SetDock(tasks, Dock.Bottom);
         layout.Children.Add(tasks);
-        layout.Children.Add(
-            new ScrollViewer
-            {
-                Content = navigation,
-                HorizontalScrollBarVisibility = global::Avalonia
-                    .Controls
-                    .Primitives
-                    .ScrollBarVisibility
-                    .Auto,
-                VerticalScrollBarVisibility = global::Avalonia
-                    .Controls
-                    .Primitives
-                    .ScrollBarVisibility
-                    .Auto,
-            }
-        );
+        sidebarBrandLabel = T("CMCLauncher", 12, true);
+        sidebarBrandLabel.VerticalAlignment = VerticalAlignment.Center;
+        sidebarBrand = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        using (var stream = global::Avalonia.Platform.AssetLoader.Open(
+            new Uri("avares://CMCLauncher.Avalonia/assets/linux/cmclauncher.png")))
+        {
+            var logo = new Bitmap(stream);
+            sidebarBrand.Children.Add(new Image { Source = logo, Width = 18, Height = 18 });
+            Closed += (_, _) => logo.Dispose();
+        }
+        sidebarBrand.Children.Add(sidebarBrandLabel);
+        DockPanel.SetDock(sidebarBrand, Dock.Top);
+        layout.Children.Add(sidebarBrand);
+        sidebarToggle = Btn("", async () =>
+        {
+            var settings = session.Store.Config.Settings;
+            settings.SidebarCollapsed = !settings.SidebarCollapsed;
+            collapsedNavigationMenu?.Hide();
+            ApplyNavigationMetrics();
+            SyncNavigation(false);
+            await session.Save();
+        });
+        sidebarToggle.Content = NavigationIcon("M4,7 L20,7 M4,12 L20,12 M4,17 L20,17");
+        sidebarToggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+        sidebarToggle.HorizontalContentAlignment = HorizontalAlignment.Center;
+        sidebarToggle.MinWidth = 0;
+        sidebarToggle.MinHeight = 0;
+        sidebarToggle.Margin = new Thickness(0, 0, 0, 8);
+        sidebarToggle.Padding = new Thickness(0);
+        DockPanel.SetDock(sidebarToggle, Dock.Top);
+        layout.Children.Add(sidebarToggle);
+        sidebarScroll = new ScrollViewer
+        {
+            Content = navigation,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        layout.Children.Add(sidebarScroll);
         return layout;
     }
 
     void BuildNavigation()
     {
+        collapsedNavigationMenu?.Hide();
+        global::Avalonia.Automation.AutomationProperties.SetName(sidebarToggle, Ui("Toggle sidebar"));
+        ToolTip.SetTip(sidebarToggle, Ui("Toggle sidebar"));
         navigationTimer.Stop();
         navigationTweens.Clear();
         navigation.Children.Clear();
@@ -203,12 +275,18 @@ public sealed partial class MainWindow
         );
         foreach (var group in LauncherNavigation.Groups)
         {
-            var root = NavigationButton(
+            Button root = null!;
+            root = NavigationButton(
                 group.Title,
                 group.IconPath,
                 "root:" + group.Key,
                 () =>
                 {
+                    if (session.Store.Config.Settings.SidebarCollapsed)
+                    {
+                        ShowCollapsedNavigationMenu(root, group);
+                        return Task.CompletedTask;
+                    }
                     expandedNavigation = expandedNavigation == group.Key ? "" : group.Key;
                     SyncNavigation();
                     return Task.CompletedTask;
@@ -267,6 +345,44 @@ public sealed partial class MainWindow
         previousRoot = previousPage = null;
         ApplyNavigationMetrics();
         SyncNavigation(false, true);
+    }
+
+    void ShowCollapsedNavigationMenu(Button anchor, NavigationGroup group)
+    {
+        collapsedNavigationMenu?.Hide();
+        var menu = new MenuFlyout { Placement = PlacementMode.Right };
+        if (this.TryFindResource(typeof(MenuFlyoutPresenter), out var resource)
+            && resource is ControlTheme theme)
+        {
+            menu.FlyoutPresenterTheme = new ControlTheme(typeof(MenuFlyoutPresenter))
+            {
+                BasedOn = theme,
+                Setters = { new Setter(TemplatedControl.BackgroundProperty,
+                    new SolidColorBrush(sidebarBrush.Color, .85)) },
+            };
+        }
+        foreach (var entry in group.Entries)
+        {
+            if (entry.AvaloniaRoute == "mod")
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(new MenuItem { Header = Ui("Community resources"), IsEnabled = false });
+            }
+            var item = new MenuItem { Header = Ui(entry.Title), Icon = NavigationIcon(entry.IconPath) };
+            item.Click += async (_, _) =>
+            {
+                try { await Navigate(entry.AvaloniaRoute); }
+                catch (Exception ex) { await Error(ex); }
+            };
+            menu.Items.Add(item);
+        }
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(collapsedNavigationMenu, menu))
+                collapsedNavigationMenu = null;
+        };
+        collapsedNavigationMenu = menu;
+        menu.ShowAt(anchor);
     }
 
 global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
@@ -509,7 +625,7 @@ global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
         if (expandForRoute && navigationGroups.ContainsKey(group))
             expandedNavigation = group;
         foreach (var (key, submenu) in navigationGroups)
-            SetGroupExpanded(submenu, expandedNavigation == key, animate && IsLoaded);
+            SetGroupExpanded(submenu, !session.Store.Config.Settings.SidebarCollapsed && expandedNavigation == key, animate && IsLoaded);
         var rootKey = "root:" + group;
         var keys = navigationButtons.Keys.ToList();
         foreach (var (key, visual) in navigationVisuals)

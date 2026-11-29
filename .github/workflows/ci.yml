@@ -106,6 +106,22 @@ jobs:
             cat .artifacts/avalonia-ui/failure.txt
             exit 1
           fi
+      - name: Verify Windows compatibility pages
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $verification = Join-Path $PWD '.artifacts/avalonia-ui'
+          $process = Start-Process -FilePath .artifacts/avalonia-publish/CMCLauncher.Avalonia.exe -ArgumentList "--verify-ui `"$verification`"" -WindowStyle Hidden -PassThru
+          if (-not $process.WaitForExit(90000)) {
+            $process.Kill($true)
+            throw 'Avalonia UI verification timed out'
+          }
+          $failure = Join-Path $verification 'failure.txt'
+          if (Test-Path -LiteralPath $failure) { Get-Content -LiteralPath $failure }
+          if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $failure) -or
+              -not (Test-Path -LiteralPath (Join-Path $verification 'passed.txt'))) {
+            throw "Avalonia UI verification failed ($($process.ExitCode))"
+          }
       - name: Package desktop application
         id: desktop-package
         env:
@@ -126,7 +142,7 @@ jobs:
           archive: false
           if-no-files-found: error
       - name: Upload UI verification
-        if: always() && runner.os == 'Linux'
+        if: always() && (runner.os == 'Linux' || runner.os == 'Windows')
         uses: actions/upload-artifact@v4
         with:
           name: Avalonia-UI-${{ matrix.rid }}

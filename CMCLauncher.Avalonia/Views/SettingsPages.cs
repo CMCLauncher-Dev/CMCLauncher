@@ -652,8 +652,50 @@ public sealed partial class MainWindow
             await session.Save();
             ApplyTheme();
         };
+        var showSidebarToggle = new ToggleSwitch
+        {
+            Content = Ui("Show sidebar collapse button"),
+            Tag = "show-sidebar-toggle",
+            IsChecked = settings.ShowSidebarToggle,
+        };
+        LocalizeToggle(showSidebarToggle);
+        showSidebarToggle.IsCheckedChanged += async (_, _) =>
+        {
+            settings.ShowSidebarToggle = showSidebarToggle.IsChecked == true;
+            ApplyNavigationMetrics();
+            await session.Save();
+        };
         var cardOpacity = Number(settings.EffectiveCardOpacity(false), 0, 100, 1);
         var selectedOpacity = Number(Math.Clamp(settings.SelectionOpacityPercent, 0, 100), 0, 100, 1);
+        cardOpacity.Tag = "card-opacity";
+        selectedOpacity.Tag = "selected-item-opacity";
+        var opacitySave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        opacitySave.Tick += async (_, _) =>
+        {
+            opacitySave.Stop();
+            try { await session.Save(); }
+            catch (Exception ex) { await Error(ex); }
+        };
+        cardOpacity.ValueChanged += (_, args) =>
+        {
+            if (args.NewValue is not decimal value)
+                return;
+            settings.CardOpacityPercent = (int)Math.Clamp(value, 0, 100);
+            cardSurfaceBrush.Opacity = settings.EffectiveCardOpacity(false) / 100d;
+            opacitySave.Stop();
+            opacitySave.Start();
+        };
+        selectedOpacity.ValueChanged += (_, args) =>
+        {
+            if (args.NewValue is not decimal value)
+                return;
+            settings.SelectionOpacityPercent = (int)Math.Clamp(value, 0, 100);
+            RefreshSelectionOpacityResources();
+            SyncNavigation(false);
+            RefreshTaskNavigation();
+            opacitySave.Stop();
+            opacitySave.Start();
+        };
         var scale = Number((decimal)(settings.UiScale * 100), 70, 200, 5);
         var buttons = Number((decimal)(settings.UiButtonScale * 100), 70, 200, 5);
         var menus = Number((decimal)(settings.UiMenuScale * 100), 70, 200, 5);
@@ -662,8 +704,7 @@ public sealed partial class MainWindow
         var saved = Choice(settings.CustomAppearancePresets);
         async Task Apply()
         {
-            settings.CardOpacityPercent = (int)(cardOpacity.Value ?? 100);
-            settings.SelectionOpacityPercent = (int)(selectedOpacity.Value ?? 100);
+            opacitySave.Stop();
             settings.UiScale = (double)(scale.Value ?? 100) / 100;
             settings.UiButtonScale = (double)(buttons.Value ?? 100) / 100;
             settings.UiMenuScale = (double)(menus.Value ?? 100) / 100;
@@ -766,6 +807,7 @@ public sealed partial class MainWindow
             Card(
                 Stack(
                     showScrollBars,
+                    showSidebarToggle,
                     Row(Field("Card opacity / %", cardOpacity), Field("Selected item opacity / %", selectedOpacity)),
                     Field("Control size / %", scale),
                     Field("Button size / %", buttons),
