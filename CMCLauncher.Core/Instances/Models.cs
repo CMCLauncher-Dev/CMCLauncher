@@ -117,6 +117,7 @@ public sealed class Settings
     public int? WindowY { get; set; }
     public bool ExpandProjectIntroduction { get; set; } = true;
     public bool SidebarCollapsed { get; set; }
+    public bool ShowSidebarToggle { get; set; } = true;
     public string LauncherLanguage { get; set; } = "en_us";
     public bool CheckLauncherUpdates { get; set; } = true;
     public bool ReceiveBetaUpdates { get; set; }

@@ -503,6 +503,16 @@ public sealed partial class MainWindow
         else
             NavigationScroll.ClearValue(Control.HorizontalContentAlignmentProperty);
         TitleLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        TitleBrandContent.HorizontalAlignment = collapsed
+            ? HorizontalAlignment.Center
+            : HorizontalAlignment.Stretch;
+        TitleBrandContent.Margin = collapsed
+            ? new Thickness(
+                Sidebar.Padding.Left + Sidebar.BorderThickness.Left,
+                0,
+                Sidebar.Padding.Right + Sidebar.BorderThickness.Right,
+                0)
+            : new Thickness(18, 0, 0, 0);
         ApplyToggleButtonCollapse(collapsed);
         ApplyTaskManagerCollapse(collapsed);
         SyncProfileButtonLabel();

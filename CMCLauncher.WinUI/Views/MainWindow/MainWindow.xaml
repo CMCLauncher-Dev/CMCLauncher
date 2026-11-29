@@ -82,6 +82,7 @@
     >
       <Border x:Name="TitleBrandBackground" />
       <StackPanel
+        x:Name="TitleBrandContent"
         Orientation="Horizontal"
         Spacing="9"
         Margin="18,0,0,0"

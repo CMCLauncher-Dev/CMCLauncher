@@ -255,6 +255,7 @@ public sealed partial class MainWindow
         var settings = store.Config.Settings;
         ApplyBackdrop(settings.MicaEffect);
         ScrollBarAppearance.Show = settings.ShowScrollBars;
+        SidebarToggle.Visibility = settings.ShowSidebarToggle ? Visibility.Visible : Visibility.Collapsed;
         var scale = double.IsFinite(settings.UiScale) ? Math.Clamp(settings.UiScale, .8, 1.5) : 1;
         var buttonScale = double.IsFinite(settings.UiButtonScale)
             ? Math.Clamp(settings.UiButtonScale, .8, 1.5)
@@ -499,6 +500,19 @@ public sealed partial class MainWindow
             if (syncingAppearanceControls)
                 return;
             settings.ShowScrollBars = showScrollBars.IsOn;
+            await SaveAppearance();
+        };
+        var showSidebarToggle = new ToggleSwitch
+        {
+            Header = Ui("Show sidebar collapse button"),
+            IsOn = settings.ShowSidebarToggle,
+            Tag = "show-sidebar-toggle",
+        };
+        showSidebarToggle.Toggled += async (_, _) =>
+        {
+            if (syncingAppearanceControls)
+                return;
+            settings.ShowSidebarToggle = showSidebarToggle.IsOn;
             await SaveAppearance();
         };
         var micaEffect = new ToggleSwitch
@@ -804,6 +818,7 @@ public sealed partial class MainWindow
                     {
                         AppearanceRow(showScrollBars, micaEffect),
                         glassOptions,
+                        showSidebarToggle,
                         backgroundControls,
                         scale,
                         buttonScale,
