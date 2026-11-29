@@ -1,3 +1,4 @@
+#include <string.h>
 #include "cubiomes/finders.h"
 #include "cubiomes/util.h"
 
@@ -9,7 +10,8 @@
 
 static const int versions[] = {
     MC_1_13_2, MC_1_14_4, MC_1_15_2, MC_1_16_1, MC_1_16_5, MC_1_17_1,
-    MC_1_18_2, MC_1_19_2, MC_1_19_4, MC_1_20_6, MC_1_21_1, MC_1_21_3, MC_1_21_WD
+    MC_1_18_2, MC_1_19_2, MC_1_19_4, MC_1_20_6, MC_1_21_1, MC_1_21_3, MC_1_21_WD,
+    MC_26_1, MC_26_2
 };
 static const int structures[] = {
     Village, Outpost, Desert_Pyramid, Jungle_Temple, Swamp_Hut, Igloo,
