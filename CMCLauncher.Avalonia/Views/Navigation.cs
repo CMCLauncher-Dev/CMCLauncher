@@ -74,6 +74,8 @@ public sealed partial class MainWindow
                 )
             )
             : Brushes.Transparent;
+        if (taskNavigationButton.Background is SolidColorBrush selection)
+            selection.Opacity = SelectionOpacity;
     }
 
     void ApplyNavigationMetrics()
@@ -399,6 +401,7 @@ global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
                     Palette(Light ? "LightSurface" : "DarkSurface", Light ? "#EDEDF2" : "#25252B")
                 )
             : Colors.Transparent;
+        visual.Background.Opacity = visual.Selected ? SelectionOpacity : 1;
         visual.Indicator.Background = Accent;
         var selectedText = new SolidColorBrush(
             Color.Parse(

@@ -2,6 +2,8 @@
   "code": "ja_jp",
   "displayName": "日本語",
   "strings": {
+    "Card opacity / %": "カードの不透明度 / %",
+    "Selected item opacity / %": "選択項目の不透明度 / %",
     "Search tools": "ツールを検索",
     "Creation tools": "作成ツール",
     "World tools": "ワールドツール",
@@ -248,6 +250,7 @@
     "A mod failed to load (check the error above)": "MOD の読み込みに失敗しました（上のエラーを確認してください）",
     "JVM reported a fatal error (crash report saved)": "JVM で致命的エラーが発生しました（クラッシュレポートが保存されました）",
     "Show scrollbars": "スクロールバーを表示",
+    "Show sidebar collapse button": "サイドバーの折りたたみボタンを表示",
     "Liquid glass effect": "リキッドガラス効果",
     "Show card borders": "カードの枠線を表示",
     "No Java installation was found on PATH.": "PATH に Java が見つかりません。",

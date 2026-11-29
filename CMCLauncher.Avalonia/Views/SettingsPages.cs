@@ -652,6 +652,8 @@ public sealed partial class MainWindow
             await session.Save();
             ApplyTheme();
         };
+        var cardOpacity = Number(settings.EffectiveCardOpacity(false), 0, 100, 1);
+        var selectedOpacity = Number(Math.Clamp(settings.SelectionOpacityPercent, 0, 100), 0, 100, 1);
         var scale = Number((decimal)(settings.UiScale * 100), 70, 200, 5);
         var buttons = Number((decimal)(settings.UiButtonScale * 100), 70, 200, 5);
         var menus = Number((decimal)(settings.UiMenuScale * 100), 70, 200, 5);
@@ -660,6 +662,8 @@ public sealed partial class MainWindow
         var saved = Choice(settings.CustomAppearancePresets);
         async Task Apply()
         {
+            settings.CardOpacityPercent = (int)(cardOpacity.Value ?? 100);
+            settings.SelectionOpacityPercent = (int)(selectedOpacity.Value ?? 100);
             settings.UiScale = (double)(scale.Value ?? 100) / 100;
             settings.UiButtonScale = (double)(buttons.Value ?? 100) / 100;
             settings.UiMenuScale = (double)(menus.Value ?? 100) / 100;
@@ -762,6 +766,7 @@ public sealed partial class MainWindow
             Card(
                 Stack(
                     showScrollBars,
+                    Row(Field("Card opacity / %", cardOpacity), Field("Selected item opacity / %", selectedOpacity)),
                     Field("Control size / %", scale),
                     Field("Button size / %", buttons),
                     Field("Menu size / %", menus),
@@ -783,6 +788,8 @@ public sealed partial class MainWindow
                                 settings.Theme = value.Theme;
                                 settings.ColorPreset = value.ColorPreset;
                                 settings.ShowScrollBars = value.ShowScrollBars;
+                                settings.CardOpacityPercent = value.CardOpacityPercent ?? settings.CardOpacityPercent;
+                                settings.SelectionOpacityPercent = value.SelectionOpacityPercent ?? settings.SelectionOpacityPercent;
                                 settings.UiScale = value.UiScale;
                                 settings.UiButtonScale = value.UiButtonScale;
                                 settings.UiMenuScale = value.UiMenuScale;
@@ -809,6 +816,8 @@ public sealed partial class MainWindow
                                         Theme = settings.Theme,
                                         ColorPreset = settings.ColorPreset,
                                         ShowScrollBars = settings.ShowScrollBars,
+                                        CardOpacityPercent = settings.EffectiveCardOpacity(false),
+                                        SelectionOpacityPercent = settings.SelectionOpacityPercent,
                                         UiScale = settings.UiScale,
                                         UiButtonScale = settings.UiButtonScale,
                                         UiMenuScale = settings.UiMenuScale,

@@ -255,6 +255,7 @@ public sealed partial class MainWindow
         var settings = store.Config.Settings;
         ApplyBackdrop(settings.MicaEffect);
         ScrollBarAppearance.Show = settings.ShowScrollBars;
+        SidebarToggle.Visibility = settings.ShowSidebarToggle ? Visibility.Visible : Visibility.Collapsed;
         var scale = double.IsFinite(settings.UiScale) ? Math.Clamp(settings.UiScale, .8, 1.5) : 1;
         var buttonScale = double.IsFinite(settings.UiButtonScale)
             ? Math.Clamp(settings.UiButtonScale, .8, 1.5)
@@ -501,6 +502,19 @@ public sealed partial class MainWindow
             settings.ShowScrollBars = showScrollBars.IsOn;
             await SaveAppearance();
         };
+        var showSidebarToggle = new ToggleSwitch
+        {
+            Header = Ui("Show sidebar collapse button"),
+            IsOn = settings.ShowSidebarToggle,
+            Tag = "show-sidebar-toggle",
+        };
+        showSidebarToggle.Toggled += async (_, _) =>
+        {
+            if (syncingAppearanceControls)
+                return;
+            settings.ShowSidebarToggle = showSidebarToggle.IsOn;
+            await SaveAppearance();
+        };
         var micaEffect = new ToggleSwitch
         {
             Header = Ui("Liquid glass effect"),
@@ -535,7 +549,52 @@ public sealed partial class MainWindow
         var opacitySaveTimer = DispatcherQueue.CreateTimer();
         opacitySaveTimer.Interval = TimeSpan.FromMilliseconds(250);
         opacitySaveTimer.IsRepeating = false;
-        opacitySaveTimer.Tick += async (_, _) => await SaveAppearance();
+        opacitySaveTimer.Tick += async (_, _) => await SaveAppearance(applyPersonalization: false);
+        Slider SurfaceOpacitySlider(string label, string tag, int value, Action<int> apply)
+        {
+            var slider = new Slider
+            {
+                Tag = tag,
+                Header = $"{Ui(label)} · {value}%",
+                Minimum = 0,
+                Maximum = 100,
+                StepFrequency = 1,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Value = value,
+            };
+            slider.ValueChanged += (_, args) =>
+            {
+                var percent = (int)Math.Round(args.NewValue);
+                slider.Header = $"{Ui(label)} · {percent}%";
+                if (syncingAppearanceControls)
+                    return;
+                apply(percent);
+                ApplyTheme(refreshWallpaper: false);
+                opacitySaveTimer.Stop();
+                opacitySaveTimer.Start();
+            };
+            return slider;
+        }
+        var cardOpacity = SurfaceOpacitySlider("Card opacity / %", "card-opacity",
+            settings.EffectiveCardOpacity(settings.MicaEffect), value => settings.CardOpacityPercent = value);
+        var selectedOpacity = SurfaceOpacitySlider("Selected item opacity / %", "selected-item-opacity",
+            Math.Clamp(settings.SelectionOpacityPercent, 0, 100), value => settings.SelectionOpacityPercent = value);
+
+        void SyncSurfaceOpacity()
+        {
+            var wasSyncing = syncingAppearanceControls;
+            syncingAppearanceControls = true;
+            try
+            {
+                cardOpacity.Value = settings.EffectiveCardOpacity(settings.MicaEffect);
+                selectedOpacity.Value = Math.Clamp(settings.SelectionOpacityPercent, 0, 100);
+            }
+            finally
+            {
+                syncingAppearanceControls = wasSyncing;
+            }
+        }
+
         glassOpacity.ValueChanged += (_, args) =>
         {
             // 与 showScrollBars.Toggled 的守卫同源：同步块会设置 glassOpacity.Value，
@@ -555,7 +614,8 @@ public sealed partial class MainWindow
                 return;
             settings.GlassOpacityPercent = (int)Math.Round(Math.Clamp(args.NewValue, 0, 100));
             glassOpacity.Header = OpacityLabel(settings.GlassOpacityPercent);
-            ApplyTheme();
+            SyncSurfaceOpacity();
+            ApplyTheme(refreshWallpaper: false);
             opacitySaveTimer.Stop();
             opacitySaveTimer.Start();
         };
@@ -607,6 +667,7 @@ public sealed partial class MainWindow
             if (syncingAppearanceControls)
                 return;
             settings.MicaEffect = micaEffect.IsOn;
+            SyncSurfaceOpacity();
             if (!micaEffect.IsOn)
                 glassOptions.IsExpanded = false;
             RefreshGlassOptions();
@@ -804,6 +865,8 @@ public sealed partial class MainWindow
                     {
                         AppearanceRow(showScrollBars, micaEffect),
                         glassOptions,
+                        showSidebarToggle,
+                        AppearanceRow(cardOpacity, selectedOpacity),
                         backgroundControls,
                         scale,
                         buttonScale,
@@ -884,6 +947,8 @@ public sealed partial class MainWindow
                 preset.Theme = settings.Theme;
                 preset.ColorPreset = settings.ColorPreset;
                 preset.ShowScrollBars = settings.ShowScrollBars;
+                preset.CardOpacityPercent = settings.EffectiveCardOpacity(settings.MicaEffect);
+                preset.SelectionOpacityPercent = settings.SelectionOpacityPercent;
                 preset.UiScale = settings.UiScale;
                 preset.UiFontFamily = settings.UiFontFamily;
                 preset.UiFontSize = settings.UiFontSize;
@@ -965,6 +1030,8 @@ public sealed partial class MainWindow
             settings.Theme = preset.Theme;
             settings.ColorPreset = preset.ColorPreset;
             settings.ShowScrollBars = preset.ShowScrollBars;
+            settings.CardOpacityPercent = preset.CardOpacityPercent ?? settings.CardOpacityPercent;
+            settings.SelectionOpacityPercent = preset.SelectionOpacityPercent ?? settings.SelectionOpacityPercent;
             settings.UiScale = preset.UiScale;
             settings.UiButtonScale = preset.UiButtonScale;
             settings.UiMenuScale = preset.UiMenuScale;
@@ -987,6 +1054,7 @@ public sealed partial class MainWindow
             try
             {
                 showScrollBars.IsOn = settings.ShowScrollBars;
+                SyncSurfaceOpacity();
                 micaEffect.IsOn = settings.MicaEffect;
                 glassStyle.SelectedIndex = settings.GlassStyle == "aero" ? 1 : 0;
                 showGlassCardBorders.IsOn = settings.ShowGlassCardBorders;
@@ -1132,7 +1200,7 @@ public sealed partial class MainWindow
         return row;
     }
 
-    async Task SaveAppearance()
+    async Task SaveAppearance(bool applyPersonalization = true)
     {
         // 同步期间不做持久化与应用：控件反写都被各事件守卫拦下，正常不会走到这里；
         // 此守卫兜住其他仍在同步期触发的保存路径，确保磁盘上始终落盘最新且一致的
@@ -1145,7 +1213,8 @@ public sealed partial class MainWindow
         // intermediate state from the loading process.
         if (syncingAppearanceControls)
             return;
-        ApplyPersonalization();
+        if (applyPersonalization)
+            ApplyPersonalization();
         try
         {
             await store.Save();

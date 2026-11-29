@@ -7,6 +7,45 @@ namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
+    async Task VerifySurfaceOpacity(Action<bool, string> check)
+    {
+        var settings = store.Config.Settings;
+        var original = (settings.CardOpacityPercent, settings.SelectionOpacityPercent, settings.MicaEffect);
+        try
+        {
+            settings.MicaEffect = false;
+            page = "personalization";
+            await RenderAsync();
+            Slider Find(string tag) => AppearanceElements(PageBody).OfType<Slider>()
+                .Single(slider => Equals(slider.Tag, tag));
+            Find("card-opacity").Value = 40;
+            Find("selected-item-opacity").Value = 65;
+            foreach (var glass in new[] { false, true })
+            {
+                settings.MicaEffect = glass;
+                ApplyTheme();
+                check(themeCards[0].Background is SolidColorBrush { Color.A: 102 },
+                    $"card opacity applies with glass setting {glass}");
+                var selectedBrushes = new[] { ComboSelectedBrush, ComboSelectedHoverBrush, ComboSelectedPressedBrush, ComboSelectedDisabledBrush };
+                var selectedNavigation = navigationButtonPalettes.Values.Where(palette => palette.Selected).ToArray();
+                check(selectedBrushes.All(brush => Math.Abs(brush.Opacity - .65) < .001)
+                    && ComboHoverBrush.Opacity == 1
+                    && selectedNavigation.Any(palette => Math.Abs(palette.Background.Opacity - .65) < .001),
+                    $"selected item opacity applies to navigation and dropdown states with glass setting {glass} (dropdown {ComboSelectedBrush.Opacity}, navigation {selectedNavigation.FirstOrDefault()?.Background.Opacity})");
+            }
+            await Task.Delay(400);
+            var loaded = new Store(store.Root).Config.Settings;
+            check(loaded.CardOpacityPercent == 40 && loaded.SelectionOpacityPercent == 65,
+                "card and selected item opacity are saved independently");
+        }
+        finally
+        {
+            (settings.CardOpacityPercent, settings.SelectionOpacityPercent, settings.MicaEffect) = original;
+            await store.Save();
+            ApplyTheme();
+        }
+    }
+
     async Task VerifyScrollBarAppearance(Action<bool, string> check)
     {
         var savedPage = page;

@@ -55,7 +55,7 @@ public sealed partial class MainWindow
         });
 
     // 设置变更和系统主题通知都会走这里，颜色预设与浅/深模式分别处理。
-    void ApplyTheme()
+    void ApplyTheme(bool refreshWallpaper = true)
     {
         LocalizeStaticChrome();
         var systemBackground = systemUi.GetColorValue(UIColorType.Background);
@@ -93,45 +93,10 @@ public sealed partial class MainWindow
                 : Visibility.Collapsed;
             AeroGlassHighlight.Opacity = lightTheme ? 0.55 : 0.8;
         }
-        // 自定义背景图：设置中选择了图片路径就显示，并在底色与侧边栏上降低不透明度，
-        // 让图片从内容区下方透出；同时保持文字/卡片前景不透明以保证可读性。
-        var customBackground = store.Config.Settings.CustomBackground;
-        var hasCustomBackground =
-            !string.IsNullOrWhiteSpace(customBackground) && File.Exists(customBackground);
-        var videoWallpaper =
-            hasCustomBackground
-            && WallpaperVideoExtensions.Contains(Path.GetExtension(customBackground));
-        if (hasCustomBackground && videoWallpaper)
-        {
-            // 视频墙纸：交给 MediaPlayer 循环播放；旧画刷清空以免两层叠加。
-            backgroundBrush.ImageSource = null;
-            ModpackDropRoot.Background = CommonBackground;
-            PlayWallpaperVideo(customBackground);
-        }
-        else if (hasCustomBackground)
-        {
-            StopWallpaperVideo();
-            try
-            {
-                // 直接换 ImageSource 即可，ImageBrush 作为 Grid 背景不参与布局测量。
-                backgroundBrush.ImageSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(
-                    new Uri(customBackground, UriKind.Absolute)
-                );
-                ModpackDropRoot.Background = backgroundBrush;
-            }
-            catch
-            {
-                ModpackDropRoot.Background = CommonBackground;
-                hasCustomBackground = false;
-            }
-        }
-        else
-        {
-            // 无自定义背景时恢复透明，保持 WinUI 原有的透明/液态玻璃表现。
-            StopWallpaperVideo();
-            backgroundBrush.ImageSource = null;
-            ModpackDropRoot.Background = CommonBackground;
-        }
+        // Opacity previews keep the decoded wallpaper or current video frame.
+        var hasCustomBackground = refreshWallpaper
+            ? RefreshWallpaper()
+            : backgroundBrush.ImageSource != null || VideoWallpaper.Visibility == Visibility.Visible;
         var bg = lightTheme ? ThemeTokens.LightBg : ThemeTokens.DarkBg;
         var sidebar = lightTheme ? ThemeTokens.LightSidebar : ThemeTokens.DarkSidebar;
         var text = lightTheme ? ThemeTokens.LightText : ThemeTokens.DarkText;
@@ -175,7 +140,7 @@ public sealed partial class MainWindow
         CommunityFilterDrawerFooter.BorderBrush = Brush(
             lightTheme ? ThemeTokens.LightBorder : ThemeTokens.DarkBorder
         );
-        CommunityFilterApplyButton.Background = ComboSelectedBrush;
+        CommunityFilterApplyButton.Background = ComboSelectedBaseBrush;
         CommunityFilterApplyButton.Foreground = ComboTextBrush;
         CommunityFilterApplyButton.BorderBrush = ComboAccentBrush;
         TaskCountBadge.Background = Brush(PrimaryColor);
@@ -210,6 +175,49 @@ public sealed partial class MainWindow
             bar.ButtonInactiveBackgroundColor = Colors.Transparent;
             bar.ButtonInactiveForegroundColor = Brush(muted).Color;
         }
+    }
+
+    bool RefreshWallpaper()
+    {
+        // 自定义背景图：设置中选择了图片路径就显示，并在底色与侧边栏上降低不透明度，
+        // 让图片从内容区下方透出；同时保持文字/卡片前景不透明以保证可读性。
+        var customBackground = store.Config.Settings.CustomBackground;
+        var hasCustomBackground = !string.IsNullOrWhiteSpace(customBackground) && File.Exists(customBackground);
+        var videoWallpaper =
+            hasCustomBackground
+            && WallpaperVideoExtensions.Contains(Path.GetExtension(customBackground));
+        if (hasCustomBackground && videoWallpaper)
+        {
+            // 视频墙纸：交给 MediaPlayer 循环播放；旧画刷清空以免两层叠加。
+            backgroundBrush.ImageSource = null;
+            ModpackDropRoot.Background = CommonBackground;
+            PlayWallpaperVideo(customBackground);
+        }
+        else if (hasCustomBackground)
+        {
+            StopWallpaperVideo();
+            try
+            {
+                // 直接换 ImageSource 即可，ImageBrush 作为 Grid 背景不参与布局测量。
+                backgroundBrush.ImageSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(
+                    new Uri(customBackground, UriKind.Absolute)
+                );
+                ModpackDropRoot.Background = backgroundBrush;
+            }
+            catch
+            {
+                ModpackDropRoot.Background = CommonBackground;
+                hasCustomBackground = false;
+            }
+        }
+        else
+        {
+            // 无自定义背景时恢复透明，保持 WinUI 原有的透明/液态玻璃表现。
+            StopWallpaperVideo();
+            backgroundBrush.ImageSource = null;
+            ModpackDropRoot.Background = CommonBackground;
+        }
+        return hasCustomBackground;
     }
 
     // 启动/切换到动态壁纸视频：循环播放、静音、隐藏全部控件。
@@ -277,8 +285,7 @@ public sealed partial class MainWindow
     {
         var settings = store.Config.Settings;
         var surface = SoftSurfaceColor();
-        if (GlassActive)
-            surface = GlassSurface(surface);
+        surface.A = (byte)Math.Round(settings.EffectiveCardOpacity(GlassActive) * 255 / 100d);
         card.Background = new SolidColorBrush(surface);
         card.BorderBrush = GlassActive && !settings.ShowGlassCardBorders
             ? new SolidColorBrush(Colors.Transparent)

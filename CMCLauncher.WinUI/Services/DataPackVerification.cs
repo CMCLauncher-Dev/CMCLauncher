@@ -20,6 +20,7 @@ public sealed partial class MainWindow
         }
         await VerifyWindowClientFrame(Check, directory);
         await VerifyOptionsRecoveryUi(Check, directory);
+        await VerifySurfaceOpacity(Check);
         page = "toolbox";
         expandedNavigation = "more";
         await RenderAsync();

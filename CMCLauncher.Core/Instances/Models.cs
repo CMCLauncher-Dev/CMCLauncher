@@ -77,6 +77,11 @@ public sealed class Settings
     public bool MicaEffect { get; set; } = true;
     public bool ShowGlassCardBorders { get; set; } = true;
     public int GlassOpacityPercent { get; set; } = 20;
+    public int? CardOpacityPercent { get; set; }
+    public int SelectionOpacityPercent { get; set; } = 100;
+
+    public int EffectiveCardOpacity(bool glass) =>
+        Math.Clamp(CardOpacityPercent ?? (glass ? GlassOpacityPercent : 100), 0, 100);
 
     // 液态玻璃的视觉效果风格："transparent"（纯透明，透出桌面）或
     // "aero"（模拟 Windows 7 Aero 玻璃，叠加顶部高光与毛玻璃质感）。
@@ -117,6 +122,7 @@ public sealed class Settings
     public int? WindowY { get; set; }
     public bool ExpandProjectIntroduction { get; set; } = true;
     public bool SidebarCollapsed { get; set; }
+    public bool ShowSidebarToggle { get; set; } = true;
     public string LauncherLanguage { get; set; } = "en_us";
     public bool CheckLauncherUpdates { get; set; } = true;
     public bool ReceiveBetaUpdates { get; set; }
@@ -145,6 +151,8 @@ public sealed class CustomAppearancePreset
     public string Theme { get; set; } = "dark";
     public string ColorPreset { get; set; } = "craft";
     public bool ShowScrollBars { get; set; }
+    public int? CardOpacityPercent { get; set; }
+    public int? SelectionOpacityPercent { get; set; }
     public double UiScale { get; set; } = 1;
     public double UiButtonScale { get; set; } = 1;
     public double UiMenuScale { get; set; } = 1;

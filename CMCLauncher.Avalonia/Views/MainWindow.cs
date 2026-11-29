@@ -84,6 +84,7 @@ public sealed partial class MainWindow : Window
     readonly SolidColorBrush sidebarBrush = new(Color.Parse("#EBEFF3"));
     readonly SolidColorBrush textBrush = new(Color.Parse("#202124"));
     readonly SolidColorBrush accentBrush = new(Color.Parse("#0078D4"));
+    readonly SolidColorBrush cardSurfaceBrush = new();
     readonly SolidColorBrush surfaceBrush = new(Color.Parse("#FFFFFF"));
     readonly SolidColorBrush borderBrush = new(Color.Parse("#E6E8F0"));
     bool applyingTheme;
@@ -546,6 +547,8 @@ public sealed partial class MainWindow : Window
             surfaceBrush.Color = Color.Parse(
                 Palette(Light ? "LightSurface" : "DarkSurface", Light ? "#FFFFFF" : "#242730")
             );
+            cardSurfaceBrush.Color = surfaceBrush.Color;
+            cardSurfaceBrush.Opacity = settings.EffectiveCardOpacity(false) / 100d;
             borderBrush.Color = Color.Parse(
                 Palette(Light ? "LightBorder" : "DarkBorder", Light ? "#E6E8F0" : "#3A3B4B")
             );
@@ -616,6 +619,7 @@ public sealed partial class MainWindow : Window
                 fluent.CustomAccentColor = ((SolidColorBrush)Accent).Color;
 #endif
 
+            RefreshSelectionOpacityResources();
             sidebar.BorderBrush = new SolidColorBrush(
                 Color.Parse(
                     Palette(Light ? "LightBorder" : "DarkBorder", Light ? "#E6E8F0" : "#30313E")
@@ -674,6 +678,34 @@ public sealed partial class MainWindow : Window
         return row;
     }
 
+    double SelectionOpacity => Math.Clamp(session.Store.Config.Settings.SelectionOpacityPercent, 0, 100) / 100d;
+
+    void RefreshSelectionOpacityResources()
+    {
+        var selection = Color.Parse(Palette(Light ? "LightSelection" : "DarkSelection", Light ? "#DDE8D6" : "#2C3550"));
+        foreach (var key in new[]
+        {
+            "SystemControlHighlightListAccentLowBrush", "SystemControlHighlightListAccentMediumBrush",
+            "SystemControlHighlightListAccentHighBrush", "ComboBoxItemBackgroundSelected",
+            "ComboBoxItemBackgroundSelectedPointerOver", "ComboBoxItemBackgroundSelectedPressed",
+            "ComboBoxItemBackgroundSelectedDisabled", "ListViewItemBackgroundSelected",
+            "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundSelectedPressed",
+            "ListViewItemBackgroundSelectedDisabled",
+        })
+        {
+            if (SelectionOpacity == 1)
+            {
+                Resources.Remove(key);
+                continue;
+            }
+            if (Application.Current?.TryGetResource(key, ActualThemeVariant, out var resource) == true
+                && resource is ISolidColorBrush original)
+                Resources[key] = new SolidColorBrush(original.Color, original.Opacity * SelectionOpacity);
+            else
+                Resources[key] = new SolidColorBrush(selection, SelectionOpacity);
+        }
+    }
+
     Border Card(Control child) =>
         new()
         {
@@ -682,7 +714,7 @@ public sealed partial class MainWindow : Window
             CornerRadius = new CornerRadius(6),
             BorderThickness = new Thickness(1),
             BorderBrush = borderBrush,
-            Background = surfaceBrush,
+            Background = cardSurfaceBrush,
         };
 
     TextBox Input(string text = "", string? watermark = null, bool multiline = false) =>

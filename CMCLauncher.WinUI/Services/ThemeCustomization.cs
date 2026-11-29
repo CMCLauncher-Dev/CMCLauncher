@@ -100,11 +100,14 @@ public sealed partial class MainWindow
     internal static SolidColorBrush ComboSelectedHoverBrush { get; } = new();
     internal static SolidColorBrush ComboSelectedPressedBrush { get; } = new();
     internal static SolidColorBrush ComboSelectedDisabledBrush { get; } = new();
+    internal static SolidColorBrush ComboSelectedBaseBrush { get; } = new();
     internal static SolidColorBrush ComboBorderBrush { get; } = new();
     internal static SolidColorBrush ComboTextBrush { get; } = new();
     internal static SolidColorBrush ComboMutedBrush { get; } = new();
     internal static SolidColorBrush ComboDisabledTextBrush { get; } = new();
     internal static SolidColorBrush ComboAccentBrush { get; } = new();
+
+    double SelectionOpacity => Math.Clamp(store.Config.Settings.SelectionOpacityPercent, 0, 100) / 100d;
 
     void RefreshComboPalette()
     {
@@ -156,6 +159,20 @@ public sealed partial class MainWindow
             ComboSelectedDisabledBrush.Color = ComboHoverBrush.Color;
             if (NativeDisabledText.Background is SolidColorBrush disabled)
                 ComboDisabledTextBrush.Color = disabled.Color;
+        }
+        ComboSelectedBaseBrush.Color = ComboSelectedBrush.Color;
+        ComboSelectedBrush.Opacity = ComboSelectedHoverBrush.Opacity = ComboSelectedPressedBrush.Opacity =
+            ComboSelectedDisabledBrush.Opacity = SelectionOpacity;
+
+        if (ModpackDropRoot.Resources.ContainsKey("ListViewItemBackgroundSelected"))
+            return;
+        foreach (var item in new[] { "ListViewItem", "ListBoxItem", "NavigationViewItem" })
+        {
+            ModpackDropRoot.Resources[item + "BackgroundSelected"] = ComboSelectedBrush;
+            ModpackDropRoot.Resources[item + "BackgroundSelectedUnfocused"] = ComboSelectedBrush;
+            ModpackDropRoot.Resources[item + "BackgroundSelectedPointerOver"] = ComboSelectedHoverBrush;
+            ModpackDropRoot.Resources[item + "BackgroundSelectedPressed"] = ComboSelectedPressedBrush;
+            ModpackDropRoot.Resources[item + "BackgroundSelectedDisabled"] = ComboSelectedDisabledBrush;
         }
     }
 

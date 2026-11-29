@@ -161,7 +161,7 @@ public sealed partial class MainWindow
         {
             Content = request.ConfirmText,
             Tag = "popconfirm-confirm",
-            Background = ComboSelectedBrush,
+            Background = ComboSelectedBaseBrush,
             Foreground = ComboTextBrush,
         };
         panel.Children.Add(heading);

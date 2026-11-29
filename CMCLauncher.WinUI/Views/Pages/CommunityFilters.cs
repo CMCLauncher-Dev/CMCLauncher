@@ -458,7 +458,7 @@ public sealed partial class MainWindow
         {
             Padding = new Thickness(6, 1, 6, 1),
             CornerRadius = new CornerRadius(10),
-            Background = ComboSelectedBrush,
+            Background = ComboSelectedBaseBrush,
             Child = advancedBadge,
             Visibility = Visibility.Collapsed,
         };
