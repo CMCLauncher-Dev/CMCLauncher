@@ -401,7 +401,7 @@ public sealed partial class MainWindow
             }
             var item = new MenuFlyoutItem
             {
-                Text = child.Title,
+                Text = Ui(child.Title),
                 Icon = new FontIcon { Glyph = child.Glyph, FontSize = 15 },
             };
             item.Click += (_, _) =>
