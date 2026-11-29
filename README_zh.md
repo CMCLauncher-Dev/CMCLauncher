@@ -213,6 +213,8 @@ dotnet run --project CMCLauncher.Tests/Windows/CMCLauncher.Tests.csproj -c Relea
 
 ## 反馈与贡献
 
+加入 QQ 交流群：[点击链接加入群聊【CMCLauncher C_001】](https://qm.qq.com/q/aE31wFIz2o)（群号 1109227186）。
+
 通过 [Issues](https://github.com/CMCLauncher-Dev/CMCLauncher/issues) 反馈问题。请附上启动器版本、Windows 版本、Minecraft 与加载器版本，以及复现步骤。对于启动失败，请附上错误报告或相关日志。分享前请检查是否包含账号信息与本地路径。
 
 提交 Pull Request 前，请运行与你改动相关的测试。布局改动请附上截图，并在修改下载、安装或导入功能时检查取消与失败后的清理情况。
