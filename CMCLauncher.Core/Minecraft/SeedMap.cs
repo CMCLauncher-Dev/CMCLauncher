@@ -1,11 +1,33 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 
 namespace CMCLauncher;
 
 public readonly record struct SeedMapPoint(int X, int Z);
 
 public readonly record struct SeedMapStructure(int X, int Z, int Type);
+
+// 种子地图原生渲染能力，由平台宿主通过 LauncherPlatform.Current.SeedMapNative 提供。
+// 原生库在应用前端（WinUI/Avalonia）引用 SeedMap.targets 构建，Core 保持可移植。
+public interface ISeedMapNative
+{
+    int Render(
+        int version,
+        ulong seed,
+        int x,
+        int z,
+        int scale,
+        int width,
+        int height,
+        int dimension,
+        int structureType,
+        byte[] pixels,
+        byte[] biomes,
+        SeedMapStructure[] positions,
+        int capacity
+    );
+
+    string BiomeName(int version, int biome);
+}
 
 public enum SeedMapDimension
 {
@@ -196,7 +218,11 @@ public sealed class SeedMap
             1 => -2,
             _ => structureIndex - 2,
         };
-        var count = Render(
+        var native = LauncherPlatform.Current.SeedMapNative
+            ?? throw new PlatformNotSupportedException(
+                "Seed map requires a platform native library."
+            );
+        var count = native.Render(
             version,
             unchecked((ulong)seed),
             Origin.X,
@@ -259,8 +285,11 @@ public sealed class SeedMap
     {
         var column = Math.Clamp((int)(x * RasterWidth), 0, RasterWidth - 1);
         var row = Math.Clamp((int)(y * RasterHeight), 0, RasterHeight - 1);
-        var name = Marshal.PtrToStringAnsi(BiomeName(version, biomes[row * RasterWidth + column]));
-        return (name ?? "Unknown biome").Replace('_', ' ');
+        var native = LauncherPlatform.Current.SeedMapNative
+            ?? throw new PlatformNotSupportedException(
+                "Seed map requires a platform native library."
+            );
+        return native.BiomeName(version, biomes[row * RasterWidth + column]).Replace('_', ' ');
     }
 
     public SeedMapStructure? StructureAt(double x, double y)
@@ -355,32 +384,4 @@ public sealed class SeedMap
         var z = (long)a.Z - b.Z;
         return x * x + z * z;
     }
-
-    [DllImport(
-        "cmc_seed_map",
-        EntryPoint = "cmc_seed_render",
-        CallingConvention = CallingConvention.Cdecl
-    )]
-    static extern int Render(
-        int version,
-        ulong seed,
-        int x,
-        int z,
-        int scale,
-        int width,
-        int height,
-        int dimension,
-        int structureType,
-        [Out] byte[] pixels,
-        [Out] byte[] biomes,
-        [Out] SeedMapStructure[] positions,
-        int capacity
-    );
-
-    [DllImport(
-        "cmc_seed_map",
-        EntryPoint = "cmc_seed_biome_name",
-        CallingConvention = CallingConvention.Cdecl
-    )]
-    static extern IntPtr BiomeName(int version, int biome);
 }

@@ -6,9 +6,58 @@ namespace CMCLauncher;
 
 // Windows hosts register this adapter before reading settings or credentials.
 [SupportedOSPlatform("windows")]
-public sealed partial class WindowsLauncherPlatform : LauncherPlatform
+public sealed partial class WindowsLauncherPlatform : LauncherPlatform, ISeedMapNative
 {
     public static void Initialize() => Current = new WindowsLauncherPlatform();
+
+    public override ISeedMapNative? SeedMapNative => this;
+
+    [DllImport(
+        "cmc_seed_map",
+        EntryPoint = "cmc_seed_render",
+        CallingConvention = CallingConvention.Cdecl
+    )]
+    static extern int NativeRender(
+        int version,
+        ulong seed,
+        int x,
+        int z,
+        int scale,
+        int width,
+        int height,
+        int dimension,
+        int structureType,
+        [Out] byte[] pixels,
+        [Out] byte[] biomes,
+        [Out] SeedMapStructure[] positions,
+        int capacity
+    );
+
+    [DllImport(
+        "cmc_seed_map",
+        EntryPoint = "cmc_seed_biome_name",
+        CallingConvention = CallingConvention.Cdecl
+    )]
+    static extern IntPtr NativeBiomeName(int version, int biome);
+
+    int ISeedMapNative.Render(
+        int version,
+        ulong seed,
+        int x,
+        int z,
+        int scale,
+        int width,
+        int height,
+        int dimension,
+        int structureType,
+        byte[] pixels,
+        byte[] biomes,
+        SeedMapStructure[] positions,
+        int capacity
+    ) => NativeRender(version, seed, x, z, scale, width, height, dimension, structureType, pixels, biomes, positions, capacity);
+
+    string ISeedMapNative.BiomeName(int version, int biome) =>
+        Marshal.PtrToStringAnsi(NativeBiomeName(version, biome)) ?? "Unknown biome";
 
     // Receive invokes and releases this request on the desktop dispatcher thread.
     const uint Continuous = 0x80000000;
