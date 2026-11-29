@@ -6,8 +6,10 @@ using Windows.UI;
 
 namespace CMCLauncher.WinUI;
 
-// 基础主题色值常量，供配色映射等代码复用；部分 UI 仍直接传入相同的 hex，
-// 预设色值保存在 themes/*.json；这里的常量保留控件使用的颜色标识。
+/// <summary>
+/// 基础主题色值常量，供配色映射等代码复用；部分 UI 仍直接传入相同的 hex，
+/// 预设色值保存在 themes/*.json；这里的常量保留控件使用的颜色标识。
+/// </summary>
 static class ThemeTokens
 {
     // 背景色 — 窗口主内容区域底色
@@ -70,6 +72,10 @@ static class ThemeTokens
     public const string LightTitlebarPressed = "#D5DCD0",
         DarkTitlebarPressed = "#404354";
 
+    /// <summary>
+    /// 颜色 hex 值 → 常量名称的反查字典（不区分大小写），
+    /// 用于将 UI 传入的 hex 映射回 ThemeTokens 中的语义名称，供主题目录解析。
+    /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> ColorNames = typeof(ThemeTokens)
         .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
         .Where(field => field.IsLiteral && field.FieldType == typeof(string))
@@ -84,8 +90,14 @@ static class ThemeTokens
         NativeFallbackDark = "#202020";
 }
 
+/// <summary>
+/// MainWindow 的部分类：主题与配色自定义逻辑。
+/// 负责主题色板解析（预设/原生/自定义）、下拉框画刷刷新、
+/// 以及主题编辑器 UI（预设选择 + 自定义颜色编辑）的构建。
+/// </summary>
 public sealed partial class MainWindow
 {
+    /// <summary>主题目录：从 themes/ 目录加载 JSON 预设，解析各预设下的颜色 token。</summary>
     readonly ThemeCatalog themeCatalog = new(
         Path.Combine(Program.UserDirectory, "themes"),
         message => RuntimeLog.Write("WARN", message),
@@ -93,6 +105,7 @@ public sealed partial class MainWindow
     );
 
     // 共享画刷只更新颜色，已经展开的弹层和已生成的选项也会立即刷新。
+    /// <summary>下拉框表面背景画刷。</summary>
     internal static SolidColorBrush ComboSurfaceBrush { get; } = new();
     internal static SolidColorBrush ComboHoverBrush { get; } = new();
     internal static SolidColorBrush ComboPressedBrush { get; } = new();
@@ -106,6 +119,10 @@ public sealed partial class MainWindow
     internal static SolidColorBrush ComboDisabledTextBrush { get; } = new();
     internal static SolidColorBrush ComboAccentBrush { get; } = new();
 
+    /// <summary>
+    /// 根据当前浅/深模式和配色预设，刷新所有下拉框（ComboBox）共享画刷的颜色。
+    /// 原生预设下额外从 XAML 中绑定了 ThemeResource 的隐藏 Border 读取系统色。
+    /// </summary>
     void RefreshComboPalette()
     {
         static Color Mix(Color background, Color foreground, double amount) =>
@@ -175,6 +192,7 @@ public sealed partial class MainWindow
         ["accent"] = (ThemeTokens.LightAccent, ThemeTokens.DarkAccent),
     };
 
+    /// <summary>将 "#RRGGBB" 格式的 hex 字符串解析为 <see cref="Color"/>（不透明）。</summary>
     Color RawColor(string hex) =>
         ColorHelper.FromArgb(
             255,
@@ -183,6 +201,10 @@ public sealed partial class MainWindow
             Convert.ToByte(hex[5..7], 16)
         );
 
+    /// <summary>
+    /// 计算卡片/下拉框的柔和表面色：在背景色上混入少量强调色，
+    /// 使卡片与窗口背景有细微区分但不刺眼。原生预设直接返回系统表面色。
+    /// </summary>
     Color SoftSurfaceColor()
     {
         // 原生预设直接使用系统表面色，不把强调色混入卡片和下拉框底色。
@@ -204,7 +226,11 @@ public sealed partial class MainWindow
         );
     }
 
-    // hex 可以来自 ThemeTokens，也可以是已有 UI 传入的同值字符串。
+    /// <summary>
+    /// 将 hex 颜色值解析为当前配色预设下的实际颜色。
+    /// hex 可以来自 ThemeTokens，也可以是已有 UI 传入的同值字符串。
+    /// 解析顺序：特殊语义色 → 预设主题目录 → 原生系统色 → 自定义颜色配置。
+    /// </summary>
     Color PaletteColor(string hex)
     {
         // Validation is a semantic status color. Never remap it to a surface or border.
@@ -383,6 +409,9 @@ public sealed partial class MainWindow
     // assignments.
     bool syncingAppearanceControls;
 
+    /// <summary>
+    /// 返回配色预设 ID 在下拉列表中的索引；未找到时回退到 "craft" 预设的索引。
+    /// </summary>
     int ColorPresetIndex(string id)
     {
         var ids = ColorPresetIds;
@@ -390,7 +419,10 @@ public sealed partial class MainWindow
         return index >= 0 ? index : Array.IndexOf(ids, "craft");
     }
 
-    // 浅色和深色各存一套自定义颜色，编辑哪套由 mode 决定，不必切换整个窗口的主题。
+    /// <summary>
+    /// 构建主题编辑器 UI：预设下拉框 + 自定义颜色编辑面板（色板）。
+    /// 浅色和深色各存一套自定义颜色，编辑哪套由 mode 决定，不必切换整个窗口的主题。
+    /// </summary>
     UIElement ThemeEditor(System.Action? defaultsChanged = null)
     {
         var panel = new StackPanel { Spacing = 12 };
