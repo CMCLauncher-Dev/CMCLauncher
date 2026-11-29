@@ -136,14 +136,17 @@ public sealed partial class MainWindow
     {
         CompositionTarget.Rendering -= CompleteVisibleBackdrop;
         backdropUnlockTimer?.Stop();
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (Content == null)
-                return;
-            startupGlassSuspended = false;
-            ApplyBackdrop(GlassActive);
-            ApplyTheme();
-        });
+        DispatcherQueue.TryEnqueue(
+            Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+            () =>
+            {
+                if (Content == null)
+                    return;
+                startupGlassSuspended = false;
+                ApplyBackdrop(GlassActive);
+                ApplyTheme();
+            }
+        );
     }
 
     void ApplyBackdrop(bool glass)
@@ -238,15 +241,11 @@ public sealed partial class MainWindow
         protected override void OnTargetConnected(
             ICompositionSupportsSystemBackdrop connectedTarget,
             XamlRoot xamlRoot
-        )
-        {
-        }
+        ) { }
 
         protected override void OnTargetDisconnected(
             ICompositionSupportsSystemBackdrop connectedTarget
-        )
-        {
-        }
+        ) { }
     }
 
     void ApplyPersonalization()
@@ -309,10 +308,7 @@ public sealed partial class MainWindow
             {
                 var original = originalTextSizes.TryGetValue(text, out var baseSize)
                     ? new OriginalAppearance { FontSize = baseSize }
-                    : originalAppearances.GetValue(
-                        text,
-                        _ => new() { FontSize = text.FontSize }
-                    );
+                    : originalAppearances.GetValue(text, _ => new() { FontSize = text.FontSize });
                 text.FontSize = original.FontSize * fontScale;
                 text.FontFamily = family;
             }
@@ -364,7 +360,9 @@ public sealed partial class MainWindow
             }
         }
         if (sidebarAnimator == null && Sidebar.Parent is Grid)
-            SetSidebarColumnWidth((sidebarCollapsed ? SidebarCollapsedWidth : SidebarExpandedWidth) * sidebarScale);
+            SetSidebarColumnWidth(
+                (sidebarCollapsed ? SidebarCollapsedWidth : SidebarExpandedWidth) * sidebarScale
+            );
         UpdateTaskDrawerWidth();
     }
 
@@ -470,6 +468,34 @@ public sealed partial class MainWindow
             //     该事件会把默认值写回并覆盖磁盘上真正保存过的用户设置。
             //
             // 因此同步期间直接跳过，等 finally 把标志复位后，后续真实的用户操作才会进入写入分支。
+            //
+            // Critical guard: ignore control events while syncing, to avoid a
+            // "load settings -> controls write back -> overwrite settings" loop.
+            //
+            // The syncingAppearanceControls flag distinguishes two kinds of Toggled
+            // triggers in the layout:
+            //   1) Genuine user interaction - the user flips the switch in the UI and
+            //      the new value must be written to settings and persisted;
+            //   2) Programmatic sync - loading settings at startup, applying an
+            //      appearance preset, restoring settings, etc. all assign IsOn directly
+            //      (see the sync block wrapped in syncingAppearanceControls = true in
+            //      presetNames.SelectionChanged); the assignment itself fires Toggled
+            //      once more.
+            //
+            // If the second kind of trigger were not intercepted here, the programmatic
+            // sync would be treated as user input and written back to settings, causing
+            // two bugs:
+            //   - Feedback loop: writing each control inside the sync block re-triggers
+            //     the event, which writes settings back and calls ApplyPersonalization
+            //     again, refreshing the UI repeatedly and even persisting a half-synced
+            //     intermediate value as the final result;
+            //   - Stale value overwrite: during async startup loading the initial IsOn
+            //     is assigned from defaults; if the user has not touched the setting
+            //     yet, this event would write the default back and clobber the user's
+            //     real saved value on disk.
+            //
+            // So during sync we skip outright; once finally resets the flag, subsequent
+            // genuine user interactions enter the write branch.
             if (syncingAppearanceControls)
                 return;
             settings.ShowScrollBars = showScrollBars.IsOn;
@@ -516,6 +542,15 @@ public sealed partial class MainWindow
             // 用预设中的不透明度还原滑杆，赋值即触发本事件，必须拦截以防把装载值写回配置。
             // !double.IsFinite 额外过滤滑杆暂时产生的 NaN/Infinity（如同步期间布局未稳），
             // 避免把非法数值存进 if. 只有两项都通过后才是真实的用户拖动分支。
+            //
+            // Same guard as showScrollBars.Toggled: the sync block sets
+            // glassOpacity.Value to restore the slider from the preset's opacity, and
+            // the assignment fires this event; it must be intercepted so the loaded
+            // value is not written back to settings.
+            // !double.IsFinite additionally filters transient NaN/Infinity values the
+            // slider can produce (e.g. while the layout is still settling during sync),
+            // avoiding storing an invalid number in settings. Only when both checks
+            // pass is this a genuine user drag.
             if (syncingAppearanceControls || !double.IsFinite(args.NewValue))
                 return;
             settings.GlassOpacityPercent = (int)Math.Round(Math.Clamp(args.NewValue, 0, 100));
@@ -604,6 +639,12 @@ public sealed partial class MainWindow
             // 与 showScrollBars.Toggled 的守卫同源：同步块赋值 showGlassCardBorders.IsOn
             // 还原卡片描边开关时触发本事件；跳过程序性触发后，卡片主题重刷(ApplyCardTheme)
             // 只发生在用户真实切换时，避免载入预设瞬间对每张卡片无谓地重复重刷。
+            //
+            // Same guard as showScrollBars.Toggled: the sync block assigns
+            // showGlassCardBorders.IsOn to restore the card-border switch, which fires
+            // this event; skipping the programmatic trigger means the card theme
+            // refresh (ApplyCardTheme) only happens on a genuine user toggle, avoiding
+            // a pointless re-apply to every card the moment a preset is loaded.
             if (syncingAppearanceControls)
                 return;
             settings.ShowGlassCardBorders = showGlassCardBorders.IsOn;
@@ -1000,6 +1041,12 @@ public sealed partial class MainWindow
                 // 同步块结束后复位标志：此后控件事件再触发才会被视为"用户操作"，
                 // 写入 settings 并持久化。复位用 finally 保证无论中间赋值是否抛异常，
                 // 标志都不会残留为 true，否则设置页的所有控件将被永久静默。
+                //
+                // Reset the flag after the sync block: only then are control events
+                // treated as "user actions" again, written to settings and persisted.
+                // The reset lives in finally so the flag can never be left true if an
+                // assignment in between throws; otherwise every control on the settings
+                // page would be permanently muted.
                 syncingAppearanceControls = false;
             }
         };
@@ -1090,6 +1137,12 @@ public sealed partial class MainWindow
         // 同步期间不做持久化与应用：控件反写都被各事件守卫拦下，正常不会走到这里；
         // 此守卫兜住其他仍在同步期触发的保存路径，确保磁盘上始终落盘最新且一致的
         // 用户设置，而不是装载过程中的中间状态。
+        //
+        // No persistence or application during sync: control write-backs are all
+        // intercepted by the per-event guards, so this is normally unreachable; the
+        // guard covers any other save path that still fires during sync, ensuring the
+        // disk always holds the latest, consistent user settings rather than an
+        // intermediate state from the loading process.
         if (syncingAppearanceControls)
             return;
         ApplyPersonalization();
