@@ -53,6 +53,8 @@ public sealed partial class MainWindow
     DispatcherTimer? sidebarAnimator;
     double sidebarScale = 1;
     string profileButtonLabel = "还未添加账号";
+    MenuFlyout? collapsedSubmenuFlyout;
+    string? collapsedSubmenuKey;
 
     // 侧栏只构建一次；页面正文按需重建，选中态由 SyncNavigation 单独同步。
     void BuildNavigation()
@@ -93,12 +95,18 @@ public sealed partial class MainWindow
         (string Title, string Glyph, string Page)[] children
     )
     {
-        var root = NavButton(
+        Button root = null!;
+        root = NavButton(
             title,
             glyph,
             "root:" + key,
             () =>
             {
+                if (sidebarCollapsed)
+                {
+                    ToggleCollapsedSubmenu(key, root, children);
+                    return;
+                }
                 expandedNavigation = expandedNavigation == key ? "" : key;
                 SyncNavigation();
             }
@@ -355,7 +363,77 @@ public sealed partial class MainWindow
         {
             RuntimeLog.Write("WARN", "Sidebar state save: " + ex.Message);
         }
+        if (!sidebarCollapsed)
+            CloseCollapsedSubmenu();
         SyncSidebarCollapse(true);
+    }
+
+    // 折叠态下一级菜单仅显示图标，点击时通过浮动菜单展示并跳转二级入口。
+    void ToggleCollapsedSubmenu(
+        string key,
+        Button anchor,
+        (string Title, string Glyph, string Page)[] children
+    )
+    {
+        if (collapsedSubmenuFlyout != null && collapsedSubmenuKey == key)
+        {
+            CloseCollapsedSubmenu();
+            return;
+        }
+        CloseCollapsedSubmenu();
+        var menu = new MenuFlyout
+        {
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom,
+            ShouldConstrainToRootBounds = true,
+        };
+        foreach (var child in children)
+        {
+            if (key == "downloads" && child.Page == "download-mod")
+            {
+                menu.Items.Add(new MenuFlyoutSeparator());
+                var heading = new MenuFlyoutItem
+                {
+                    Text = Ui("Community resources"),
+                    IsEnabled = false,
+                    FontSize = 11,
+                };
+                menu.Items.Add(heading);
+            }
+            var item = new MenuFlyoutItem
+            {
+                Text = child.Title,
+                Icon = new FontIcon { Glyph = child.Glyph, FontSize = 15 },
+            };
+            item.Click += (_, _) =>
+            {
+                if (
+                    page == child.Page
+                    && expandedNavigation == key
+                    && (page != "version-settings" || kind == "overview")
+                )
+                {
+                    CloseCollapsedSubmenu();
+                    return;
+                }
+                page = child.Page;
+                if (page == "version-settings")
+                    kind = "overview";
+                expandedNavigation = key;
+                CloseCollapsedSubmenu();
+                Render();
+            };
+            menu.Items.Add(item);
+        }
+        collapsedSubmenuFlyout = menu;
+        collapsedSubmenuKey = key;
+        menu.ShowAt(anchor);
+    }
+
+    void CloseCollapsedSubmenu()
+    {
+        collapsedSubmenuFlyout?.Hide();
+        collapsedSubmenuFlyout = null;
+        collapsedSubmenuKey = null;
     }
 
     void SyncSidebarCollapse(bool animate)
