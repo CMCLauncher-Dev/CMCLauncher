@@ -46,6 +46,14 @@ public sealed partial class MainWindow
     readonly Dictionary<string, AnimatedSubmenu> animatedSubmenus = new();
     internal string expandedNavigation = "home";
 
+    const double SidebarExpandedWidth = 204;
+    const double SidebarCollapsedWidth = 60;
+    const double SidebarCollapseAnimationMs = 450;
+    bool sidebarCollapsed;
+    DispatcherTimer? sidebarAnimator;
+    double sidebarScale = 1;
+    string profileButtonLabel = "还未添加账号";
+
     // 侧栏只构建一次；页面正文按需重建，选中态由 SyncNavigation 单独同步。
     void BuildNavigation()
     {
@@ -74,6 +82,8 @@ public sealed partial class MainWindow
                     .ToArray()
             );
         SyncNavigation();
+        ApplySidebarVisuals(sidebarCollapsed);
+        SetSidebarColumnWidth(ScaledSidebarBaseWidth);
     }
 
     void AddNavGroup(
@@ -235,7 +245,7 @@ public sealed partial class MainWindow
             : new SolidColorBrush(Colors.Transparent);
         foreach (var (key, submenu) in navigationSubmenus)
         {
-            var visible = expandedNavigation == key;
+            var visible = expandedNavigation == key && !sidebarCollapsed;
             animatedSubmenus[key]
                 .SetExpanded(visible, pageFrameReady && systemUi.AnimationsEnabled);
         }
@@ -313,6 +323,220 @@ public sealed partial class MainWindow
                 && grid.Children.OfType<FontIcon>().LastOrDefault() is { } chevron
             )
                 chevron.Glyph = expandedNavigation == group ? "\uE70E" : "\uE70D";
+    }
+
+    double SidebarScaledWidth(double baseWidth) => baseWidth * sidebarScale;
+    double SidebarBaseWidth => sidebarCollapsed ? SidebarCollapsedWidth : SidebarExpandedWidth;
+    double ScaledSidebarBaseWidth => SidebarScaledWidth(SidebarBaseWidth);
+
+    void SetSidebarColumnWidth(double scaledWidth)
+    {
+        if (Sidebar.Parent is Grid layout && layout.ColumnDefinitions.Count > 0)
+        {
+            layout.ColumnDefinitions[0].Width = new GridLength(scaledWidth);
+            CustomTitleBar.ColumnDefinitions[0].Width = new GridLength(scaledWidth);
+        }
+    }
+
+    double CurrentSidebarWidth() =>
+        Sidebar.Parent is Grid layout && layout.ColumnDefinitions.Count > 0
+            ? layout.ColumnDefinitions[0].Width.Value
+            : ScaledSidebarBaseWidth;
+
+    async void ToggleSidebar_Click(object sender, RoutedEventArgs e)
+    {
+        sidebarCollapsed = !sidebarCollapsed;
+        store.Config.Settings.SidebarCollapsed = sidebarCollapsed;
+        try
+        {
+            await store.Save();
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.Write("WARN", "Sidebar state save: " + ex.Message);
+        }
+        SyncSidebarCollapse(true);
+    }
+
+    void SyncSidebarCollapse(bool animate)
+    {
+        var collapsed = sidebarCollapsed;
+        var to = ScaledSidebarBaseWidth;
+        if (!animate || !pageFrameReady || !systemUi.AnimationsEnabled)
+        {
+            ApplySidebarVisuals(collapsed);
+            SetSidebarColumnWidth(to);
+            return;
+        }
+        var from = CurrentSidebarWidth();
+        // 收起时立即隐藏文字与子菜单，展开中途再显露内容，避免内容溢出到相邻页面。
+        if (collapsed)
+            ApplySidebarVisuals(true);
+        sidebarAnimator?.Stop();
+        sidebarAnimator = null;
+        var clock = Stopwatch.StartNew();
+        var contentShown = false;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        timer.Tick += (_, _) =>
+        {
+            var t = Math.Clamp(clock.Elapsed.TotalMilliseconds / SidebarCollapseAnimationMs, 0, 1);
+            var eased = 1 - Math.Pow(1 - t, 3);
+            SetSidebarColumnWidth(from + (to - from) * eased);
+            if (!collapsed && !contentShown && eased >= .45)
+            {
+                contentShown = true;
+                ApplySidebarVisuals(false);
+            }
+            if (t >= 1)
+            {
+                timer.Stop();
+                if (ReferenceEquals(sidebarAnimator, timer))
+                    sidebarAnimator = null;
+                SetSidebarColumnWidth(to);
+                if (!collapsed)
+                    ApplySidebarVisuals(false);
+            }
+        };
+        sidebarAnimator = timer;
+        timer.Start();
+    }
+
+    // 折叠态下同步导航元素显隐：隐藏文字标签、展开箭头与子菜单，图标保持原位居中。
+    void ApplySidebarVisuals(bool collapsed)
+    {
+        var animate = pageFrameReady && systemUi.AnimationsEnabled;
+        foreach (var (key, submenu) in navigationSubmenus)
+            animatedSubmenus[key].SetExpanded(!collapsed && expandedNavigation == key, animate);
+        foreach (var button in navigationButtons.Values)
+        {
+            if (button.Content is not Grid row)
+                continue;
+            if (collapsed)
+            {
+                row.ColumnSpacing = 0;
+                row.ColumnDefinitions[0].Width = new GridLength(0);
+                row.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
+                row.ColumnDefinitions[2].Width = new GridLength(0);
+                if (row.ColumnDefinitions.Count > 3)
+                    row.ColumnDefinitions[3].Width = new GridLength(0);
+            }
+            else
+            {
+                row.ColumnSpacing = 9;
+                row.ColumnDefinitions[0].Width = new GridLength(4);
+                row.ColumnDefinitions[1].Width = new GridLength(18);
+                row.ColumnDefinitions[2].Width = new GridLength(1, GridUnitType.Star);
+                if (row.ColumnDefinitions.Count > 3)
+                    row.ColumnDefinitions[3].Width = new GridLength(14);
+            }
+            foreach (var child in row.Children)
+            {
+                if (child is FontIcon icon && Grid.GetColumn(icon) == 1)
+                    icon.HorizontalAlignment = collapsed
+                        ? HorizontalAlignment.Center
+                        : HorizontalAlignment.Stretch;
+                else if (child is TextBlock label && Grid.GetColumn(label) == 2)
+                    label.Visibility = collapsed
+                        ? Visibility.Collapsed
+                        : Visibility.Visible;
+                else if (child is FontIcon chevron && Grid.GetColumn(chevron) == 3)
+                    chevron.Visibility = collapsed
+                        ? Visibility.Collapsed
+                        : Visibility.Visible;
+            }
+        }
+        var horizontalVisibility = collapsed
+            ? ScrollBarVisibility.Disabled
+            : ScrollBarVisibility.Auto;
+        NavigationScroll.HorizontalScrollBarVisibility = horizontalVisibility;
+        NavigationScroll.HorizontalScrollMode = collapsed ? ScrollMode.Disabled : ScrollMode.Auto;
+        TitleLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        ApplyToggleButtonCollapse(collapsed);
+        ApplyTaskManagerCollapse(collapsed);
+        SyncProfileButtonLabel();
+    }
+
+    void ApplyToggleButtonCollapse(bool collapsed)
+    {
+        SidebarToggleRow.ColumnDefinitions.Clear();
+        if (collapsed)
+        {
+            SidebarToggleRow.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+            );
+            Grid.SetColumn(SidebarToggleIcon, 0);
+            SidebarToggleIcon.HorizontalAlignment = HorizontalAlignment.Center;
+            SidebarToggleIcon.Glyph = "\uE700";
+        }
+        else
+        {
+            SidebarToggleRow.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(4) }
+            );
+            SidebarToggleRow.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(18) }
+            );
+            SidebarToggleRow.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+            );
+            Grid.SetColumn(SidebarToggleIcon, 1);
+            SidebarToggleIcon.HorizontalAlignment = HorizontalAlignment.Stretch;
+            SidebarToggleIcon.Glyph = "\uE76C";
+        }
+    }
+
+    void ApplyTaskManagerCollapse(bool collapsed)
+    {
+        TaskManagerLabel.Visibility = collapsed
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        if (collapsed)
+        {
+            // 收纳为图标行：图标居中，计数徽章移到图标右上角，列与间距全部置零避免错位。
+            TaskManagerRow.ColumnSpacing = 0;
+            TaskManagerRow.ColumnDefinitions[0].Width = new GridLength(
+                1,
+                GridUnitType.Star
+            );
+            TaskManagerRow.ColumnDefinitions[1].Width = new GridLength(0);
+            TaskManagerRow.ColumnDefinitions[2].Width = new GridLength(0);
+            TaskManagerIcon.HorizontalAlignment = HorizontalAlignment.Center;
+            Grid.SetColumn(TaskCountBadge, 0);
+            TaskCountBadge.HorizontalAlignment = HorizontalAlignment.Right;
+            TaskCountBadge.VerticalAlignment = VerticalAlignment.Top;
+            TaskCountBadge.Margin = new Thickness(0, -8, 2, 0);
+        }
+        else
+        {
+            TaskManagerRow.ColumnSpacing = 10;
+            TaskManagerRow.ColumnDefinitions[0].Width = GridLength.Auto;
+            TaskManagerRow.ColumnDefinitions[1].Width = new GridLength(
+                1,
+                GridUnitType.Star
+            );
+            TaskManagerRow.ColumnDefinitions[2].Width = GridLength.Auto;
+            TaskManagerIcon.HorizontalAlignment = HorizontalAlignment.Stretch;
+            Grid.SetColumn(TaskCountBadge, 2);
+            TaskCountBadge.HorizontalAlignment = HorizontalAlignment.Stretch;
+            TaskCountBadge.VerticalAlignment = VerticalAlignment.Center;
+            TaskCountBadge.Margin = new Thickness(0);
+        }
+    }
+
+    void ApplyProfileButtonLabel(string label)
+    {
+        profileButtonLabel = label;
+        SyncProfileButtonLabel();
+    }
+
+    void SyncProfileButtonLabel()
+    {
+        ProfileButton.HorizontalContentAlignment = sidebarCollapsed
+            ? HorizontalAlignment.Center
+            : HorizontalAlignment.Left;
+        ProfileButton.Content = sidebarCollapsed
+            ? new FontIcon { Glyph = "\uE77B", FontSize = 16 }
+            : profileButtonLabel;
     }
 
     void Profile_Click(object sender, RoutedEventArgs e)
@@ -402,7 +626,7 @@ public sealed partial class MainWindow
         var account = store.Config.Accounts.FirstOrDefault(a =>
             a.Key == store.Config.SelectedAccount
         );
-        ProfileButton.Content = account?.ToString() ?? "还未添加账号";
+        ApplyProfileButtonLabel(account?.ToString() ?? "还未添加账号");
         try
         {
             switch (page)

@@ -183,6 +183,7 @@ public sealed partial class MainWindow : Window
                 ? Path.Combine(Path.GetFullPath(args[1]), "data")
                 : null
         );
+        sidebarCollapsed = store.Config.Settings.SidebarCollapsed;
         InitializeComponent();
         // 透明 Backdrop 无系统材质，DWM 只圆角最底层；上层半透明背景是直角矩形，
         // 对根内容施加匹配半径的 Composition RectangleClip 裁剪，与 DWM 圆角对齐。

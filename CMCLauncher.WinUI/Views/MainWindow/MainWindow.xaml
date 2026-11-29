@@ -316,8 +316,37 @@
               BorderBrush="#E6E8F0"
               BorderThickness="0,0,1,0"
             >
-              <Grid RowDefinitions="0,*,Auto">
+              <Grid RowDefinitions="Auto,*,Auto">
+                <Button
+                  x:Name="SidebarToggle"
+                  Grid.Row="0"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Left"
+                  Padding="10,2"
+                  Margin="0,0,0,8"
+                  MinHeight="30"
+                  Height="32"
+                  CornerRadius="4"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Click="ToggleSidebar_Click"
+                >
+                  <Grid
+                    x:Name="SidebarToggleRow"
+                    ColumnDefinitions="4,18,*"
+                    ColumnSpacing="9"
+                  >
+                    <FontIcon
+                      x:Name="SidebarToggleIcon"
+                      Grid.Column="1"
+                      Glyph="&#xE700;"
+                      FontSize="16"
+                      VerticalAlignment="Center"
+                    />
+                  </Grid>
+                </Button>
                 <ScrollViewer
+                  x:Name="NavigationScroll"
                   Grid.Row="1"
                   VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Auto"
@@ -341,11 +370,13 @@
                     Click="TaskManager_Click"
                   >
                     <Grid
+                      x:Name="TaskManagerRow"
                       ColumnDefinitions="Auto,*,Auto"
                       ColumnSpacing="10"
                       HorizontalAlignment="Stretch"
                     >
                       <FontIcon
+                        x:Name="TaskManagerIcon"
                         Glyph="&#xE9D9;"
                         FontSize="16"
                       />

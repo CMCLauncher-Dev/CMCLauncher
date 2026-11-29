@@ -257,6 +257,7 @@ public sealed partial class MainWindow
         var fontScale =
             (double.IsFinite(settings.UiFontSize) ? Math.Clamp(settings.UiFontSize, 12, 22) : 14)
             / 14;
+        sidebarScale = Math.Max(menuScale, fontScale);
         var family = new FontFamily(
             string.IsNullOrWhiteSpace(settings.UiFontFamily)
                 ? DefaultFontFamily
@@ -353,12 +354,8 @@ public sealed partial class MainWindow
                 }
             }
         }
-        if (Sidebar.Parent is Grid layout)
-        {
-            var width = 204 * Math.Max(menuScale, fontScale);
-            layout.ColumnDefinitions[0].Width = new GridLength(width);
-            CustomTitleBar.ColumnDefinitions[0].Width = new GridLength(width);
-        }
+        if (sidebarAnimator == null && Sidebar.Parent is Grid)
+            SetSidebarColumnWidth((sidebarCollapsed ? SidebarCollapsedWidth : SidebarExpandedWidth) * sidebarScale);
         UpdateTaskDrawerWidth();
     }
 
