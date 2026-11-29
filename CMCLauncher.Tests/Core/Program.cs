@@ -590,6 +590,7 @@ try
         }
     }
     await InstallerDependencyTests.Run(Path.Combine(root, "installer-dependencies"));
+    await DownloadRecoveryTests.Run(Path.Combine(root, "download-recovery"));
     await RuntimeArchiveTests.Run(root);
     await HomeCardLayoutTests.Run(root);
     await TerracottaTests.Run(root);

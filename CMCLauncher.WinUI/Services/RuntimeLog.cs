@@ -26,7 +26,7 @@ static class RuntimeLog
         )
     );
     internal static string DirectoryPath => LogDirectory.Value;
-    static string FilePath => Path.Combine(DirectoryPath, $"launcher-{DateTime.Now:yyyyMMdd}.log");
+    internal static string FilePath => Path.Combine(DirectoryPath, $"launcher-{DateTime.Now:yyyyMMdd}.log");
 
     // 脱敏后再落盘，把消息中的换行转义，保持一条事件对应一行。
     public static void Write(string level, string message)

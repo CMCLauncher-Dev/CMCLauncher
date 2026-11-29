@@ -143,7 +143,7 @@ public sealed partial class MainWindow
                 var result = await showCrashReportDialog(dialog);
                 dialogOpen = false;
                 if (result == ContentDialogResult.Primary)
-                    await ExportCrashReport(report);
+                    await ExportCrashReport(report, process, store.GameDirectory(instance), launchStarted);
                 else if (result == ContentDialogResult.Secondary && optionsRecovery?.Recommended != null)
                 {
                     restoringOptions = true;
@@ -171,15 +171,15 @@ public sealed partial class MainWindow
         }
     }
 
-    async Task ExportCrashReport(CrashReport report)
+    async Task ExportCrashReport(CrashReport report, Process process, string game, DateTimeOffset launchStarted)
     {
         var picker = new DesktopFileSavePicker { SuggestedFileName = report.FileName };
         DesktopPicker.Initialize(picker, WindowNative.GetWindowHandle(this));
-        picker.FileTypeChoices.Add(Ui("Error report"), [".txt"]);
+        picker.FileTypeChoices.Add(Ui("Error report"), [".zip"]);
         var file = await picker.PickSaveFileAsync();
         if (file == null)
             return;
-        await File.WriteAllTextAsync(file.Path, report.Text, Encoding.UTF8);
+        await GameCrashArchive.Export(file.Path, process, game, RuntimeLog.FilePath, report.Text, launchStarted);
         Report(Ui("Error report exported."));
     }
 }
@@ -249,9 +249,10 @@ public sealed record CrashReport(
             .AppendLine()
             .AppendLine("Launcher log (tail):")
             .AppendLine(RuntimeLog.ReadTail())
+            .AppendLine(string.Join(Environment.NewLine, launcherLog.Select(RuntimeLog.Redact)))
             .ToString();
         return new CrashReport(
-            "CMCLauncher-error-report-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt",
+            GameCrashArchive.FileName(),
             summary,
             text,
             LogAnalyzer.Analyze(text)

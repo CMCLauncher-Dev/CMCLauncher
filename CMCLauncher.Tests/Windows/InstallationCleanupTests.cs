@@ -68,7 +68,10 @@ static class InstallationCleanupTests
                         return Task.FromResult(
                             new HttpResponseMessage(HttpStatusCode.OK)
                             {
-                                Content = new StreamContent(new CancelingStream(cancel)),
+                                Content = new StreamContent(new CancelingStream(cancel))
+                                {
+                                    Headers = { ContentLength = 6 },
+                                },
                             }
                         );
                     }

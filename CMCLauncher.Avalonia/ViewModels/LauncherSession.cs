@@ -371,6 +371,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
             identity = refreshed;
         }
         await Save();
+        var launchStarted = DateTimeOffset.UtcNow;
         var launched = await Core.Launch(instance, identity, CredentialVault.Read(identity), ct, progress);
         var running = RunningGames.Add(instance, Store.GameDirectory(instance), launched);
         instance.LastPlayed = DateTime.Now;
@@ -406,6 +407,23 @@ public sealed class LauncherSession : ObservableState, IDisposable
             try { await Core.CompleteOptionsLaunch(launched); }
             catch (Exception ex) { Log("ERROR", "Options backup finalization: " + ex); }
             Log("INFO", "Game exited with code " + launched.ExitCode);
+            if (launched.ExitCode != 0 && !running.StopRequested)
+            {
+                try
+                {
+                    var directory = Path.Combine(Store.Root, "crash-reports", Guid.NewGuid().ToString("N"));
+                    var archive = Path.Combine(directory, GameCrashArchive.FileName());
+                    await GameCrashArchive.Export(archive, launched, Store.GameDirectory(instance),
+                        Path.Combine(Store.Root, "logs", $"avalonia-{DateTime.Now:yyyyMMdd}.log"),
+                        $"Minecraft {instance.GameVersion}{Environment.NewLine}Exit code: {launched.ExitCode}", launchStarted);
+                    Log("INFO", "Game error report: " + archive);
+                    dispatch(() => Toast = "Game error report: " + archive);
+                }
+                catch (Exception ex)
+                {
+                    Log("WARN", "Could not export the game error report: " + ex.Message);
+                }
+            }
             dispatch(() =>
             {
                 RunningGames.Remove(running);

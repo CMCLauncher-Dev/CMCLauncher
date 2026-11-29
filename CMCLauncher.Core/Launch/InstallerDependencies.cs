@@ -235,15 +235,7 @@ public sealed partial class LauncherCore
                 var (url, hash, size, name) = dependency.Value;
                 try
                 {
-                    await InstallerRequest(
-                        async () =>
-                        {
-                            await Download(url, dependency.Key, hash, size: size, ct: token);
-                            return true;
-                        },
-                        name,
-                        token
-                    );
+                    await Download(url, dependency.Key, hash, size: size, ct: token);
                 }
                 catch (OperationCanceledException)
                 {

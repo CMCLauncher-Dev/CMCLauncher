@@ -3,7 +3,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -38,16 +37,29 @@ public sealed partial class LauncherCore : IDisposable
         IEnumerable<T> items,
         Func<T, CancellationToken, Task> download,
         CancellationToken ct = default
-    ) =>
-        Parallel.ForEachAsync(
+    )
+    {
+        var concurrency = DownloadConcurrency(store.Config.Settings);
+        var batch = new DownloadBatch(concurrency);
+        return Parallel.ForEachAsync(
             items,
             new ParallelOptions
             {
-                MaxDegreeOfParallelism = DownloadConcurrency(store.Config.Settings),
+                MaxDegreeOfParallelism = concurrency,
                 CancellationToken = ct,
             },
-            (item, token) => new ValueTask(download(item, token))
+            async (item, token) =>
+            {
+                var previous = downloadBatch.Value;
+                downloadBatch.Value = batch;
+                try { await download(item, token); }
+                finally
+                {
+                    downloadBatch.Value = previous;
+                }
+            }
         );
+    }
 
     public LauncherCore(Store store, HttpMessageHandler? handler = null)
     {
@@ -128,6 +140,7 @@ public sealed partial class LauncherCore : IDisposable
             var mirror = GameMirrorUrl(original);
             if (
                 request.Method != HttpMethod.Get
+                || request.Options.TryGetValue(ExplicitDownloadSource, out _)
                 || request.Headers.Authorization != null
                 || mirror == original
             )
@@ -373,130 +386,6 @@ public sealed partial class LauncherCore : IDisposable
         finally
         {
             gate.Release();
-        }
-    }
-
-    async Task DownloadUnlocked(
-        string url,
-        string target,
-        string? hash,
-        string algorithm,
-        long? size,
-        CancellationToken ct,
-        Func<string, CancellationToken, Task<bool>>? validate
-    )
-    {
-        async Task<bool> Valid()
-        {
-            if (!File.Exists(target))
-                return false;
-            var info = new FileInfo(target);
-            if (size.HasValue && info.Length != size)
-                return false;
-            if (validate != null && !await validate(target, ct))
-                return false;
-            if (string.IsNullOrWhiteSpace(hash))
-                return true;
-            await using var stream = new FileStream(
-                target,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                DownloadBufferSize,
-                FileOptions.Asynchronous | FileOptions.SequentialScan
-            );
-            var bytes =
-                algorithm == "sha512" ? await StreamHash.ComputeAsync(SHA512.Create(), stream, ct)
-                : algorithm == "sha256" ? await StreamHash.ComputeAsync(SHA256.Create(), stream, ct)
-                : await StreamHash.ComputeAsync(SHA1.Create(), stream, ct);
-            return Convert.ToHexString(bytes).Equals(hash, StringComparison.OrdinalIgnoreCase);
-        }
-        // 已有文件先校验，完整时直接复用；重新下载不会直接覆盖旧文件。
-        if (await Valid())
-            return;
-        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            throw new Exception("下载地址必须使用 HTTPS");
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        var temp = target + "." + Guid.NewGuid() + ".part";
-        try
-        {
-            using var response = await http.GetAsync(
-                url,
-                HttpCompletionOption.ResponseHeadersRead,
-                ct
-            );
-            response.EnsureSuccessStatusCode();
-            var total = size ?? response.Content.Headers.ContentLength;
-            var progressClock = Stopwatch.StartNew();
-            DownloadProgress?.Invoke(total > 0 ? 0 : null);
-            await using (var source = await response.Content.ReadAsStreamAsync(ct))
-            await using (
-                var output = new FileStream(
-                    temp,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
-                    DownloadBufferSize,
-                    FileOptions.Asynchronous | FileOptions.SequentialScan
-                )
-            )
-            {
-                var buffer = new byte[DownloadBufferSize];
-                long length = 0;
-                long pendingBytes = 0;
-                int count;
-                while ((count = await source.ReadAsync(buffer, ct)) > 0)
-                {
-                    length += count;
-                    await output.WriteAsync(buffer.AsMemory(0, count), ct);
-                    pendingBytes += count;
-                    if (progressClock.ElapsedMilliseconds >= ProgressIntervalMs)
-                    {
-                        DownloadProgress?.Invoke(
-                            total > 0 ? Math.Min(99, 100.0 * length / total.Value) : null
-                        );
-                        DownloadBytes?.Invoke(pendingBytes);
-                        pendingBytes = 0;
-                        progressClock.Restart();
-                    }
-                }
-                if (pendingBytes > 0)
-                    DownloadBytes?.Invoke(pendingBytes);
-                if (size.HasValue && length != size)
-                    throw new Exception("文件大小校验失败");
-            }
-            if (!string.IsNullOrWhiteSpace(hash))
-            {
-                await using var stream = new FileStream(
-                    temp,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read,
-                    DownloadBufferSize,
-                    FileOptions.Asynchronous | FileOptions.SequentialScan
-                );
-                var bytes =
-                    algorithm == "sha512"
-                        ? await StreamHash.ComputeAsync(SHA512.Create(), stream, ct)
-                    : algorithm == "sha256"
-                        ? await StreamHash.ComputeAsync(SHA256.Create(), stream, ct)
-                    : await StreamHash.ComputeAsync(SHA1.Create(), stream, ct);
-                if (!Convert.ToHexString(bytes).Equals(hash, StringComparison.OrdinalIgnoreCase))
-                    throw new Exception("文件哈希校验失败");
-            }
-            // 校验通过后才替换目标，失败时只清理本次临时文件。
-            if (validate != null && !await validate(temp, ct))
-                throw new InvalidDataException(
-                    "Downloaded metadata is not valid JSON: " + Path.GetFileName(target)
-                );
-            ct.ThrowIfCancellationRequested();
-            File.Move(temp, target, true);
-            DownloadProgress?.Invoke(100);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-                File.Delete(temp);
         }
     }
 
@@ -1758,6 +1647,7 @@ public sealed partial class LauncherCore : IDisposable
             StartInfo = CMCLauncher.Platform.PlatformCommand.SystemEnvironment(start),
             EnableRaisingEvents = true,
         };
+        GameCrashArchive.Remember(process, java, game, args, credentials.S("accessToken"));
         nativeDirectory.Watch(process);
         OptionsBackup? optionsSnapshot = null;
         var optionsInstance = new Instance { Id = instance.Id, Directory = game, OptionsBackupLimit = instance.OptionsBackupLimit };
