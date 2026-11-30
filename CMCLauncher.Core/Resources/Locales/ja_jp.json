@@ -302,6 +302,7 @@
     "A mod failed to load (check the error above)": "MOD の読み込みに失敗しました（上のエラーを確認してください）",
     "JVM reported a fatal error (crash report saved)": "JVM で致命的エラーが発生しました（クラッシュレポートが保存されました）",
     "Show scrollbars": "スクロールバーを表示",
+    "Use system title bar": "システムのタイトルバーを使用",
     "Show sidebar collapse button": "サイドバーの折りたたみボタンを表示",
     "Toggle sidebar": "サイドバーを折りたたむ／展開する",
     "Liquid glass effect": "リキッドガラス効果",

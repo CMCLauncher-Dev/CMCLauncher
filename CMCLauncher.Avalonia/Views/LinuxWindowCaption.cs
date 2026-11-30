@@ -3,24 +3,48 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 
 namespace CMCLauncher.Avalonia.Views;
 
 public sealed partial class MainWindow
 {
+    static readonly Uri LinuxLauncherIconUri = new("avares://CMCLauncher.Avalonia/assets/linux/cmclauncher.png");
+    Control? linuxCaption;
+
+    void ApplyLinuxTitleBar()
+    {
+        if (linuxCaption == null)
+            return;
+
+        var useSystemTitleBar = session.Store.Config.Settings.LinuxUseSystemTitleBar;
+        SystemDecorations = useSystemTitleBar ? SystemDecorations.Full : SystemDecorations.BorderOnly;
+        linuxCaption.IsVisible = !useSystemTitleBar;
+    }
+
     Control LinuxWindowCaption()
     {
         var caption = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto") };
+        using var iconStream = AssetLoader.Open(LinuxLauncherIconUri);
+        var logo = new Bitmap(iconStream);
+        Closed += (_, _) => logo.Dispose();
+        var brand = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 8,
+            Children =
+            {
+                new Image { Source = logo, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = Title, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 },
+            },
+        };
         var dragArea = new Border
         {
             Background = Brushes.Transparent,
             Padding = new Thickness(16, 0),
-            Child = new TextBlock
-            {
-                Text = Title,
-                VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 12,
-            },
+            Child = brand,
         };
         dragArea.PointerPressed += (_, args) =>
         {

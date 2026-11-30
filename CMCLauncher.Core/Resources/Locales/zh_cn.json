@@ -446,6 +446,7 @@
     "A mod failed to load (check the error above)": "有模组加载失败（请查看其上方的错误）",
     "JVM reported a fatal error (crash report saved)": "JVM 报告了致命错误（崩溃报告已保存）",
     "Show scrollbars": "显示滚动条",
+    "Use system title bar": "使用系统标题栏",
     "Show sidebar collapse button": "显示侧栏折叠／展开按钮",
     "Toggle sidebar": "折叠／展开侧栏",
     "Liquid glass effect": "液态玻璃效果",

@@ -677,6 +677,13 @@ public sealed partial class MainWindow
             return toggle;
         }
 
+        var systemTitleBar = AppearanceToggle("Use system title bar", settings.LinuxUseSystemTitleBar, value =>
+        {
+            settings.LinuxUseSystemTitleBar = value;
+            ApplyLinuxTitleBar();
+        });
+        systemTitleBar.IsVisible = OperatingSystem.IsLinux();
+
         var glassStyle = Choice(new[] { "transparent", "aero" }, settings.GlassStyle);
         glassStyle.ItemTemplate = new global::Avalonia.Controls.Templates.FuncDataTemplate<string>(
             (value, _) => T(value == "aero" ? "Aero glass (Win7)" : "Transparent glass")
@@ -976,6 +983,7 @@ public sealed partial class MainWindow
                 AppearanceColumns(showScrollBars, glass),
                 glassSettings,
                 showSidebarToggle,
+                systemTitleBar,
                 AppearanceColumns(cardOpacityField, selectedOpacityField),
                 backgroundControls, sizingPanel
             )),

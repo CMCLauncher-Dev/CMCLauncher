@@ -302,6 +302,7 @@
     "A mod failed to load (check the error above)": "A mod failed to load (check the error above)",
     "JVM reported a fatal error (crash report saved)": "JVM reported a fatal error (crash report saved)",
     "Show scrollbars": "Show scrollbars",
+    "Use system title bar": "Use system title bar",
     "Show sidebar collapse button": "Show sidebar collapse button",
     "Toggle sidebar": "Toggle sidebar",
     "Liquid glass effect": "Liquid glass effect",

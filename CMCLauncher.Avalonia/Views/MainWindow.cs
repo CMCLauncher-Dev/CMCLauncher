@@ -141,10 +141,7 @@ public sealed partial class MainWindow : Window
         Title = "CMCLauncher";
         if (OperatingSystem.IsLinux())
         {
-            SystemDecorations = SystemDecorations.BorderOnly;
-            using var icon = global::Avalonia.Platform.AssetLoader.Open(
-                new Uri("avares://CMCLauncher.Avalonia/assets/linux/cmclauncher.png")
-            );
+            using var icon = global::Avalonia.Platform.AssetLoader.Open(LinuxLauncherIconUri);
             Icon = new WindowIcon(icon);
         }
         MinWidth = 850;
@@ -226,8 +223,10 @@ public sealed partial class MainWindow : Window
                 Grid.SetRowSpan(layer, 2);
 
             var caption = LinuxWindowCaption();
+            linuxCaption = caption;
             Grid.SetColumnSpan(caption, 2);
             shell.Children.Add(caption);
+            ApplyLinuxTitleBar();
         }
         scaling.Child = shell;
         Content = scaling;
