@@ -10,10 +10,16 @@ namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
+    /// <summary>
+    /// 种子地图页面：输入世界种子后离线渲染生物群系分布与预测结构位置。
+    /// 支持版本/维度/结构类型筛选、地图平移缩放、结构搜索与跳转命令复制。
+    /// </summary>
     void SeedMapPage()
     {
         Header("Seed map", "Explore biomes and predicted structures in Java Edition.");
+        // 当前已渲染的地图实例（null 表示尚未生成）
         SeedMap? map = null;
+        // ---- 顶部输入区：种子 / 版本 / 维度 / 结构类型 / 中心坐标 ----
         var seed = new TextBox
         {
             Header = Ui("World seed"),
@@ -51,18 +57,23 @@ public sealed partial class MainWindow
             Text = "0",
             Width = 98,
         };
+        // 状态提示行（采样说明/错误信息）
         var status = Text("Biome colors are sampled at Y 64.", 13);
         status.TextWrapping = TextWrapping.Wrap;
+        // 鼠标悬停坐标/结构提示行
         var pointer = Text("", 13);
+        // 当前视野内结构列表（点击可定位）
         var result = new ComboBox
         {
             Header = Ui("Structures in view"),
             Visibility = Visibility.Collapsed,
             Tag = "seed-map-structures",
         };
+        // 地图位图与拖拽平移用的变换
         var image = new Image { Stretch = Stretch.Fill, Tag = "seed-map-image" };
         var translation = new TranslateTransform();
         image.RenderTransform = translation;
+        // 地图视口：裁剪到实际尺寸，高度随页面自适应
         var viewport = new Grid
         {
             Height = 220,
@@ -70,6 +81,7 @@ public sealed partial class MainWindow
             Clip = new RectangleGeometry { Rect = new Rect(0, 0, 0, 0) },
         };
         viewport.Children.Add(image);
+        // 点击结构后弹出的信息条（含"复制 TP 命令"按钮）
         var structureTip = new InfoBar
         {
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -98,10 +110,15 @@ public sealed partial class MainWindow
         mapArea.Children.Add(viewport);
         mapArea.Children.Add(structureTip);
         var content = new StackPanel { Spacing = 10 };
+        // 地图导航按钮行（平移/缩放），生成地图前隐藏
         var navigation = new Grid { ColumnSpacing = 5, Visibility = Visibility.Collapsed };
+        // 是否正在生成地图（防止重入）
         var busy = false;
+        // 程序化更新筛选器时置位，避免触发 SelectionChanged 重新渲染
         var updatingFilters = false;
+        // 当前版本/维度下可选的结构类型索引
         int[] structureOptions = [];
+        // 维度下拉框索引 → 维度枚举
         SeedMapDimension SelectedDimension() =>
             dimension.SelectedIndex switch
             {
@@ -109,6 +126,7 @@ public sealed partial class MainWindow
                 2 => SeedMapDimension.End,
                 _ => SeedMapDimension.Overworld,
             };
+        // 根据当前版本/维度刷新结构类型下拉框，并尽量保留偏好选择
         void UpdateStructureOptions(int preferred)
         {
             updatingFilters = true;
@@ -125,6 +143,7 @@ public sealed partial class MainWindow
         }
         UpdateStructureOptions(2);
 
+        // 结构搜索框（支持名称/坐标多关键词，空格或逗号分隔）
         var search = new TextBox
         {
             Header = Ui("Search structures"),
@@ -134,10 +153,13 @@ public sealed partial class MainWindow
         search.Tag = "seed-map-search";
         structure.Tag = "seed-map-filter";
         search.IsEnabled = false;
+        // 搜索过滤后的结构列表
         var filtered = new List<SeedMapStructure>();
+        // 结构显示标签：名称 · X 坐标 · Z 坐标
         string StructureLabel(SeedMapStructure item) =>
             $"{Ui(SeedMap.StructureNames[item.Type])} · X {item.X} · Z {item.Z}";
 
+        // 根据搜索关键词刷新"视野内结构"列表（保留当前选中项）
         void RefreshStructures()
         {
             var selected = result.SelectedItem as string;
@@ -165,6 +187,7 @@ public sealed partial class MainWindow
         }
         search.TextChanged += (_, _) => RefreshStructures();
 
+        // 核心渲染流程：校验输入 → 后台线程生成地图 → 写回位图并刷新 UI
         async Task ShowMap(SeedMapPoint center, int scale)
         {
             if (busy)
@@ -186,12 +209,14 @@ public sealed partial class MainWindow
             var worldSeed = SeedMap.ParseSeed(seed.Text);
             busy = true;
             structureTip.IsOpen = false;
+            // 生成期间禁用筛选控件，防止参数竞争
             version.IsEnabled = dimension.IsEnabled = structure.IsEnabled = false;
             content.IsHitTestVisible = false;
             status.Text = Ui("Generating seed map…");
             try
             {
                 var (sampleWidth, sampleHeight) = SampleDimensions();
+                // 生物群系生成是 CPU 密集操作，放到线程池执行
                 var next = await Task.Run(() =>
                     new SeedMap(
                         worldSeed,
@@ -205,8 +230,10 @@ public sealed partial class MainWindow
                         highDetail: true
                     )
                 );
+                // 生成期间用户可能已离开本页，丢弃过期结果
                 if (page != "seed-map")
                     return;
+                // 将 BGRA 像素写入 WriteableBitmap 并刷新
                 var bitmap = new WriteableBitmap(next.RasterWidth, next.RasterHeight);
                 using (var stream = bitmap.PixelBuffer.AsStream())
                     stream.Write(next.Pixels);
@@ -214,10 +241,12 @@ public sealed partial class MainWindow
                 translation.X = translation.Y = 0;
                 image.Source = bitmap;
                 map = next;
+                // 回写实际中心坐标（可能被世界边界钳制过）
                 x.Text = next.Center.X.ToString(CultureInfo.InvariantCulture);
                 z.Text = next.Center.Z.ToString(CultureInfo.InvariantCulture);
                 pointer.Text = "";
                 viewport.Visibility = navigation.Visibility = Visibility.Visible;
+                // "隐藏结构"模式下无需搜索
                 search.IsEnabled = selectedStructure != 0;
                 RefreshStructures();
                 status.Text =
@@ -236,6 +265,7 @@ public sealed partial class MainWindow
                             or InvalidOperationException
                 )
             {
+                // 原生库缺失或生成失败：记录日志并提示
                 RuntimeLog.Write("ERROR", ex.ToString());
                 status.Text = Ui("Could not generate the seed map.");
             }
@@ -247,6 +277,7 @@ public sealed partial class MainWindow
             }
         }
 
+        // 解析中心坐标输入框（必须为整数）
         SeedMapPoint? ParseCenter()
         {
             if (
@@ -268,6 +299,7 @@ public sealed partial class MainWindow
             return null;
         }
 
+        // ---- 筛选器联动：切换结构/维度/版本后自动重新渲染（保持当前中心与缩放）----
         structure.SelectionChanged += async (_, _) =>
         {
             if (!updatingFilters && map is { } current && structure.SelectedIndex >= 0)
@@ -285,6 +317,7 @@ public sealed partial class MainWindow
             if (map is { } current)
                 await ShowMap(current.Center, current.Scale);
         };
+        // "显示地图"主按钮：按输入的中心坐标生成
         var generate = Action(
             "Show map",
             async (_, _) =>
@@ -297,6 +330,7 @@ public sealed partial class MainWindow
         );
         generate.Tag = "seed-map-show";
         generate.VerticalAlignment = VerticalAlignment.Bottom;
+        // 添加一个导航按钮（平移/缩放），move 函数根据当前地图计算新的中心/缩放
         void AddMapButton(
             string label,
             string symbol,
@@ -349,49 +383,15 @@ public sealed partial class MainWindow
         );
         AddMapButton("Zoom out", "−", m => (m.Center, Math.Min(SeedMap.MaxScale, m.Scale * 2)));
         AddMapButton("Zoom in", "+", m => (m.Center, Math.Max(SeedMap.MinScale, m.Scale / 2)));
+        // ---- 地图交互：拖拽平移 / 点击选中结构 / 滚轮缩放 ----
         uint? activePointer = null;
         Point dragStart = default;
         var dragged = false;
+        // 按下左键：捕获指针，开始拖拽
         viewport.PointerPressed += (_, e) =>
         {
             if (
                 map == null
-                || busy
-                || activePointer != null
-                || !e.GetCurrentPoint(viewport).Properties.IsLeftButtonPressed
-            )
-                return;
-            if (!viewport.CapturePointer(e.Pointer))
-                return;
-            activePointer = e.Pointer.PointerId;
-            dragStart = e.GetCurrentPoint(viewport).Position;
-            dragged = false;
-            e.Handled = true;
-        };
-        viewport.PointerMoved += (_, e) =>
-        {
-            if (map is not { } current || busy)
-                return;
-            var point = e.GetCurrentPoint(viewport).Position;
-            if (activePointer == e.Pointer.PointerId)
-            {
-                var dx = point.X - dragStart.X;
-                var dy = point.Y - dragStart.Y;
-                dragged |= dx * dx + dy * dy >= 16;
-                if (dragged)
-                {
-                    translation.X = dx;
-                    translation.Y = dy;
-                    return;
-                }
-            }
-            var horizontal = point.X / viewport.ActualWidth;
-            var vertical = point.Y / viewport.ActualHeight;
-            var cell = current.PositionAt(horizontal, vertical);
-            pointer.Text = current.StructureAt(horizontal, vertical) is { } hovered
-                ? StructureLabel(hovered)
-                : $"X {cell.X} · Z {cell.Z} · {current.BiomeAt(horizontal, vertical)}";
-        };
         viewport.PointerReleased += async (_, e) =>
         {
             if (activePointer != e.Pointer.PointerId || map is not { } current)

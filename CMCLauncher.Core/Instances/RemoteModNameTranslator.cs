@@ -1,14 +1,24 @@
-using System.Text.Json;
-
-namespace CMCLauncher;
-
+// ============================================================================
+// RemoteModNameTranslator.cs
 // 模组"列表显示名称"的本地翻译器，思路对齐 HMCL：
 // 只翻译列表里展示的名称，不改动模组任何 Java 文件与内容。
 // 名称是专有名词，优先查本地映射表，避免把 Sodium 机译成「钠」；
 // 未命中的名称保留原文。映射表可扩展，并支持从外部 JSON 补充。
+// ============================================================================
+
+using System.Text.Json;
+
+namespace CMCLauncher;
+
+/// <summary>
+/// 模组"列表显示名称"的本地翻译器，思路对齐 HMCL：
+/// 只翻译列表里展示的名称，不改动模组任何 Java 文件与内容。
+/// 名称是专有名词，优先查本地映射表，避免把 Sodium 机译成「钠」；
+/// 未命中的名称保留原文。映射表可扩展，并支持从外部 JSON 补充。
+/// </summary>
 public static class RemoteModNameTranslator
 {
-    // 曲例：大小写不敏感；键用常见的项目显示名/英文名，值给中文名。
+    // 内置映射表：大小写不敏感；键用常见的项目显示名/英文名，值给中文名。
     static readonly Dictionary<string, string> KnownNames =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -124,17 +134,23 @@ public static class RemoteModNameTranslator
     static readonly Dictionary<string, string> External =
         new(StringComparer.OrdinalIgnoreCase);
 
-    // 解析外部 JSON 映射表（可选）。文件为 {"Sodium":"钠", ...} 扁平对象。
+    /// <summary>
+    /// 解析外部 JSON 映射表（可选）。文件为 {"Sodium":"钠", ...} 扁平对象。
+    /// 文件不存在或解析失败时静默忽略，不影响启动。
+    /// </summary>
     public static void LoadExternal(string? path)
     {
+        // 路径为空或文件不存在时直接返回
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             return;
         try
         {
             using var reader = new StreamReader(path);
             var doc = JsonDocument.Parse(reader.ReadToEnd());
+            // 根节点必须是 JSON 对象，否则忽略
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
                 return;
+            // 逐条读取键值对，值缺失时回退为键本身
             foreach (var prop in doc.RootElement.EnumerateObject())
                 External[prop.Name] = prop.Value.GetString() ?? prop.Name;
         }
@@ -144,10 +160,13 @@ public static class RemoteModNameTranslator
         }
     }
 
-    // 返回给定模组名的中文显示名；未命中或等于原文时返回 null（由调用方保留原文）。
-    // 大小写、前后空格不敏感；排序上外层映射优先于内置映射，方便用户覆盖内置结果。
+    /// <summary>
+    /// 返回给定模组名的中文显示名；未命中或等于原文时返回 null（由调用方保留原文）。
+    /// 大小写、前后空格不敏感；外部映射优先于内置映射，方便用户覆盖内置结果。
+    /// </summary>
     public static string? Translate(string name)
     {
+        // 空名称直接返回 null
         if (string.IsNullOrWhiteSpace(name))
             return null;
         string Head(string s)
@@ -158,6 +177,7 @@ public static class RemoteModNameTranslator
             if (trimmed.Contains(' '))
             {
                 var first = trimmed.Split(' ')[0];
+                // 优先用首词查外部映射，再查内置映射
                 if (
                     External.TryGetValue(first, out var e) || KnownNames.TryGetValue(first, out e)
                 )
@@ -165,11 +185,13 @@ public static class RemoteModNameTranslator
             }
             return trimmed;
         }
+        // 先尝试用"首词"匹配（处理带版本号/前缀的名称）
         var head = Head(name);
         if (External.TryGetValue(head, out var translated))
             return translated;
         if (KnownNames.TryGetValue(head, out var known))
             return known;
+        // 再尝试用完整名称精确匹配（处理多词名称如 "Iris Shaders"）
         string? knownExact = null;
         string? exact = null;
         var hadExternal = External.TryGetValue(name.Trim(), out exact);
@@ -178,6 +200,7 @@ public static class RemoteModNameTranslator
             return exact;
         if (hadKnown)
             return knownExact;
+        // 均未命中，返回 null 由调用方保留原文
         return null;
     }
 }

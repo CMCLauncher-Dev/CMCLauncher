@@ -7,16 +7,26 @@ using WinRT.Interop;
 
 namespace CMCLauncher.WinUI;
 
+/// <summary>
+/// Java 管理页面：查看、导入、扫描、下载、更新、迁移和删除本机 Java 运行时。
+/// 每个已登记的 Java 以卡片形式展示（版本/厂商/架构/路径），
+/// 并提供"更新 / 迁移 / 移除 / 删除文件夹"四个图标操作。
+/// </summary>
 public sealed class JavaSettingsPage : CMCPage
 {
     public JavaSettingsPage(MainWindow window)
         : base(window) { }
 
+    /// <summary>
+    /// 构建页面：顶部工具栏（导入/扫描/下载/从 PATH 导入）+ 手动 Java 路径提示 + Java 安装卡片列表。
+    /// </summary>
     public override void Build()
     {
         Header(Ui("Java management"), "");
         var settings = Store.Config.Settings;
+        // ---- 顶部工具栏 ----
         var toolbar = Buttons(
+            // 导入 Java：通过文件选择器挑选 java.exe，检查后登记到配置
             Action(
                 Ui("Import Java"),
                 async (_, _) =>
@@ -30,6 +40,7 @@ public sealed class JavaSettingsPage : CMCPage
                     await Run(
                         async ct =>
                         {
+                            // 运行 java -version 等命令解析版本/厂商/架构
                             var java = await JavaManager.Inspect(file.Path, ct);
                             JavaManager.Register(settings, java);
                             await Store.Save();
@@ -40,7 +51,9 @@ public sealed class JavaSettingsPage : CMCPage
                         Render();
                 }
             ),
+            // 扫描 Java：自动扫描系统常见安装位置
             Action(Ui("Scan Java"), async (_, _) => await ScanJava(null)),
+            // 扫描文件夹：扫描用户指定的目录
             Action(
                 Ui("Scan folder"),
                 async (_, _) =>
@@ -50,10 +63,12 @@ public sealed class JavaSettingsPage : CMCPage
                         await ScanJava(folder);
                 }
             ),
+            // 下载 Java：弹出对话框选择版本/品牌/安装目录后下载并登记
             Action(
                 Ui("Download Java"),
                 async (_, _) =>
                 {
+                    // 主版本号选择（默认 21）
                     var versions = new BelowComboBox
                     {
                         Header = Ui("Java version"),
@@ -61,11 +76,13 @@ public sealed class JavaSettingsPage : CMCPage
                         SelectedItem = 21,
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                     };
+                    // 品牌选择（随版本联动刷新）
                     var brands = new BelowComboBox
                     {
                         Header = Ui("Java brand"),
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                     };
+                    // 根据所选版本刷新可用品牌列表，并尽量保留之前的品牌选择
                     void RefreshBrands()
                     {
                         var previous = (brands.SelectedItem as JavaManager.JavaBrand)?.Id;
@@ -82,6 +99,7 @@ public sealed class JavaSettingsPage : CMCPage
                         if (versions.SelectedItem is int)
                             RefreshBrands();
                     };
+                    // 安装目录：默认为启动器根目录下的 runtimes 文件夹
                     string? installParent = null;
                     var directory = new TextBlock
                     {
@@ -120,6 +138,7 @@ public sealed class JavaSettingsPage : CMCPage
                     await Run(
                         async ct =>
                         {
+                            // 下载过程中通过回调更新任务阶段与日志
                             var java = await JavaManager.Download(
                                 Core,
                                 Store,
@@ -148,6 +167,7 @@ public sealed class JavaSettingsPage : CMCPage
                 },
                 true
             ),
+            // 从 PATH 导入：遍历环境变量 PATH 中所有存在的 java.exe 并登记
             Action(
                 Ui("Use Java from PATH"),
                 async (_, _) =>
@@ -178,6 +198,7 @@ public sealed class JavaSettingsPage : CMCPage
                                 }
                                 catch (Exception ex)
                                 {
+                                    // 单个条目解析失败不中断整体导入，仅记录日志
                                     AddLog(UiFormat("Skipped {0}: {1}", path, ex.Message));
                                 }
                             }
@@ -190,6 +211,7 @@ public sealed class JavaSettingsPage : CMCPage
             )
         );
         PageBody.Children.Add(toolbar);
+        // 手动设置的 Java 路径若不在已登记列表中，给出提示（建议导入以获取完整信息）
         if (
             !string.IsNullOrWhiteSpace(settings.JavaPath)
             && !settings.JavaInstallations.Any(j =>
@@ -205,10 +227,12 @@ public sealed class JavaSettingsPage : CMCPage
                     12
                 )
             );
+        // 空列表提示
         if (settings.JavaInstallations.Count == 0)
             PageBody.Children.Add(
                 Text(Ui("No Java added yet. Import or scan local installations."), 13)
             );
+        // ---- Java 安装卡片列表（按主版本号降序、厂商升序排列）----
         foreach (
             var java in settings
                 .JavaInstallations.OrderByDescending(j => j.Major)
@@ -218,6 +242,7 @@ public sealed class JavaSettingsPage : CMCPage
             var panel = new StackPanel { Spacing = 5 };
             panel.Children.Add(Text($"Java {java.Version} · {java.Vendor}", 14, true));
             panel.Children.Add(Text(java.Architecture + " · " + java.Path, 12));
+            // Java4Shell 漏洞（CVE-2026-114938）警告：受影响的版本会显示醒目提示
             if (JavaManager.AffectedByJava4Shell(java))
             {
                 var warning = Text(
@@ -244,10 +269,12 @@ public sealed class JavaSettingsPage : CMCPage
                     }
                 );
             }
+            // 文件已不存在的提示
             if (!File.Exists(java.Path))
                 panel.Children.Add(
                     Text(Ui("File does not exist. Re-import or remove the entry."), 12)
                 );
+            // 移除：仅从列表删除登记，不删除本地文件（需确认弹层）
             var remove = Action(
                 Ui("Remove from list"),
                 async (sender, _) =>
@@ -267,7 +294,9 @@ public sealed class JavaSettingsPage : CMCPage
                     Render();
                 }
             );
+            // 更新：检查并安装同品牌的新版本
             var update = Action(Ui("Update Java"), async (_, _) => await UpdateJava(java));
+            // 迁移：将 Java 安装目录移动到用户选择的新位置
             var migrate = Action(
                 Ui("Move Java"),
                 async (_, _) =>
@@ -300,7 +329,9 @@ public sealed class JavaSettingsPage : CMCPage
                         Render();
                 }
             );
+            // 删除：将整个 Java 安装目录移入回收站
             var delete = Action(Ui("Delete Java folder"), async (_, _) => await DeleteJava(java));
+            // 四个操作按钮统一改为图标样式（悬停显示文字提示）
             SetJavaActionIcon(update, "\uE72C");
             SetJavaActionIcon(migrate, "\uEA2A");
             SetJavaActionIcon(remove, "\uE738");
@@ -328,6 +359,10 @@ public sealed class JavaSettingsPage : CMCPage
         }
     }
 
+    /// <summary>
+    /// 将操作按钮改为紧凑图标样式：16x16 图标、28x28 最小尺寸、透明背景，
+    /// 原文字保留为 ToolTip 和 Automation 名称（保证可访问性）。
+    /// </summary>
     static void SetJavaActionIcon(Button button, string glyph)
     {
         var label = button.Content?.ToString() ?? "";
@@ -348,6 +383,10 @@ public sealed class JavaSettingsPage : CMCPage
         AutomationProperties.SetName(button, label);
     }
 
+    /// <summary>
+    /// 删除 Java 安装目录：弹出确认对话框（默认为"取消"），
+    /// 确认后二次校验目录未变化，再移入回收站并从配置中移除。
+    /// </summary>
     async Task DeleteJava(JavaInstallation java)
     {
         Window.EnsureGameFilesIdle();
@@ -367,6 +406,7 @@ public sealed class JavaSettingsPage : CMCPage
             ),
             PrimaryButtonText = Ui("Delete Java folder"),
             CloseButtonText = Ui("Cancel"),
+            // 安全默认：按 Esc/回车触发"取消"而非"删除"
             DefaultButton = ContentDialogButton.Close,
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary)
@@ -375,6 +415,7 @@ public sealed class JavaSettingsPage : CMCPage
             async ct =>
             {
                 Window.EnsureGameFilesIdle();
+                // 二次校验：防止确认期间目录被其他操作修改
                 if (
                     !string.Equals(
                         directory,
@@ -384,6 +425,7 @@ public sealed class JavaSettingsPage : CMCPage
                 )
                     throw new IOException("The Java installation folder changed.");
                 ct.ThrowIfCancellationRequested();
+                // 移入回收站（可恢复），仅弹出错误对话框
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(
                     directory,
                     Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
@@ -401,6 +443,10 @@ public sealed class JavaSettingsPage : CMCPage
             Render();
     }
 
+    /// <summary>
+    /// 更新 Java：先检查该品牌/版本/架构是否支持自动更新；
+    /// 若为外部导入（非启动器管理）的安装，先提示"将单独安装新版本并切换条目，原文件保留"。
+    /// </summary>
     async Task UpdateJava(JavaInstallation selected)
     {
         if (JavaManager.UpdateBrand(Store, selected) == null)
@@ -443,6 +489,10 @@ public sealed class JavaSettingsPage : CMCPage
             Render();
     }
 
+    /// <summary>
+    /// 扫描 Java：<paramref name="folder"/> 为 null 时扫描系统默认位置，否则扫描指定目录。
+    /// 逐个检查候选 java.exe，跳过已忽略路径，解析失败仅记录日志不中断。
+    /// </summary>
     async Task ScanJava(string? folder)
     {
         var settings = Store.Config.Settings;
@@ -458,6 +508,7 @@ public sealed class JavaSettingsPage : CMCPage
                 {
                     ct.ThrowIfCancellationRequested();
                     var path = candidates[index];
+                    // 更新任务进度（"识别中 x/y"）
                     if (Window.activeWork != null)
                     {
                         Window.activeWork.Stage = UiFormat(
@@ -468,6 +519,7 @@ public sealed class JavaSettingsPage : CMCPage
                         Window.activeWork.Progress = 100.0 * index / candidates.Count;
                         Window.RefreshTaskMetrics();
                     }
+                    // 跳过用户之前忽略的路径
                     if (settings.IgnoredJavaPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
                         continue;
                     try
@@ -482,6 +534,7 @@ public sealed class JavaSettingsPage : CMCPage
                     }
                     catch (Exception ex)
                     {
+                        // 单个候选解析失败不中断扫描
                         AddLog(UiFormat("Java scan skipped {0}: {1}", path, ex.Message));
                     }
                 }
