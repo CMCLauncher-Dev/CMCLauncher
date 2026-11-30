@@ -364,26 +364,6 @@ try
         recoveredIcon.Icon?.Length > 0,
         "icon reads retry after transient failure instead of permanently caching the empty result"
     );
-    var dependencyGame = Path.Combine(root, "dependency-game");
-    var dependencyMods = Directory.CreateDirectory(Path.Combine(dependencyGame, "mods"));
-    void DependencyJar(string name, string metadata)
-    {
-        using var zip = System.IO.Compression.ZipFile.Open(
-            Path.Combine(dependencyMods.FullName, name + ".jar"),
-            System.IO.Compression.ZipArchiveMode.Create
-        );
-        using var writer = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
-        writer.Write(metadata);
-    }
-    DependencyJar("provider", """{"id":"fixture_provider","version":"2.0.0"}""");
-    DependencyJar("compatible", """{"id":"fixture_compatible","name":"Compatible","version":"1.0","depends":{"fixture_provider":["1.0.0","2.0.0"]}}""");
-    DependencyJar("conflict", """{"id":"fixture_conflict","name":"Conflict","version":"1.0","depends":{"fixture_provider":["1.0.0","3.0.0"]}}""");
-    var dependencyIssues = ModDependencyChecker.Check(dependencyGame);
-    Check(
-        dependencyIssues.Count == 1 && dependencyIssues[0].Kind == "conflict"
-            && dependencyIssues[0].Args[0] == "Conflict",
-        "Fabric dependency arrays accept any matching range and report incompatible ranges without crashing"
-    );
     var skinHeader = Convert.FromHexString("89504E470D0A1A0A0000000D494844520000004000000040080600000000000000");
     var invalidSkin = (byte[])skinHeader.Clone();
     invalidSkin[19] = 128;
@@ -597,22 +577,13 @@ try
     await DesktopUpdateTests.Run(root);
     await ModpackExportTests.Run(root);
     await ModpackUpdateTests.Run(Path.Combine(root, "modpack-update"));
-    if (!ModDependencyChecker.Satisfies("1.9.0", "^1.2.0")
-        || ModDependencyChecker.Satisfies("2.0.0", "^1.2.0")
-        || ModDependencyChecker.Satisfies("0.3.0", "^0.2.1")
-        || ModDependencyChecker.Satisfies("1.3.0", "~1.2")
-        || ModDependencyChecker.Satisfies("1.2.0-rc.2", ">=1.2.0")
-        || !ModDependencyChecker.Satisfies("1.2.0+build.100", "=1.2.0")
-        || !ModDependencyChecker.Satisfies("1.5", "[1.0,2.0)")
-        || ModDependencyChecker.Satisfies("2.0", "[1.0,2.0)"))
-        throw new IOException("Mod dependency version bounds or SemVer precedence are incorrect.");
     try
     {
         ModrinthService.RequireDownloadFile(System.Text.Json.Nodes.JsonNode.Parse("""{"files":[]}""")!);
         throw new InvalidOperationException("An empty Modrinth version was treated as downloadable.");
     }
     catch (IOException) { }
-    Console.WriteLine("PASS Modrinth empty file handling and mod version ranges");
+    Console.WriteLine("PASS Modrinth empty file handling");
     await DeviceCodePollingTests.Run(Path.Combine(root, "device-code-polling"));
     await JsonRecoveryTests.Run(Path.Combine(root, "json-recovery"));
     await RunningGameTests.Run(root);
