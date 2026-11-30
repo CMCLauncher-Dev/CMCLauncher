@@ -392,6 +392,42 @@ public sealed partial class MainWindow
         {
             if (
                 map == null
+                || busy
+                || activePointer != null
+                || !e.GetCurrentPoint(viewport).Properties.IsLeftButtonPressed
+            )
+                return;
+            if (!viewport.CapturePointer(e.Pointer))
+                return;
+            activePointer = e.Pointer.PointerId;
+            dragStart = e.GetCurrentPoint(viewport).Position;
+            dragged = false;
+            e.Handled = true;
+        };
+        viewport.PointerMoved += (_, e) =>
+        {
+            if (map is not { } current || busy)
+                return;
+            var point = e.GetCurrentPoint(viewport).Position;
+            if (activePointer == e.Pointer.PointerId)
+            {
+                var dx = point.X - dragStart.X;
+                var dy = point.Y - dragStart.Y;
+                dragged |= dx * dx + dy * dy >= 16;
+                if (dragged)
+                {
+                    translation.X = dx;
+                    translation.Y = dy;
+                    return;
+                }
+            }
+            var horizontal = point.X / viewport.ActualWidth;
+            var vertical = point.Y / viewport.ActualHeight;
+            var cell = current.PositionAt(horizontal, vertical);
+            pointer.Text = current.StructureAt(horizontal, vertical) is { } hovered
+                ? StructureLabel(hovered)
+                : $"X {cell.X} · Z {cell.Z} · {current.BiomeAt(horizontal, vertical)}";
+        };
         viewport.PointerReleased += async (_, e) =>
         {
             if (activePointer != e.Pointer.PointerId || map is not { } current)
