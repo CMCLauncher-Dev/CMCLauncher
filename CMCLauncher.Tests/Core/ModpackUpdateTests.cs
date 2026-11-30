@@ -1,0 +1,115 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using CMCLauncher;
+
+static class ModpackUpdateTests
+{
+    public static async Task Run(string root)
+    {
+        var store = new Store(root);
+        var instance = new Instance { Name = "Update fixture", GameVersion = "1.21.1" };
+        store.PrepareIsolatedInstance(instance);
+        store.Config.Instances.Add(instance);
+        var game = store.GameDirectory(instance);
+        Directory.CreateDirectory(game);
+        var existing = Store.SafePath(game, "mods/unchanged.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+        await File.WriteAllTextAsync(existing, "unchanged");
+        await File.WriteAllTextAsync(Store.SafePath(game, "mods/local-only.jar"), "local mod");
+        await File.WriteAllTextAsync(Store.SafePath(game, "options.txt"), "personal");
+        var timestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(existing, timestamp);
+
+        string Pack(string name, Dictionary<string, string> entries, string version = "1.21.1")
+        {
+            var path = Path.Combine(root, name + ".mrpack");
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            void Put(string entry, string text)
+            {
+                using var output = new StreamWriter(zip.CreateEntry(entry).Open(), new UTF8Encoding(false));
+                output.Write(text);
+            }
+            var manifest = JsonNode.Parse("""
+                {"formatVersion":1,"game":"minecraft","versionId":"fixture","name":"Fixture",
+                 "dependencies":{"minecraft":"1.21.1"},"files":[]}
+                """)!;
+            manifest["dependencies"]!["minecraft"] = version;
+            manifest["files"]!.AsArray().Add(new JsonObject
+            {
+                ["path"] = "mods/unchanged.jar",
+                ["hashes"] = new JsonObject
+                {
+                    ["sha1"] = Convert.ToHexString(SHA1.HashData("unchanged"u8)),
+                },
+                ["fileSize"] = 9,
+                ["downloads"] = new JsonArray("https://fixture.invalid/unchanged.jar"),
+            });
+            Put("modrinth.index.json", manifest.ToJsonString());
+            foreach (var (relative, text) in entries)
+                Put("overrides/" + relative, text);
+            return path;
+        }
+
+        using var core = new LauncherCore(store, new OfflineHandler());
+        var service = new ModrinthService(core, store);
+        var first = await service.UpdatePack(instance, Pack("first", new()
+        {
+            ["mods/obsolete.jar"] = "obsolete",
+            ["mods/edited.jar"] = "pack original",
+            ["config/example.txt"] = "old",
+        }), default);
+        await File.WriteAllTextAsync(Store.SafePath(game, "mods/edited.jar"), "user change");
+        var second = await service.UpdatePack(instance, Pack("second", new()
+        {
+            ["mods/new.jar"] = "new mod",
+            ["config/example.txt"] = "new",
+            ["options.txt"] = "overwrite forbidden",
+            ["saves/world/level.dat"] = "world from update",
+        }), default);
+        if (first != new ModpackUpdateResult(3, 0, 0, 1) || second != new ModpackUpdateResult(1, 1, 1, 1)
+            || File.GetLastWriteTimeUtc(existing) != timestamp
+            || File.Exists(Store.SafePath(game, "mods/obsolete.jar"))
+            || File.Exists(Store.SafePath(game, "saves/world/level.dat"))
+            || await File.ReadAllTextAsync(Store.SafePath(game, "mods/edited.jar")) != "user change"
+            || await File.ReadAllTextAsync(Store.SafePath(game, "mods/local-only.jar")) != "local mod"
+            || await File.ReadAllTextAsync(Store.SafePath(game, "config/example.txt")) != "new"
+            || await File.ReadAllTextAsync(Store.SafePath(game, "options.txt")) != "personal")
+            throw new IOException("Incremental update did not distinguish changed, unchanged and personal files.");
+
+        // Force the second file move to fail after the first replacement was applied.
+        await File.WriteAllTextAsync(Store.SafePath(game, "zz-blocked"), "local file");
+        try
+        {
+            await service.UpdatePack(instance, Pack("conflict", new()
+            {
+                ["config/example.txt"] = "must roll back",
+                ["zz-blocked/member.txt"] = "cannot create parent",
+            }), default);
+            throw new InvalidOperationException("An update with a conflicting parent unexpectedly succeeded.");
+        }
+        catch (IOException) { }
+        if (await File.ReadAllTextAsync(Store.SafePath(game, "config/example.txt")) != "new"
+            || !File.Exists(Store.SafePath(game, "mods/new.jar")))
+            throw new IOException("Failed modpack update changed the existing instance.");
+
+        var storage = store.StorageDirectory(instance);
+        await Store.AtomicJson(Store.SafePath(storage, "versions/1.21.2/1.21.2.json"),
+            JsonNode.Parse("""{"id":"1.21.2","mainClass":"fixture.Main","libraries":[]}""")!);
+        await service.UpdatePack(instance, Pack("runtime", new() { ["config/example.txt"] = "updated" }, "1.21.2"), default);
+        var profilePath = Store.SafePath(game, Path.GetFileName(game) + ".json");
+        var runtimeProfile = JsonNode.Parse(await File.ReadAllTextAsync(profilePath));
+        if (instance.GameVersion != "1.21.2" || runtimeProfile.S("clientVersion") != "1.21.2"
+            || new Store(root).Config.Instances.Single().GameVersion != "1.21.2"
+            || store.GameDirectory(instance) != game)
+            throw new IOException("The runtime update did not preserve instance identity and persist its new version.");
+        Console.WriteLine("PASS incremental modpack reuse, tracked removal, personal files, rollback and runtime update");
+    }
+
+    sealed class OfflineHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            throw new InvalidOperationException("Unexpected download " + request.RequestUri);
+    }
+}

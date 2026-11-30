@@ -45,6 +45,8 @@ public sealed partial class MainWindow
     // 先验证账号并补全依赖，出现游戏窗口后才把启动任务标记完成。
     async Task Launch(Instance instance)
     {
+        if (updatingModpack)
+            throw new IOException(Ui("Wait for the modpack update to finish."));
         if (AnyGameLaunching)
             throw new IOException(Ui("Wait for the current game to finish starting."));
         var key = LaunchKey(instance);

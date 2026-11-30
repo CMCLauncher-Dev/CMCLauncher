@@ -2371,6 +2371,10 @@
     "Directory unavailable": "目录不可用",
     "{0} versions": "{0} 个版本",
     "Export modpack": "导出整合包",
+    "Incremental modpack update": "整合包增量更新",
+    "Apply the selected pack to this instance? Saves and personal game settings are kept.": "将所选整合包应用到当前实例？存档和个人游戏设置会保留。",
+    "Wait for the modpack update to finish.": "请等待整合包更新完成。",
+    "Modpack updated. Added {0}, replaced {1}, removed {2}, unchanged {3}.": "整合包已更新。新增 {0} 项，替换 {1} 项，移除 {2} 项，保留 {3} 项未变更。",
     "User data directory": "用户数据目录",
     "Manage port forwarding connections.": "管理内网穿透连接。"
   }

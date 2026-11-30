@@ -316,6 +316,8 @@ public sealed class LauncherSession : ObservableState, IDisposable
 
     public async Task LaunchInstance(Instance instance)
     {
+        if (updatingModpack)
+            throw new IOException(Ui("Wait for the modpack update to finish."));
         var identity = Account ?? throw new IOException(Ui("Select an instance and account."));
         if (Launching)
             throw new IOException(Ui("Wait for the current game to finish starting."));
@@ -344,6 +346,29 @@ public sealed class LauncherSession : ObservableState, IDisposable
             Launching = false;
             Changed(nameof(Launching));
         }
+    }
+
+    bool updatingModpack;
+
+    public async Task<bool> UpdateInstanceModpack(Instance instance, string path)
+    {
+        EnsureFilesIdle();
+        if (updatingModpack)
+            throw new IOException(Ui("Wait for the modpack update to finish."));
+        ModpackUpdateResult? result = null;
+        updatingModpack = true;
+        try
+        {
+            var succeeded = await Run("Incremental modpack update", async ct =>
+            {
+                result = await Task.Run(() => Modrinth.UpdatePack(instance, path, ct), ct);
+            }, showSuccessToast: false);
+            if (succeeded && result != null)
+                Toast = string.Format(Ui("Modpack updated. Added {0}, replaced {1}, removed {2}, unchanged {3}."),
+                    result.Added, result.Replaced, result.Removed, result.Unchanged);
+            return succeeded;
+        }
+        finally { updatingModpack = false; }
     }
 
     async Task LaunchInstanceCore(Instance instance, Account identity,

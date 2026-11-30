@@ -1306,16 +1306,21 @@ public sealed partial class LauncherCore : IDisposable
         )
             return;
         var id = Path.GetFileName(game);
+        await Store.AtomicJson(Store.SafePath(game, id + ".json"), IsolatedProfile(instance, version, id));
+        Directory.CreateDirectory(Store.SafePath(game, "mods"));
+        Directory.CreateDirectory(Store.SafePath(game, "saves"));
+        await LauncherInstanceFormat.WriteIsolationMetadata(game);
+    }
+
+    internal static JsonNode IsolatedProfile(Instance instance, JsonNode version, string id)
+    {
         var profile = version.DeepClone();
         profile["id"] = id;
         profile["clientVersion"] = instance.GameVersion;
         profile["jar"] = version.S("jar", instance.GameVersion);
         // This is a complete merged profile; retaining its parent merges arguments a second time on import.
         profile.AsObject().Remove("inheritsFrom");
-        await Store.AtomicJson(Store.SafePath(game, id + ".json"), profile);
-        Directory.CreateDirectory(Store.SafePath(game, "mods"));
-        Directory.CreateDirectory(Store.SafePath(game, "saves"));
-        await LauncherInstanceFormat.WriteIsolationMetadata(game);
+        return profile;
     }
 
     // 按清单顺序应用匹配规则，后面的规则可以覆盖前面的结果。
@@ -1364,7 +1369,8 @@ public sealed partial class LauncherCore : IDisposable
         string prefix = "",
         string[]? exclusions = null,
         CancellationToken ct = default,
-        bool enforceSizeLimits = true
+        bool enforceSizeLimits = true,
+        Func<string, bool>? include = null
     )
     {
         long total = 0;
@@ -1380,6 +1386,10 @@ public sealed partial class LauncherCore : IDisposable
             if (((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000)
                 throw new Exception("压缩包包含符号链接");
             ct.ThrowIfCancellationRequested();
+            var relative = name[prefix.Length..];
+            var file = Store.SafePath(target, relative);
+            if (include != null && !include(relative))
+                continue;
             total = checked(total + entry.Length);
             if (
                 enforceSizeLimits
@@ -1392,7 +1402,6 @@ public sealed partial class LauncherCore : IDisposable
                     > new DriveInfo(Path.GetPathRoot(Path.GetFullPath(target))!).AvailableFreeSpace
             )
                 throw new IOException("Not enough disk space to extract this modpack.");
-            var file = Store.SafePath(target, name[prefix.Length..]);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             await using var source = entry.Open();
             await using var output = File.Create(file);

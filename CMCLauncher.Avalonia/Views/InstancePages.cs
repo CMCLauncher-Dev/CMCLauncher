@@ -524,6 +524,15 @@ public sealed partial class MainWindow
             management.Children.Add(Field("Optimize memory before launching", memoryOptimization));
         }
         management.Children.Add(Row(
+            Btn("Incremental modpack update", async () =>
+            {
+                session.EnsureFilesIdle();
+                var path = await OpenFile("*.mrpack", "*.zip");
+                if (path != null && await Dialog("Incremental modpack update",
+                    T("Apply the selected pack to this instance? Saves and personal game settings are kept."), true)
+                    && await session.UpdateInstanceModpack(instance, path))
+                    await InstanceSettings();
+            }),
             Btn("Export modpack", () => ExportPackPage(instance)),
             DangerButton("Delete version", () => DeleteInstance(instance))
         ));

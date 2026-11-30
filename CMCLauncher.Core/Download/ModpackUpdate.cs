@@ -1,0 +1,238 @@
+using System.IO.Compression;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace CMCLauncher;
+
+public sealed record ModpackUpdateResult(int Added, int Replaced, int Removed, int Unchanged);
+
+public sealed partial class ModrinthService
+{
+    const string PackFileIndex = ".cmc-modpack-files.json";
+    static readonly SemaphoreSlim packUpdateGate = new(1, 1);
+    static readonly HashSet<string> protectedPackRoots = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "saves", "screenshots", "logs", "crash-reports", "backups",
+        "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "servers.dat_old",
+        "libraries", "versions", "assets", "runtime", "PCL", "hmclversion.cfg",
+    };
+
+    static bool UpdatablePackPath(string relative)
+    {
+        var path = relative.Replace('\\', '/');
+        var root = path.Split('/')[0];
+        return !root.StartsWith('.') && !protectedPackRoots.Contains(root)
+            && (root.Length != path.Length || !Path.GetExtension(root).Equals(".json", StringComparison.OrdinalIgnoreCase)
+                && !Path.GetExtension(root).Equals(".jar", StringComparison.OrdinalIgnoreCase));
+    }
+
+    static async Task<string> HashPackFile(string path, HashAlgorithm algorithm, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        return Convert.ToHexString(await StreamHash.ComputeAsync(algorithm, stream, ct));
+    }
+
+    static async Task<Dictionary<string, string>> IndexPackFiles(string root, CancellationToken ct)
+    {
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+            if (UpdatablePackPath(relative))
+                files.Add(relative, await HashPackFile(path, SHA256.Create(), ct));
+        }
+        return files;
+    }
+
+    static async Task<string?> ExistingPackFileHash(string existing, JsonNode file, CancellationToken ct)
+    {
+        var source = Store.SafePath(existing, file.S("path"));
+        if (!File.Exists(source))
+            return null;
+        var hash = file["hashes"].S("sha512");
+        var sha512 = hash.Length != 0;
+        if (!sha512)
+            hash = file["hashes"].S("sha1");
+        if (hash.Length == 0)
+            return null;
+        await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+        if (file["fileSize"]?.GetValue<long>() is long size && input.Length != size)
+            return null;
+        var algorithm = sha512 ? (HashAlgorithm)SHA512.Create() : SHA1.Create();
+        var actual = Convert.ToHexString(await StreamHash.ComputeAsync(algorithm, input, ct));
+        if (!hash.Equals(actual, StringComparison.OrdinalIgnoreCase))
+            return null;
+        input.Position = 0;
+        return Convert.ToHexString(await StreamHash.ComputeAsync(SHA256.Create(), input, ct));
+    }
+
+    public async Task<ModpackUpdateResult> UpdatePack(Instance instance, string file, CancellationToken ct)
+    {
+        await packUpdateGate.WaitAsync(ct);
+        try { return await UpdatePackCore(instance, file, ct); }
+        finally { packUpdateGate.Release(); }
+    }
+
+    async Task<ModpackUpdateResult> UpdatePackCore(Instance instance, string file, CancellationToken ct)
+    {
+        var (manifest, prefixes) = ReadPack(file, Path.GetFileNameWithoutExtension(file));
+        var next = PackInstance(manifest);
+        var game = Path.TrimEndingDirectorySeparator(Path.GetFullPath(store.GameDirectory(instance)));
+        var storage = Path.TrimEndingDirectorySeparator(Path.GetFullPath(store.StorageDirectory(instance)));
+        if (!Directory.Exists(game) || JavaManager.PathComparer.Equals(game, storage)
+            || store.Config.Instances.Any(other => other.Id != instance.Id && JavaManager.PathComparer.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(store.GameDirectory(other))), game)))
+            throw new IOException("Incremental modpack updates require a separate game directory.");
+        var runtimeChanged = instance.GameVersion != next.GameVersion || instance.Loader != next.Loader
+            || (instance.LoaderVersion ?? "") != (next.LoaderVersion ?? "");
+        if (runtimeChanged && (instance.ImportRoot != null || instance.HasTransferredRuntime))
+            throw new IOException("The pack changes Minecraft or the loader. Import it as a separate instance to keep the existing profile.");
+        var id = Guid.NewGuid().ToString("N");
+        var work = Store.SafePath(Path.GetDirectoryName(game)!, ".cmc-modpack-update-" + id);
+        var stage = Store.SafePath(work, "new");
+        var backup = Store.SafePath(work, "backup");
+        Directory.CreateDirectory(stage);
+        var keepBackup = false;
+        try
+        {
+            var reused = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            using (var zip = ZipFile.OpenRead(file))
+                await PreparePackContent(manifest, zip, prefixes, stage, ct, (game, reused));
+            var nextIndex = await IndexPackFiles(stage, ct);
+            foreach (var (relative, hash) in reused)
+                nextIndex.TryAdd(relative, hash);
+            var oldIndexPath = Store.SafePath(game, PackFileIndex);
+            var oldIndex = File.Exists(oldIndexPath)
+                ? JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(oldIndexPath, ct))
+                    ?? new Dictionary<string, string>()
+                : new Dictionary<string, string>();
+            var changes = new List<(string Path, bool Install)>();
+            int added = 0, replaced = 0, removed = 0, unchanged = 0;
+            foreach (var (relative, hash) in nextIndex)
+            {
+                var target = Store.SafePath(game, relative);
+                if (Directory.Exists(target))
+                    throw new IOException("A game directory conflicts with a pack file: " + relative);
+                if (File.Exists(target))
+                {
+                    if (hash == await HashPackFile(target, SHA256.Create(), ct))
+                    {
+                        unchanged++;
+                        continue;
+                    }
+                    replaced++;
+                }
+                else
+                    added++;
+                if (!File.Exists(Store.SafePath(stage, relative)))
+                    throw new IOException("A reused modpack file changed while preparing the update: " + relative);
+                changes.Add((relative, true));
+            }
+            foreach (var (relative, installedHash) in oldIndex)
+            {
+                if (!UpdatablePackPath(relative) || nextIndex.ContainsKey(relative))
+                    continue;
+                var target = Store.SafePath(game, relative);
+                if (File.Exists(target) && installedHash == await HashPackFile(target, SHA256.Create(), ct))
+                {
+                    changes.Add((relative, false));
+                    removed++;
+                }
+            }
+            await Store.AtomicJson(Store.SafePath(stage, PackFileIndex), JsonSerializer.SerializeToNode(nextIndex)!);
+            changes.Add((PackFileIndex, true));
+
+            if (runtimeChanged)
+            {
+                next.StorageRoot = storage;
+                next.Directory = game;
+                await PreparePackRuntime(next, ct);
+                var profile = await core.VersionFor(next, ct);
+                if (JavaManager.PathComparer.Equals(Path.GetDirectoryName(game), Path.Combine(storage, "versions")))
+                {
+                    var profileId = Path.GetFileName(game);
+                    var relative = profileId + ".json";
+                    await Store.AtomicJson(Store.SafePath(stage, relative), LauncherCore.IsolatedProfile(next, profile, profileId));
+                    changes.Add((relative, true));
+                }
+            }
+
+            var applied = new List<(string Target, string? Backup, bool Installed)>();
+            var previous = (instance.GameVersion, instance.Loader, instance.LoaderVersion, instance.VersionId, instance.PendingTransferredLoaderSetup);
+            try
+            {
+                foreach (var (relative, install) in changes)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var target = Store.SafePath(game, relative);
+                    string? saved = null;
+                    if (File.Exists(target))
+                    {
+                        saved = Store.SafePath(backup, relative);
+                        Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
+                        File.Move(target, saved);
+                    }
+                    applied.Add((target, saved, false));
+                    if (install)
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        File.Move(Store.SafePath(stage, relative), target);
+                        applied[^1] = (target, saved, true);
+                    }
+                }
+                ct.ThrowIfCancellationRequested();
+                if (runtimeChanged)
+                {
+                    instance.GameVersion = next.GameVersion;
+                    instance.Loader = next.Loader;
+                    instance.LoaderVersion = next.LoaderVersion;
+                    instance.VersionId = next.VersionId;
+                    instance.PendingTransferredLoaderSetup = false;
+                    await store.Save();
+                }
+            }
+            catch (Exception failure)
+            {
+                (instance.GameVersion, instance.Loader, instance.LoaderVersion, instance.VersionId, instance.PendingTransferredLoaderSetup) = previous;
+                var rollbackErrors = new List<Exception>();
+                foreach (var (target, saved, installed) in applied.AsEnumerable().Reverse())
+                {
+                    try
+                    {
+                        if (installed)
+                            File.Delete(target);
+                        if (saved != null)
+                            File.Move(saved, target);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        rollbackErrors.Add(ex);
+                    }
+                }
+                if (rollbackErrors.Count > 0)
+                {
+                    keepBackup = true;
+                    throw new AggregateException("Modpack rollback was incomplete. Backup: " + backup,
+                        rollbackErrors.Prepend(failure));
+                }
+                throw;
+            }
+            return new(added, replaced, removed, unchanged);
+        }
+        finally
+        {
+            if (!keepBackup)
+            {
+                try { Directory.Delete(work, true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Status?.Invoke("Could not remove modpack update staging directory: " + ex.Message);
+                }
+            }
+        }
+    }
+}

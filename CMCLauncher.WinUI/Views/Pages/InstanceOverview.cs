@@ -1,10 +1,46 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using WinRT.Interop;
 
 namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
+    bool updatingModpack;
+
+    async Task UpdateInstanceModpack(Instance instance, FrameworkElement anchor)
+    {
+        EnsureGameFilesIdle();
+        var picker = new DesktopFileOpenPicker();
+        DesktopPicker.Initialize(picker, WindowNative.GetWindowHandle(this));
+        picker.FileTypeFilter.Add(".mrpack");
+        picker.FileTypeFilter.Add(".zip");
+        var file = await picker.PickSingleFileAsync();
+        if (file == null || !await ConfirmPop(anchor, Ui("Incremental modpack update"),
+            Text(Ui("Apply the selected pack to this instance? Saves and personal game settings are kept.")),
+            Ui("Incremental modpack update")))
+            return;
+        EnsureGameFilesIdle();
+        if (updatingModpack)
+            throw new InvalidOperationException(Ui("Wait for the modpack update to finish."));
+        ModpackUpdateResult? result = null;
+        updatingModpack = true;
+        try
+        {
+            await Run(async ct =>
+            {
+                result = await Task.Run(() => modrinth.UpdatePack(instance, file.Path, ct), ct);
+            }, Ui("Incremental modpack update"), showSuccessToast: false);
+        }
+        finally { updatingModpack = false; }
+        if (result != null)
+        {
+            Render();
+            Report(UiFormat("Modpack updated. Added {0}, replaced {1}, removed {2}, unchanged {3}.",
+                result.Added, result.Replaced, result.Removed, result.Unchanged));
+        }
+    }
+
     // Separate identity, file access and destructive actions without adding another navigation layer.
     void InstanceOverview(Instance instance)
     {
@@ -109,6 +145,8 @@ public sealed partial class MainWindow
         }
         management.Children.Add(
             Buttons(
+                Action(Ui("Incremental modpack update"),
+                    async (sender, _) => await UpdateInstanceModpack(instance, (FrameworkElement)sender)),
                 Action(
                     Ui("Export modpack"),
                     (_, _) =>

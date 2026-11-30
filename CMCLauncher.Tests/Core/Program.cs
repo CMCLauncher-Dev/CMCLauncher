@@ -596,6 +596,7 @@ try
     await TerracottaTests.Run(root);
     await DesktopUpdateTests.Run(root);
     await ModpackExportTests.Run(root);
+    await ModpackUpdateTests.Run(Path.Combine(root, "modpack-update"));
     if (!ModDependencyChecker.Satisfies("1.9.0", "^1.2.0")
         || ModDependencyChecker.Satisfies("2.0.0", "^1.2.0")
         || ModDependencyChecker.Satisfies("0.3.0", "^0.2.1")

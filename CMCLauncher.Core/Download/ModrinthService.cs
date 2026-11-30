@@ -111,7 +111,7 @@ public sealed record CommunityFilterCatalog(
 );
 
 // 社区查询与安装共用 LauncherCore 的网络设置，页面只接收整理后的项目和版本信息。
-public sealed class ModrinthService(LauncherCore core, Store store)
+public sealed partial class ModrinthService(LauncherCore core, Store store)
 {
     CommunityFilterCatalog? filterCatalog;
     readonly SemaphoreSlim filterCatalogLock = new(1, 1);
@@ -944,153 +944,18 @@ public sealed class ModrinthService(LauncherCore core, Store store)
             ct
         );
         using var zip = ZipFile.OpenRead(file);
-        if (
-            manifest.Int("formatVersion") != 1
-            || manifest.S("game") != "minecraft"
-            || manifest["dependencies"].S("minecraft").Length == 0
-        )
-            throw new Exception("整合包清单无效");
-        if (
-            manifest["dependencies"]!
-                .AsObject()
-                .Any(d => d.Key is not ("minecraft" or "fabric-loader" or "forge" or "neoforge"))
-        )
-            throw new Exception("整合包使用了暂不支持的加载器");
-        if (
-            new[] { "fabric-loader", "forge", "neoforge" }.Count(key =>
-                manifest["dependencies"].S(key).Length > 0
-            ) > 1
-        )
-            throw new Exception("整合包声明了多个加载器");
-        var instance = new Instance
-        {
-            Name = manifest.S("name", "整合包"),
-            GameVersion = manifest["dependencies"].S("minecraft"),
-            Loader = manifest["dependencies"].S("fabric-loader").Length > 0 ? "fabric" : "vanilla",
-            LoaderVersion = manifest["dependencies"].S("fabric-loader"),
-        };
+        var instance = PackInstance(manifest);
         if (resolveName != null)
             await resolveName(instance, ct);
         store.EnsureUniqueInstanceName(instance);
-        foreach (var loader in new[] { "forge", "neoforge" })
-            if (manifest["dependencies"].S(loader) is { Length: > 0 } build)
-            {
-                instance.Loader = loader;
-                instance.LoaderVersion = build;
-            }
         store.PrepareIsolatedInstance(instance);
         var stage = Store.SafePath(store.StorageDirectory(instance), "staging/" + instance.Id);
         Directory.CreateDirectory(stage);
         try
         {
-            var files = manifest["files"]
-                .Items()
-                .Where(f => f["env"].S("client") != "unsupported")
-                .ToArray();
-            // CurseForge 整合包：先解析所有文件的下载链接和文件名
-            if (files.Any(f => f["projectID"] != null && f["fileID"] != null))
-            {
-                Status?.Invoke("解析 CurseForge 文件链接…");
-                await new CurseForgeService(core).ResolveFiles(manifest["files"]!.AsArray(), ct);
-            }
-            if (
-                files.Length > 20000
-                || files.Sum(f => f["fileSize"]?.GetValue<long>() ?? 0) > 20L * 1024 * 1024 * 1024
-            )
-                throw new Exception("整合包内容超过支持上限");
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var jobs = files
-                .Select(f =>
-                {
-                    var target = Store.SafePath(stage, f.S("path"));
-                    if (!seen.Add(target))
-                        throw new Exception("整合包包含重复文件");
-                    var urls = f["downloads"].Items().Select(url => url.ToString()).ToArray();
-                    if (urls.Length == 0)
-                        throw new Exception("文件缺少下载地址");
-                    return (File: f, Target: target, Urls: urls);
-                })
-                .ToArray();
-            var baseGame = new Instance
-            {
-                Name = instance.Name + "-base",
-                GameVersion = instance.GameVersion,
-                Loader = "vanilla",
-                StorageRoot = instance.StorageRoot,
-                Directory = Store.SafePath(
-                    store.StorageDirectory(instance),
-                    "staging/" + instance.Id + "-base"
-                ),
-            };
-            try
-            {
-                Status?.Invoke($"下载整合包原版游戏文件 · Minecraft {instance.GameVersion}");
-                await core.DownloadGame(baseGame, ct);
-            }
-            finally
-            {
-                var baseDirectory = store.GameDirectory(baseGame);
-                if (Directory.Exists(baseDirectory))
-                    Directory.Delete(baseDirectory, true);
-            }
-            if (instance.Loader is "forge" or "neoforge")
-            {
-                var build =
-                    instance.Loader == "forge"
-                        ? instance.GameVersion + "-" + instance.LoaderVersion
-                        : instance.LoaderVersion!;
-                await core.InstallLoader(instance, build, ct);
-            }
-            else
-                await core.VersionFor(instance, ct);
-            int count = 0;
-            await core.DownloadMany(
-                jobs,
-                async (job, token) =>
-                {
-                    var current = Interlocked.Increment(ref count);
-                    Status?.Invoke($"安装整合包 {current}/{files.Length} · {job.File.S("path")}");
-                    if (job.File["projectID"] != null && job.File["fileID"] != null)
-                    {
-                        using var cf = new CurseForgeCommunityService(core, store, this);
-                        await cf.DownloadFile(
-                            job.File.Int("projectID"),
-                            job.File.Int("fileID"),
-                            job.Target,
-                            token
-                        );
-                        return;
-                    }
-                    Exception? failure = null;
-                    foreach (var url in job.Urls)
-                    {
-                        try
-                        {
-                            await DownloadFile(
-                                new JsonObject
-                                {
-                                    ["url"] = url,
-                                    ["hashes"] = job.File["hashes"]?.DeepClone(),
-                                    ["size"] = job.File["fileSize"]?.DeepClone(),
-                                },
-                                job.Target,
-                                token
-                            );
-                            failure = null;
-                            break;
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            failure = ex;
-                        }
-                    }
-                    if (failure != null)
-                        throw failure;
-                },
-                ct
-            );
-            foreach (var prefix in contentPrefixes)
-                await LauncherCore.Extract(zip, stage, prefix, ct: ct, enforceSizeLimits: false);
+            await PreparePackContent(manifest, zip, contentPrefixes, stage, ct, installRuntime: instance);
+            await Store.AtomicJson(Store.SafePath(stage, PackFileIndex),
+                System.Text.Json.JsonSerializer.SerializeToNode(await IndexPackFiles(stage, ct))!);
             store.PrepareIsolatedInstance(instance);
             var destination = store.GameDirectory(instance);
             Status?.Invoke("Finalizing modpack installation");
@@ -1127,6 +992,173 @@ public sealed class ModrinthService(LauncherCore core, Store store)
             if (Directory.Exists(stage))
                 Directory.Delete(stage, true);
         }
+    }
+
+    static Instance PackInstance(JsonNode manifest)
+    {
+        if (
+            manifest.Int("formatVersion") != 1
+            || manifest.S("game") != "minecraft"
+            || manifest["dependencies"].S("minecraft").Length == 0
+        )
+            throw new Exception("整合包清单无效");
+        if (
+            manifest["dependencies"]!
+                .AsObject()
+                .Any(d => d.Key is not ("minecraft" or "fabric-loader" or "forge" or "neoforge"))
+        )
+            throw new Exception("整合包使用了暂不支持的加载器");
+        if (
+            new[] { "fabric-loader", "forge", "neoforge" }.Count(key =>
+                manifest["dependencies"].S(key).Length > 0
+            ) > 1
+        )
+            throw new Exception("整合包声明了多个加载器");
+        var instance = new Instance
+        {
+            Name = manifest.S("name", "整合包"),
+            GameVersion = manifest["dependencies"].S("minecraft"),
+            Loader = manifest["dependencies"].S("fabric-loader").Length > 0 ? "fabric" : "vanilla",
+            LoaderVersion = manifest["dependencies"].S("fabric-loader"),
+        };
+        foreach (var loader in new[] { "forge", "neoforge" })
+            if (manifest["dependencies"].S(loader) is { Length: > 0 } build)
+            {
+                instance.Loader = loader;
+                instance.LoaderVersion = build;
+            }
+        return instance;
+    }
+
+    async Task PreparePackRuntime(Instance instance, CancellationToken ct)
+    {
+        var baseGame = new Instance
+        {
+            Name = instance.Name + "-base",
+            GameVersion = instance.GameVersion,
+            Loader = "vanilla",
+            StorageRoot = instance.StorageRoot,
+            Directory = Store.SafePath(
+                store.StorageDirectory(instance),
+                "staging/" + instance.Id + "-base-" + Guid.NewGuid().ToString("N")
+            ),
+        };
+        try
+        {
+            Status?.Invoke($"下载整合包原版游戏文件 · Minecraft {instance.GameVersion}");
+            await core.DownloadGame(baseGame, ct);
+        }
+        finally
+        {
+            var baseDirectory = store.GameDirectory(baseGame);
+            if (Directory.Exists(baseDirectory))
+                Directory.Delete(baseDirectory, true);
+        }
+        if (instance.Loader is "forge" or "neoforge")
+        {
+            var build =
+                instance.Loader == "forge"
+                    ? instance.GameVersion + "-" + instance.LoaderVersion
+                    : instance.LoaderVersion!;
+            await core.InstallLoader(instance, build, ct);
+        }
+        else
+            await core.VersionFor(instance, ct);
+    }
+
+    async Task PreparePackContent(JsonNode manifest, ZipArchive zip, string[] contentPrefixes,
+        string stage, CancellationToken ct,
+        (string Root, System.Collections.Concurrent.ConcurrentDictionary<string, string> Files)? existing = null,
+        Instance? installRuntime = null)
+    {
+        var files = manifest["files"]
+            .Items()
+            .Where(f => f["env"].S("client") != "unsupported")
+            .ToArray();
+        // CurseForge paths are populated by ResolveFiles.
+        if (files.Any(f => f["projectID"] != null && f["fileID"] != null))
+        {
+            Status?.Invoke("解析 CurseForge 文件链接…");
+            await new CurseForgeService(core).ResolveFiles(manifest["files"]!.AsArray(), ct);
+        }
+        if (existing != null)
+            files = files.Where(f => UpdatablePackPath(f.S("path"))).ToArray();
+        if (
+            files.Length > 20000
+            || files.Sum(f => f["fileSize"]?.GetValue<long>() ?? 0) > 20L * 1024 * 1024 * 1024
+        )
+            throw new Exception("整合包内容超过支持上限");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var jobs = files
+            .Select(f =>
+            {
+                var target = Store.SafePath(stage, f.S("path"));
+                if (!seen.Add(target))
+                    throw new Exception("整合包包含重复文件");
+                var urls = f["downloads"].Items().Select(url => url.ToString()).ToArray();
+                if (urls.Length == 0)
+                    throw new Exception("文件缺少下载地址");
+                return (File: f, Target: target, Urls: urls);
+            })
+            .ToArray();
+        if (installRuntime != null)
+            await PreparePackRuntime(installRuntime, ct);
+        int count = 0;
+        await core.DownloadMany(
+            jobs,
+            async (job, token) =>
+            {
+                var current = Interlocked.Increment(ref count);
+                Status?.Invoke($"安装整合包 {current}/{files.Length} · {job.File.S("path")}");
+                if (existing is { } source
+                    && await ExistingPackFileHash(source.Root, job.File, token) is { } fingerprint)
+                {
+                    var relative = Path.GetRelativePath(stage, job.Target).Replace('\\', '/');
+                    source.Files.TryAdd(relative, fingerprint);
+                    return;
+                }
+                if (job.File["projectID"] != null && job.File["fileID"] != null)
+                {
+                    using var cf = new CurseForgeCommunityService(core, store, this);
+                    await cf.DownloadFile(
+                        job.File.Int("projectID"),
+                        job.File.Int("fileID"),
+                        job.Target,
+                        token
+                    );
+                    return;
+                }
+                Exception? failure = null;
+                foreach (var url in job.Urls)
+                {
+                    try
+                    {
+                        await DownloadFile(
+                            new JsonObject
+                            {
+                                ["url"] = url,
+                                ["hashes"] = job.File["hashes"]?.DeepClone(),
+                                ["size"] = job.File["fileSize"]?.DeepClone(),
+                            },
+                            job.Target,
+                            token
+                        );
+                        failure = null;
+                        break;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        failure = ex;
+                    }
+                }
+                if (failure != null)
+                    throw failure;
+            },
+            ct
+        );
+        foreach (var prefix in contentPrefixes)
+            await LauncherCore.Extract(zip, stage, prefix, ct: ct, enforceSizeLimits: false,
+                include: existing == null ? null : UpdatablePackPath);
     }
 
     // ZIP 只是容器而非整合包格式，仅导入由已知清单（modrinth.index.json / mmc-pack.json / manifest.json）描述的游戏内容
