@@ -665,10 +665,81 @@ public sealed partial class MainWindow
             ApplyNavigationMetrics();
             await session.Save();
         };
-        var cardOpacity = Number(settings.EffectiveCardOpacity(false), 0, 100, 1);
-        var selectedOpacity = Number(Math.Clamp(settings.SelectionOpacityPercent, 0, 100), 0, 100, 1);
-        cardOpacity.Tag = "card-opacity";
-        selectedOpacity.Tag = "selected-item-opacity";
+        ToggleSwitch AppearanceToggle(string label, bool value, Action<bool> apply)
+        {
+            var toggle = new ToggleSwitch { Content = Ui(label), IsChecked = value };
+            LocalizeToggle(toggle);
+            toggle.IsCheckedChanged += async (_, _) =>
+            {
+                apply(toggle.IsChecked == true);
+                await SavePalette();
+            };
+            return toggle;
+        }
+
+        var glassStyle = Choice(new[] { "transparent", "aero" }, settings.GlassStyle);
+        glassStyle.ItemTemplate = new global::Avalonia.Controls.Templates.FuncDataTemplate<string>(
+            (value, _) => T(value == "aero" ? "Aero glass (Win7)" : "Transparent glass")
+        );
+        glassStyle.SelectionChanged += async (_, _) =>
+        {
+            if (glassStyle.SelectedItem is string value)
+            {
+                settings.GlassStyle = value;
+                await SavePalette();
+            }
+        };
+        (Control Field, Slider Slider) OpacitySlider(string label, string tag, int value)
+        {
+            var slider = new Slider
+            {
+                Tag = tag,
+                Minimum = 0,
+                Maximum = 100,
+                Value = Math.Clamp(value, 0, 100),
+                SmallChange = 1,
+                LargeChange = 5,
+                TickFrequency = 1,
+                IsSnapToTickEnabled = true,
+            };
+            var header = T("");
+            void RefreshLabel() => header.Text = $"{Ui(label)} · {slider.Value:0}%";
+            RefreshLabel();
+            slider.ValueChanged += (_, _) => RefreshLabel();
+            global::Avalonia.Automation.AutomationProperties.SetName(slider, Ui(label));
+            return (Stack(header, slider), slider);
+        }
+        var (glassOpacityField, glassOpacity) = OpacitySlider("Glass opacity / %", "glass-opacity", settings.GlassOpacityPercent);
+        var (cardOpacityField, cardOpacity) = OpacitySlider("Card opacity / %", "card-opacity",
+            settings.EffectiveCardOpacity(settings.MicaEffect));
+        var (selectedOpacityField, selectedOpacity) = OpacitySlider("Selected item opacity / %", "selected-item-opacity",
+            settings.SelectionOpacityPercent);
+        var syncingCardOpacity = false;
+        void SyncCardOpacity()
+        {
+            syncingCardOpacity = true;
+            cardOpacity.Value = settings.EffectiveCardOpacity(settings.MicaEffect);
+            syncingCardOpacity = false;
+        }
+        var glassSettings = new Expander
+        {
+            Header = Ui("Glass settings"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            IsEnabled = settings.MicaEffect,
+            Content = Stack(
+                Field("Glass style", glassStyle),
+                glassOpacityField,
+                AppearanceToggle("Blur background", settings.GlassBackgroundBlur, value => settings.GlassBackgroundBlur = value),
+                AppearanceToggle("Show card borders", settings.ShowGlassCardBorders, value => settings.ShowGlassCardBorders = value)
+            ),
+        };
+        var glass = AppearanceToggle("Liquid glass effect", settings.MicaEffect, value =>
+        {
+            settings.MicaEffect = value;
+            glassSettings.IsEnabled = value;
+            SyncCardOpacity();
+        });
         var opacitySave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         opacitySave.Tick += async (_, _) =>
         {
@@ -678,42 +749,135 @@ public sealed partial class MainWindow
         };
         cardOpacity.ValueChanged += (_, args) =>
         {
-            if (args.NewValue is not decimal value)
+            if (syncingCardOpacity)
                 return;
-            settings.CardOpacityPercent = (int)Math.Clamp(value, 0, 100);
-            cardSurfaceBrush.Opacity = settings.EffectiveCardOpacity(false) / 100d;
+            settings.CardOpacityPercent = (int)args.NewValue;
+            RefreshGlassSurfaces();
             opacitySave.Stop();
             opacitySave.Start();
         };
         selectedOpacity.ValueChanged += (_, args) =>
         {
-            if (args.NewValue is not decimal value)
-                return;
-            settings.SelectionOpacityPercent = (int)Math.Clamp(value, 0, 100);
+            settings.SelectionOpacityPercent = (int)args.NewValue;
             RefreshSelectionOpacityResources();
             SyncNavigation(false);
             RefreshTaskNavigation();
             opacitySave.Stop();
             opacitySave.Start();
         };
-        var scale = Number((decimal)(settings.UiScale * 100), 70, 200, 5);
-        var buttons = Number((decimal)(settings.UiButtonScale * 100), 70, 200, 5);
-        var menus = Number((decimal)(settings.UiMenuScale * 100), 70, 200, 5);
-        var font = Input(settings.UiFontFamily);
-        var fontSize = Number((decimal)settings.UiFontSize, 10, 24);
-        var saved = Choice(settings.CustomAppearancePresets);
-        async Task Apply()
+        glassOpacity.ValueChanged += (_, args) =>
         {
+            settings.GlassOpacityPercent = (int)args.NewValue;
+            SyncCardOpacity();
+            RefreshGlassSurfaces();
             opacitySave.Stop();
+            opacitySave.Start();
+        };
+        var scale = Number((decimal)(settings.UiScale * 100), 80, 150);
+        var buttons = Number((decimal)(settings.UiButtonScale * 100), 80, 150);
+        var menus = Number((decimal)(settings.UiMenuScale * 100), 80, 150);
+        var fontNames = global::Avalonia.Media.FontManager.Current.SystemFonts
+            .Select(font => font.Name)
+            .Append(WinUiTextFont)
+            .Append("Inter")
+            .Append(settings.UiFontFamily)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+        var font = Choice(fontNames, string.IsNullOrWhiteSpace(settings.UiFontFamily) ? WinUiTextFont : settings.UiFontFamily);
+        font.ItemTemplate = new global::Avalonia.Controls.Templates.FuncDataTemplate<string>(
+            (value, _) => new TextBlock { Text = value, FontFamily = AppearanceFont(value) }
+        );
+        var fontSize = Number((decimal)settings.UiFontSize, 12, 22);
+        var saved = Choice(settings.CustomAppearancePresets,
+            settings.CustomAppearancePresets.FirstOrDefault(value => value.Name == selectedAppearancePreset));
+        var presetName = Input(selectedAppearancePreset ?? "", "Preset name");
+        var backgroundName = T("No background selected", 12);
+        void UpdateBackgroundLabel() =>
+            backgroundName.Text = string.IsNullOrWhiteSpace(settings.CustomBackground)
+                ? Ui("No background selected")
+                : Path.GetFileName(settings.CustomBackground);
+        UpdateBackgroundLabel();
+        var backgroundControls = Stack(
+            Row(
+                Btn("Choose background", async () =>
+                {
+                    var path = await OpenFile("*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.gif");
+                    if (path == null)
+                        return;
+                    SetWallpaper(new global::Avalonia.Media.Imaging.Bitmap(path));
+                    loadedWallpaper = settings.CustomBackground = path;
+                    UpdateBackgroundLabel();
+                    await SavePalette();
+                }),
+                Btn("Remove background", async () =>
+                {
+                    settings.CustomBackground = "";
+                    UpdateBackgroundLabel();
+                    await SavePalette();
+                })
+            ),
+            backgroundName
+        );
+        var sizingPanel = Stack(
+            Field("Control size / %", scale),
+            Field("Button size / %", buttons),
+            Field("Menu size / %", menus),
+            Field("Font family", font),
+            Field("Font size", fontSize)
+        );
+        void PreviewSizing()
+        {
             settings.UiScale = (double)(scale.Value ?? 100) / 100;
             settings.UiButtonScale = (double)(buttons.Value ?? 100) / 100;
             settings.UiMenuScale = (double)(menus.Value ?? 100) / 100;
-            settings.UiFontFamily = font.Text ?? "Inter";
+            settings.UiFontFamily = font.SelectedItem as string ?? WinUiTextFont;
             settings.UiFontSize = (double)(fontSize.Value ?? 14);
-            await session.Save();
             ApplyTheme();
-            await Navigate("appearance");
+            opacitySave.Stop();
+            opacitySave.Start();
         }
+        foreach (var control in new[] { scale, buttons, menus, fontSize })
+            control.ValueChanged += (_, _) => PreviewSizing();
+        font.SelectionChanged += (_, _) => PreviewSizing();
+
+        CustomAppearancePreset CapturePreset(string name) => new()
+        {
+            Name = name,
+            Theme = settings.Theme,
+            ColorPreset = settings.ColorPreset,
+            ShowScrollBars = settings.ShowScrollBars,
+            CardOpacityPercent = settings.CardOpacityPercent,
+            SelectionOpacityPercent = settings.SelectionOpacityPercent,
+            UiScale = settings.UiScale,
+            UiButtonScale = settings.UiButtonScale,
+            UiMenuScale = settings.UiMenuScale,
+            UiFontFamily = settings.UiFontFamily,
+            UiFontSize = settings.UiFontSize,
+            CustomLightColors = new(settings.CustomLightColors),
+            CustomDarkColors = new(settings.CustomDarkColors),
+        };
+        saved.SelectionChanged += async (_, _) =>
+        {
+            if (saved.SelectedItem is not CustomAppearancePreset value)
+                return;
+            selectedAppearancePreset = value.Name;
+            settings.Theme = value.Theme;
+            settings.ColorPreset = value.ColorPreset;
+            settings.ShowScrollBars = value.ShowScrollBars;
+            settings.CardOpacityPercent = value.CardOpacityPercent ?? settings.CardOpacityPercent;
+            settings.SelectionOpacityPercent = value.SelectionOpacityPercent ?? settings.SelectionOpacityPercent;
+            settings.UiScale = value.UiScale;
+            settings.UiButtonScale = value.UiButtonScale;
+            settings.UiMenuScale = value.UiMenuScale;
+            settings.UiFontFamily = value.UiFontFamily;
+            settings.UiFontSize = value.UiFontSize;
+            settings.CustomLightColors = new(value.CustomLightColors);
+            settings.CustomDarkColors = new(value.CustomDarkColors);
+            await SavePalette();
+            await Navigate("appearance");
+        };
         var colorMode = Choice(new[] { "light", "dark" }, Light ? "light" : "dark");
         var swatches = Stack();
         var colors = Stack(Field("Edit colors", colorMode), swatches);
@@ -804,91 +968,84 @@ public sealed partial class MainWindow
         };
         return Stack(
             Card(Stack(Field("Appearance", theme), Field("Preset", preset), colors)),
-            Card(
-                Stack(
-                    showScrollBars,
-                    showSidebarToggle,
-                    Row(Field("Card opacity / %", cardOpacity), Field("Selected item opacity / %", selectedOpacity)),
-                    Field("Control size / %", scale),
-                    Field("Button size / %", buttons),
-                    Field("Menu size / %", menus),
-                    Field("Font family", font),
-                    Field("Font size", fontSize),
-                    Btn("Apply", Apply, true)
-                )
-            ),
-            Card(
-                Stack(
-                    Field("Saved appearance presets", saved),
-                    Row(
-                        Btn(
-                            "Load",
-                            async () =>
-                            {
-                                if (saved.SelectedItem is not CustomAppearancePreset value)
-                                    return;
-                                settings.Theme = value.Theme;
-                                settings.ColorPreset = value.ColorPreset;
-                                settings.ShowScrollBars = value.ShowScrollBars;
-                                settings.CardOpacityPercent = value.CardOpacityPercent ?? settings.CardOpacityPercent;
-                                settings.SelectionOpacityPercent = value.SelectionOpacityPercent ?? settings.SelectionOpacityPercent;
-                                settings.UiScale = value.UiScale;
-                                settings.UiButtonScale = value.UiButtonScale;
-                                settings.UiMenuScale = value.UiMenuScale;
-                                settings.UiFontFamily = value.UiFontFamily;
-                                settings.UiFontSize = value.UiFontSize;
-                                settings.CustomLightColors = new(value.CustomLightColors);
-                                settings.CustomDarkColors = new(value.CustomDarkColors);
-                                await session.Save();
-                                ApplyTheme();
-                                await Navigate("appearance");
-                            }
-                        ),
-                        Btn(
-                            "Save as",
-                            async () =>
-                            {
-                                var name = Input();
-                                if (!await Dialog("Preset name", name, true))
-                                    return;
-                                settings.CustomAppearancePresets.Add(
-                                    new CustomAppearancePreset
-                                    {
-                                        Name = name.Text ?? "",
-                                        Theme = settings.Theme,
-                                        ColorPreset = settings.ColorPreset,
-                                        ShowScrollBars = settings.ShowScrollBars,
-                                        CardOpacityPercent = settings.EffectiveCardOpacity(false),
-                                        SelectionOpacityPercent = settings.SelectionOpacityPercent,
-                                        UiScale = settings.UiScale,
-                                        UiButtonScale = settings.UiButtonScale,
-                                        UiMenuScale = settings.UiMenuScale,
-                                        UiFontFamily = settings.UiFontFamily,
-                                        UiFontSize = settings.UiFontSize,
-                                        CustomLightColors = new(settings.CustomLightColors),
-                                        CustomDarkColors = new(settings.CustomDarkColors),
-                                    }
-                                );
-                                await session.Save();
-                                await Navigate("appearance");
-                            }
-                        ),
-                        Btn(
-                            "Delete",
-                            async () =>
-                            {
-                                if (saved.SelectedItem is CustomAppearancePreset value)
-                                {
-                                    settings.CustomAppearancePresets.Remove(value);
-                                    await session.Save();
-                                    await Navigate("appearance");
-                                }
-                            }
-                        )
-                    )
-                )
-            )
+            Card(Stack(
+                AppearanceColumns(showScrollBars, glass),
+                glassSettings,
+                showSidebarToggle,
+                AppearanceColumns(cardOpacityField, selectedOpacityField),
+                backgroundControls, sizingPanel
+            )),
+            Card(Stack(
+                Field("Saved presets", saved),
+                presetName,
+                Row(
+                    Btn("Save current settings as preset", async () =>
+                    {
+                        var name = presetName.Text?.Trim();
+                        if (string.IsNullOrEmpty(name) || name.Length > 64)
+                            return;
+                        settings.CustomAppearancePresets.RemoveAll(value =>
+                            string.Equals(value.Name, name, StringComparison.OrdinalIgnoreCase));
+                        settings.CustomAppearancePresets.Add(CapturePreset(name));
+                        selectedAppearancePreset = name;
+                        await session.Save();
+                        await Navigate("appearance");
+                    }),
+                    Btn("Delete", async () =>
+                    {
+                        var name = presetName.Text?.Trim();
+                        if (settings.CustomAppearancePresets.RemoveAll(value =>
+                            string.Equals(value.Name, name, StringComparison.OrdinalIgnoreCase)) == 0)
+                            return;
+                        selectedAppearancePreset = null;
+                        await session.Save();
+                        await Navigate("appearance");
+                    })
+                ),
+                Btn("Import preset", async () =>
+                {
+                    var path = await OpenFile("*.json");
+                    if (path == null)
+                        return;
+                    var name = presetName.Text?.Trim();
+                    if (string.IsNullOrEmpty(name))
+                        name = Path.GetFileNameWithoutExtension(path);
+                    name = name[..Math.Min(name.Length, 64)];
+                    var imported = ReadAppearancePreset(await File.ReadAllTextAsync(path), name, presets);
+                    for (var suffix = 2; settings.CustomAppearancePresets.Any(value =>
+                        string.Equals(value.Name, imported.Name, StringComparison.OrdinalIgnoreCase)); suffix++)
+                    {
+                        var ending = $" ({suffix})";
+                        imported.Name = name[..Math.Min(name.Length, 64 - ending.Length)] + ending;
+                    }
+                    settings.CustomAppearancePresets.Add(imported);
+                    await session.Save();
+                    await Navigate("appearance");
+                    ShowToast(Ui("Preset imported."));
+                })
+            )),
+            Btn("context.personalization.export_personalization", async () =>
+            {
+                var path = await SaveFile("CMCLauncher-personalization", ".json");
+                if (path == null)
+                    return;
+                var data = JsonSerializer.SerializeToNode(CapturePreset(""), Store.JsonOptions)!.AsObject();
+                data.Remove("name");
+                data["format"] = AppearanceFormat;
+                data["version"] = 1;
+                await File.WriteAllTextAsync(path, data.ToJsonString(Store.JsonOptions));
+                ShowToast(Ui("context.personalization.personalization_exported"));
+            })
         );
+    }
+
+    static Grid AppearanceColumns(Control left, Control right)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
     }
 
     Control JavaPage()

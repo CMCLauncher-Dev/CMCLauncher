@@ -38,11 +38,7 @@ public sealed partial class MainWindow
             await Navigate("home");
         });
         button.Name = "HomeCustomizeButton";
-        button.Content = NavigationIcon(
-            homeCustomizeMode
-                ? "M5,12 L10,17 L19,7"
-                : "M9,3 H15 L16,6 L19,7 L21,11 L19,13 L19,16 L16,19 L13,18 L11,21 L7,19 L7,16 L4,14 L4,10 L7,8 Z M15,12 A3,3 0 1 0 9,12 A3,3 0 1 0 15,12"
-        );
+        button.Content = IconGlyph("\uE713", 15);
         button.MinWidth = button.MinHeight = 32;
         button.Width = button.Height = 32;
         button.Padding = new Thickness(0);

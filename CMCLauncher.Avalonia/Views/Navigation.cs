@@ -23,14 +23,14 @@ public sealed partial class MainWindow
         Button button,
         Border indicator,
         TextBlock label,
-        global::Avalonia.Controls.Shapes.Path icon,
+        TextBlock icon,
         SolidColorBrush background
     )
     {
         public Button Button { get; } = button;
         public Border Indicator { get; } = indicator;
         public TextBlock Label { get; } = label;
-        public global::Avalonia.Controls.Shapes.Path Icon { get; } = icon;
+        public TextBlock Icon { get; } = icon;
         public SolidColorBrush Background { get; } = background;
         public ScaleTransform Scale { get; } = new(1, .55);
         public TranslateTransform Offset { get; } = new();
@@ -95,11 +95,16 @@ public sealed partial class MainWindow
             shell.ColumnDefinitions[0].Width = new GridLength((collapsed ? 60 : 204) * factor);
         sidebarToggle.IsVisible = settings.ShowSidebarToggle;
         sidebarToggle.Height = 32 * factor;
+        sidebarToggle.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        sidebarToggle.Padding = new Thickness(collapsed ? 0 : 23 * menuScale, 2);
         sidebarBrand.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         sidebarBrandLabel.IsVisible = !collapsed;
         sidebarBrandLabel.Foreground = Foreground;
-        if (sidebarToggle.Content is global::Avalonia.Controls.Shapes.Path toggleIcon)
-            toggleIcon.Stroke = Foreground;
+        if (sidebarToggle.Content is TextBlock toggleIcon)
+            {
+            toggleIcon.Foreground = Foreground;
+            toggleIcon.Text = collapsed ? "\uE76C" : "\uE700";
+        }
         sidebarScroll.HorizontalScrollBarVisibility = collapsed
             ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         foreach (var (key, visual) in navigationVisuals)
@@ -112,8 +117,7 @@ public sealed partial class MainWindow
                 ? new Thickness(11 * menuScale, 2 * menuScale, 8 * menuScale, 2 * menuScale)
                 : new Thickness(iconOnly ? 0 : 10 * menuScale, 3 * menuScale, iconOnly ? 0 : 8 * menuScale, 3 * menuScale);
             visual.Label.FontSize = 14 * fontScale;
-            visual.Icon.Width = 18 * fontScale;
-            visual.Icon.Height = (key == "root:more" ? 5 : 18) * fontScale;
+            visual.Icon.FontSize = (child ? 15 : 18) * fontScale;
             if (!child && visual.Button.Content is Grid row)
             {
                 row.ColumnSpacing = iconOnly ? 0 : 9;
@@ -122,7 +126,7 @@ public sealed partial class MainWindow
                 row.ColumnDefinitions[2].Width = iconOnly ? new GridLength(0) : GridLength.Star;
                 row.ColumnDefinitions[3].Width = new GridLength(iconOnly ? 0 : 14);
                 visual.Indicator.IsVisible = visual.Label.IsVisible = !iconOnly;
-                if (row.Children.LastOrDefault() is global::Avalonia.Controls.Shapes.Path { Tag: "chevron" } chevron)
+                if (row.Children.LastOrDefault() is TextBlock { Tag: "chevron" } chevron)
                     chevron.IsVisible = !iconOnly;
             }
         }
@@ -133,7 +137,7 @@ public sealed partial class MainWindow
             taskRow.ColumnDefinitions[0].Width = collapsed ? GridLength.Star : new GridLength(16);
             taskRow.ColumnDefinitions[1].Width = collapsed ? new GridLength(0) : GridLength.Star;
             taskRow.ColumnDefinitions[2].Width = collapsed ? new GridLength(0) : GridLength.Auto;
-            taskRow.Children.OfType<TextBlock>().Single().IsVisible = !collapsed;
+            taskRow.Children.OfType<TextBlock>().Single(text => text.Tag == null).IsVisible = !collapsed;
             Grid.SetColumn(taskCountBadge!, collapsed ? 0 : 2);
             taskCountBadge!.HorizontalAlignment = collapsed ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
             taskCountBadge.VerticalAlignment = collapsed ? VerticalAlignment.Top : VerticalAlignment.Center;
@@ -158,7 +162,9 @@ public sealed partial class MainWindow
             ColumnDefinitions = new ColumnDefinitions("16,*,Auto"),
             ColumnSpacing = 10,
         };
-        row.Children.Add(NavigationIcon(LauncherNavigation.TaskIcon));
+        var taskIcon = IconGlyph("\uE9D9", 16);
+        taskIcon.Tag = "task-icon";
+        row.Children.Add(taskIcon);
         var label = T("任务", 14);
         label.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(label, 1);
@@ -228,13 +234,13 @@ public sealed partial class MainWindow
             SyncNavigation(false);
             await session.Save();
         });
-        sidebarToggle.Content = NavigationIcon("M4,7 L20,7 M4,12 L20,12 M4,17 L20,17");
+        sidebarToggle.Content = IconGlyph("\uE700", 16);
         sidebarToggle.HorizontalAlignment = HorizontalAlignment.Stretch;
-        sidebarToggle.HorizontalContentAlignment = HorizontalAlignment.Center;
+        sidebarToggle.Background = Brushes.Transparent;
+        sidebarToggle.BorderThickness = new Thickness(0);
         sidebarToggle.MinWidth = 0;
         sidebarToggle.MinHeight = 0;
         sidebarToggle.Margin = new Thickness(0, 0, 0, 8);
-        sidebarToggle.Padding = new Thickness(0);
         DockPanel.SetDock(sidebarToggle, Dock.Top);
         layout.Children.Add(sidebarToggle);
         sidebarScroll = new ScrollViewer
@@ -262,7 +268,7 @@ public sealed partial class MainWindow
         navigation.Children.Add(
             NavigationButton(
                 "主页",
-                LauncherNavigation.HomeIcon,
+                "\uE80F",
                 "root:home",
                 () =>
                 {
@@ -278,7 +284,7 @@ public sealed partial class MainWindow
             Button root = null!;
             root = NavigationButton(
                 group.Title,
-                group.IconPath,
+                group.Glyph,
                 "root:" + group.Key,
                 () =>
                 {
@@ -316,7 +322,7 @@ public sealed partial class MainWindow
                 children.Children.Add(
                     NavigationButton(
                         entry.Title,
-                        entry.IconPath,
+                        entry.Glyph,
                         entry.AvaloniaRoute,
                         () =>
                             route == entry.AvaloniaRoute && expandedNavigation == group.Key
@@ -341,7 +347,7 @@ public sealed partial class MainWindow
             sidebar.Child is DockPanel layout
             && layout.Children[0] is Button { Content: Grid taskRow }
         )
-            taskRow.Children.OfType<TextBlock>().Single().Text = Ui("任务");
+            taskRow.Children.OfType<TextBlock>().Single(text => text.Tag == null).Text = Ui("任务");
         previousRoot = previousPage = null;
         ApplyNavigationMetrics();
         SyncNavigation(false, true);
@@ -368,7 +374,7 @@ public sealed partial class MainWindow
                 menu.Items.Add(new Separator());
                 menu.Items.Add(new MenuItem { Header = Ui("Community resources"), IsEnabled = false });
             }
-            var item = new MenuItem { Header = Ui(entry.Title), Icon = NavigationIcon(entry.IconPath) };
+            var item = new MenuItem { Header = Ui(entry.Title), Icon = IconGlyph(entry.Glyph, 15) };
             item.Click += async (_, _) =>
             {
                 try { await Navigate(entry.AvaloniaRoute); }
@@ -385,7 +391,7 @@ public sealed partial class MainWindow
         menu.ShowAt(anchor);
     }
 
-global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
+    global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
     new()
     {
         Data = Geometry.Parse(path),
@@ -403,7 +409,7 @@ global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
 
     Button NavigationButton(
         string title,
-        string path,
+        string glyph,
         string key,
         Func<Task> action,
         bool child = false
@@ -427,7 +433,7 @@ global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
             RenderTransformOrigin = RelativePoint.Center,
         };
         row.Children.Add(indicator);
-        var icon = NavigationIcon(path);
+        var icon = IconGlyph(glyph, child ? 15 : 18);
         Grid.SetColumn(icon, 1);
         row.Children.Add(icon);
         var label = T(title, 14);
@@ -439,8 +445,7 @@ global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
         row.Children.Add(label);
         if (key.StartsWith("root:") && key != "root:home")
         {
-            var chevron = NavigationIcon("M4,8 L12,16 L20,8");
-            chevron.Width = chevron.Height = 10;
+            var chevron = IconGlyph("\uE70D", 10);
             chevron.Tag = "chevron";
             Grid.SetColumn(chevron, 3);
             row.Children.Add(chevron);
@@ -534,7 +539,7 @@ global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
                     )
                 )
             );
-        visual.Icon.Stroke = visual.Selected
+        visual.Icon.Foreground = visual.Selected
             ? selectedText
             : new SolidColorBrush(
                 Color.Parse(
@@ -670,15 +675,11 @@ global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
             if (
                 visual.Button.Content is Grid row
                 && row
-                    .Children.OfType<global::Avalonia.Controls.Shapes.Path>()
+                    .Children.OfType<TextBlock>()
                     .LastOrDefault(p => p.Tag?.ToString() == "chevron")
                     is { } chevron
             )
-                chevron.Data = Geometry.Parse(
-                    expandedNavigation == key.Replace("root:", "")
-                        ? "M4,16 L12,8 L20,16"
-                        : "M4,8 L12,16 L20,8"
-                );
+                chevron.Text = expandedNavigation == key.Replace("root:", "") ? "\uE70E" : "\uE70D";
         }
         previousRoot = route == "logs" ? null : rootKey;
         previousPage = route == "logs" ? null : selected;

@@ -89,8 +89,6 @@ public sealed partial class ModrinthService
             throw new IOException("Incremental modpack updates require a separate game directory.");
         var runtimeChanged = instance.GameVersion != next.GameVersion || instance.Loader != next.Loader
             || (instance.LoaderVersion ?? "") != (next.LoaderVersion ?? "");
-        if (runtimeChanged && (instance.ImportRoot != null || instance.HasTransferredRuntime))
-            throw new IOException("The pack changes Minecraft or the loader. Import it as a separate instance to keep the existing profile.");
         var id = Guid.NewGuid().ToString("N");
         var work = Store.SafePath(Path.GetDirectoryName(game)!, ".cmc-modpack-update-" + id);
         var stage = Store.SafePath(work, "new");
@@ -152,7 +150,11 @@ public sealed partial class ModrinthService
                 next.Directory = game;
                 await PreparePackRuntime(next, ct);
                 var profile = await core.VersionFor(next, ct);
-                if (JavaManager.PathComparer.Equals(Path.GetDirectoryName(game), Path.Combine(storage, "versions")))
+                if (JavaManager.PathComparer.Equals(Path.GetDirectoryName(game), Path.Combine(storage, "versions"))
+                    && !store.Config.Instances.Any(other => other.Id != instance.Id
+                        && other.ImportRoot is { } importRoot
+                        && JavaManager.PathComparer.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(importRoot)), storage)
+                        && JavaManager.PathComparer.Equals(other.VersionId, Path.GetFileName(game))))
                 {
                     var profileId = Path.GetFileName(game);
                     var relative = profileId + ".json";
@@ -162,7 +164,9 @@ public sealed partial class ModrinthService
             }
 
             var applied = new List<(string Target, string? Backup, bool Installed)>();
-            var previous = (instance.GameVersion, instance.Loader, instance.LoaderVersion, instance.VersionId, instance.PendingTransferredLoaderSetup);
+            var previous = (instance.GameVersion, instance.Loader, instance.LoaderVersion, instance.VersionId,
+                instance.PendingTransferredLoaderSetup, instance.ImportRoot, instance.StorageRoot,
+                instance.Directory, instance.HasTransferredRuntime);
             try
             {
                 foreach (var (relative, install) in changes)
@@ -192,12 +196,19 @@ public sealed partial class ModrinthService
                     instance.LoaderVersion = next.LoaderVersion;
                     instance.VersionId = next.VersionId;
                     instance.PendingTransferredLoaderSetup = false;
+                    // Resolve future launches from the new runtime while keeping the same game directory.
+                    instance.ImportRoot = null;
+                    instance.StorageRoot = storage;
+                    instance.Directory = game;
+                    instance.HasTransferredRuntime = false;
                     await store.Save();
                 }
             }
             catch (Exception failure)
             {
-                (instance.GameVersion, instance.Loader, instance.LoaderVersion, instance.VersionId, instance.PendingTransferredLoaderSetup) = previous;
+                (instance.GameVersion, instance.Loader, instance.LoaderVersion, instance.VersionId,
+                    instance.PendingTransferredLoaderSetup, instance.ImportRoot, instance.StorageRoot,
+                    instance.Directory, instance.HasTransferredRuntime) = previous;
                 var rollbackErrors = new List<Exception>();
                 foreach (var (target, saved, installed) in applied.AsEnumerable().Reverse())
                 {

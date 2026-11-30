@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -31,7 +32,7 @@ public sealed partial class MainWindow : Window
     readonly StackPanel navigation = new() { Spacing = 3 };
     readonly Border pageBack = new();
     readonly Grid pageHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-    readonly TextBlock pageTitle = new() { FontSize = 26, FontWeight = FontWeight.SemiBold };
+    readonly TextBlock pageTitle = new() { FontSize = 23, FontWeight = FontWeight.SemiBold };
     readonly TranslateTransform toastOffset = new();
     static readonly TimeSpan toastFadeDuration = TimeSpan.FromMilliseconds(650);
     readonly TextBlock pageSubtitle = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
@@ -171,15 +172,29 @@ public sealed partial class MainWindow : Window
         if (session.Store.Config.Settings.StartMaximized)
             WindowState = WindowState.Maximized;
         var shell = new Grid { ColumnDefinitions = new ColumnDefinitions("204,*") };
-        sidebar = new Border { Padding = new Thickness(12), Child = NavigationLayout() };
+        sidebar = new Border
+        {
+            Padding = new Thickness(10, 16, 10, 14),
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = NavigationLayout(),
+        };
+        var tint = new Border { Background = wallpaperTint, IsHitTestVisible = false };
+        Grid.SetColumnSpan(wallpaper, 2);
+        Grid.SetColumnSpan(tint, 2);
+        shell.Children.Add(wallpaper);
+        shell.Children.Add(tint);
+        Closed += (_, _) => SetWallpaper(null);
+        Grid.SetColumnSpan(aeroHighlight, 2);
+        shell.Children.Add(aeroHighlight);
         shell.Children.Add(sidebar);
         var body = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*"),
-            Margin = new Thickness(28, 22),
+            Margin = new Thickness(34, 16, 34, 20),
         };
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         var titles = Stack(pageTitle, pageSubtitle);
+        titles.Spacing = 6;
         pageTitle.TextTrimming = TextTrimming.CharacterEllipsis;
         pageBack.VerticalAlignment = VerticalAlignment.Top;
         Grid.SetColumn(titles, 1);
@@ -203,6 +218,11 @@ public sealed partial class MainWindow : Window
         shell.Children.Add(toast);
         scaling.Child = shell;
         Content = scaling;
+        PropertyChanged += (_, args) =>
+        {
+            if (args.Property == ActualTransparencyLevelProperty)
+                RefreshGlassSurfaces();
+        };
         session.GameStarted += () =>
         {
             switch (session.Store.Config.Settings.LauncherVisibility)
@@ -384,7 +404,7 @@ public sealed partial class MainWindow : Window
             close.MinWidth = close.Width = 34;
             close.Height = 34;
             close.Padding = new Thickness(7);
-            close.Content = NavigationIcon("M19,12 H5 M12,5 L5,12 L12,19");
+            close.Content = IconGlyph("\uE72B", 16);
             ToolTip.SetTip(close, Ui("Close"));
             global::Avalonia.Automation.AutomationProperties.SetName(close, Ui("Close"));
             var header = new Grid
@@ -548,7 +568,6 @@ public sealed partial class MainWindow : Window
                 Palette(Light ? "LightSurface" : "DarkSurface", Light ? "#FFFFFF" : "#242730")
             );
             cardSurfaceBrush.Color = surfaceBrush.Color;
-            cardSurfaceBrush.Opacity = settings.EffectiveCardOpacity(false) / 100d;
             borderBrush.Color = Color.Parse(
                 Palette(Light ? "LightBorder" : "DarkBorder", Light ? "#E6E8F0" : "#3A3B4B")
             );
@@ -569,9 +588,11 @@ public sealed partial class MainWindow : Window
             Background = backgroundBrush;
             Foreground = textBrush;
             sidebar.Background = sidebarBrush;
-            FontSize = Math.Clamp(settings.UiFontSize, 10, 24);
-            if (!string.IsNullOrWhiteSpace(settings.UiFontFamily))
-                FontFamily = new FontFamily(settings.UiFontFamily);
+
+            ApplyAppearanceSizing();
+            pageTitle.FontSize = 23 * FontSize / 14;
+            pageSubtitle.FontSize = 13 * FontSize / 14;
+            FontFamily = AppearanceFont(settings.UiFontFamily);
             scaling.LayoutTransform = new ScaleTransform(settings.UiScale, settings.UiScale);
             Resources["SystemAccentColor"] = ((SolidColorBrush)Accent).Color;
             Resources["SystemControlHighlightAccentBrush"] = Accent;
@@ -620,20 +641,17 @@ public sealed partial class MainWindow : Window
 #endif
 
             RefreshSelectionOpacityResources();
-            sidebar.BorderBrush = new SolidColorBrush(
-                Color.Parse(
-                    Palette(Light ? "LightBorder" : "DarkBorder", Light ? "#E6E8F0" : "#30313E")
-                )
+            sidebarBorderBrush.Color = Color.Parse(
+                Palette(Light ? "LightBorder" : "DarkBorder", Light ? "#E6E8F0" : "#30313E")
             );
+            sidebar.BorderBrush = sidebarBorderBrush;
+            RefreshWallpaper();
+            ApplyGlassAppearance();
             if (
                 sidebar.Child is DockPanel navLayout
                 && navLayout.Children[0] is Button { Content: Grid taskRow }
             )
             {
-                foreach (
-                    var icon in taskRow.Children.OfType<global::Avalonia.Controls.Shapes.Path>()
-                )
-                    icon.Stroke = Foreground;
                 foreach (var text in taskRow.Children.OfType<TextBlock>())
                     text.Foreground = Foreground;
             }
@@ -650,14 +668,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    TextBlock T(string text, double size = 14, bool bold = false) =>
-        new()
+    TextBlock T(string text, double size = 14, bool bold = false)
+    {
+        var block = new TextBlock
         {
             Text = Ui(text),
             FontSize = size * session.Store.Config.Settings.UiFontSize / 14,
             FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
             TextWrapping = TextWrapping.Wrap,
         };
+        textSizes.Add(block, new TextSize(size, block.FontSize));
+        return block;
+    }
 
     StackPanel Stack(params Control[] controls)
     {
@@ -713,7 +735,7 @@ public sealed partial class MainWindow : Window
             Padding = new Thickness(16),
             CornerRadius = new CornerRadius(6),
             BorderThickness = new Thickness(1),
-            BorderBrush = borderBrush,
+            BorderBrush = cardBorderBrush,
             Background = cardSurfaceBrush,
         };
 
@@ -833,7 +855,7 @@ public sealed partial class MainWindow : Window
 
         var button = Btn("Back", action);
         button.Name = "PageBackButton";
-        button.Content = NavigationIcon("M19,12 H5 M12,5 L5,12 L12,19");
+        button.Content = IconGlyph("\uE72B", 16);
         button.MinWidth = button.MinHeight;
         button.Padding = new Thickness(0);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
@@ -857,6 +879,7 @@ public sealed partial class MainWindow : Window
             MinHeight = 34 * session.Store.Config.Settings.UiButtonScale,
             CornerRadius = new CornerRadius(5),
         };
+        buttonSizes.Add(button, new ButtonSize(session.Store.Config.Settings.UiButtonScale));
         if (primary)
         {
             button.Background = Accent;

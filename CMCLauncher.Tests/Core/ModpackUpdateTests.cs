@@ -22,7 +22,7 @@ static class ModpackUpdateTests
         var timestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(existing, timestamp);
 
-        string Pack(string name, Dictionary<string, string> entries, string version = "1.21.1")
+        string Pack(string name, Dictionary<string, string> entries, string version = "1.21.1", string? fabric = null)
         {
             var path = Path.Combine(root, name + ".mrpack");
             using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
@@ -36,6 +36,8 @@ static class ModpackUpdateTests
                  "dependencies":{"minecraft":"1.21.1"},"files":[]}
                 """)!;
             manifest["dependencies"]!["minecraft"] = version;
+            if (fabric != null)
+                manifest["dependencies"]!["fabric-loader"] = fabric;
             manifest["files"]!.AsArray().Add(new JsonObject
             {
                 ["path"] = "mods/unchanged.jar",
@@ -104,6 +106,30 @@ static class ModpackUpdateTests
             || new Store(root).Config.Instances.Single().GameVersion != "1.21.2"
             || store.GameDirectory(instance) != game)
             throw new IOException("The runtime update did not preserve instance identity and persist its new version.");
+        var importedProfile = Store.SafePath(storage, "versions/external/external.json");
+        await Store.AtomicJson(importedProfile, JsonNode.Parse("""{"id":"external","mainClass":"fixture.Old"}""")!);
+        instance.ImportRoot = storage;
+        instance.VersionId = "external";
+        instance.Loader = "fabric";
+        instance.LoaderVersion = "0.16.0";
+        foreach (var build in new[] { "0.16.1", "0.16.2" })
+        {
+            var transfer = build == "0.16.2";
+            instance.HasTransferredRuntime = transfer;
+            if (transfer)
+                await Store.AtomicJson(Store.SafePath(game, ".cmc-transfer-runtime/profile.json"),
+                    JsonNode.Parse("""{"id":"transferred","mainClass":"fixture.Old"}""")!);
+            await Store.AtomicJson(Store.SafePath(storage, $"profiles/fabric-1.21.2-{build}.json"),
+                new JsonObject { ["id"] = "fabric-" + build, ["mainClass"] = "fixture.Fabric" });
+            await service.UpdatePack(instance, Pack("fabric-" + build, new(), "1.21.2", build), default);
+            var persisted = new Store(root).Config.Instances.Single();
+            var current = await core.VersionFor(persisted, default);
+            if (persisted.Id != instance.Id || persisted.LoaderVersion != build
+                || persisted.ImportRoot != null || persisted.HasTransferredRuntime
+                || store.GameDirectory(persisted) != game || current.S("mainClass") != "fixture.Fabric"
+                || JsonNode.Parse(await File.ReadAllTextAsync(importedProfile)).S("mainClass") != "fixture.Old")
+                throw new IOException("The updated loader was not selected for the original instance.");
+        }
         Console.WriteLine("PASS incremental modpack reuse, tracked removal, personal files, rollback and runtime update");
     }
 

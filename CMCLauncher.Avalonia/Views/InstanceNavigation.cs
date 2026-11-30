@@ -27,9 +27,7 @@ public sealed partial class MainWindow
                 session.Log("DEBUG", ex.Message);
             }
         }
-        var icon = NavigationIcon(LauncherNavigation.BoxIcon);
-        icon.Width = icon.Height = size;
-        return icon;
+        return IconGlyph("\uE7C1", size);
     }
 
     long instanceViewRevision;

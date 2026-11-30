@@ -14,9 +14,7 @@ public sealed partial class MainWindow
 
     Control AccountAvatar(Account? account, int size = 32)
     {
-        var fallback = NavigationIcon(
-            "M12,3 A4,4 0 1 0 12,11 A4,4 0 1 0 12,3 M4,22 L4,18 C4,12 20,12 20,18 L20,22"
-        );
+        var fallback = IconGlyph("\uE7FC", size * .625);
         var holder = new Border
         {
             Width = size,

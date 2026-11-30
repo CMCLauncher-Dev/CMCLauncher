@@ -20,6 +20,14 @@ public sealed partial class MainWindow
         var checks = new List<string>();
         try
         {
+            var icon = IconGlyph("\uE80F", 18);
+            if (!FontManager.Current.TryGetGlyphTypeface(new Typeface(icon.FontFamily), out var iconTypeface)
+                || iconTypeface.FamilyName != "CMC Launcher Icons" || iconTypeface.GetGlyph('\uE80F') == 0)
+                throw new IOException("The bundled WinUI icon font could not be loaded.");
+            if (!FontManager.Current.TryGetGlyphTypeface(new Typeface(new FontFamily(BundledTextFont)), out var textTypeface)
+                || textTypeface.FamilyName != "Inter" || textTypeface.GetGlyph('A') == 0)
+                throw new IOException("The bundled text font fallback could not be loaded.");
+            checks.Add("PASS bundled WinUI icon font and Inter fallback");
             if (OperatingSystem.IsLinux())
             {
                 foreach (
@@ -81,7 +89,7 @@ public sealed partial class MainWindow
             BuildNavigation();
             await Navigate("instance-transfer");
             if (pageBack.Child is not Button transferBack
-                || transferBack.Content is not global::Avalonia.Controls.Shapes.Path
+                || transferBack.Content is not TextBlock { Text: "\uE72B" }
                 || transferBack.Parent is not Border { Parent: Grid header }
                 || Grid.GetColumn(header.Children[1]) != 1)
                 throw new IOException("Instance transfer needs an arrow beside its page title.");
@@ -174,8 +182,10 @@ public sealed partial class MainWindow
                 .OfType<ToggleSwitch>()
                 .Single(toggle => toggle.Tag?.ToString() == "show-scrollbars");
             if (
-                scrollToggle.Parent is not StackPanel controls
-                || controls.Children.FirstOrDefault() != scrollToggle
+                scrollToggle.Parent is not Grid glassRow
+                || glassRow.Children.FirstOrDefault() != scrollToggle
+                || glassRow.Parent is not StackPanel controls
+                || controls.Children.FirstOrDefault() != glassRow
             )
                 throw new IOException("Scrollbar toggle is not at the top of the controls card.");
             scrollToggle.IsChecked = true;
@@ -942,7 +952,7 @@ public sealed partial class MainWindow
             throw new IOException("Re-enabling the sidebar button did not restore access to expansion.");
         await session.Save();
         checks.Add("PASS collapsed sidebar, right-aligned submenus and visibility settings");
-        var opacityControls = pageContent.GetVisualDescendants().OfType<NumericUpDown>().ToArray();
+        var opacityControls = pageContent.GetVisualDescendants().OfType<Slider>().ToArray();
         var cardOpacity = opacityControls.Single(control => Equals(control.Tag, "card-opacity"));
         var selectionOpacity = opacityControls.Single(control => Equals(control.Tag, "selected-item-opacity"));
         var previousCardOpacity = cardOpacity.Value;
