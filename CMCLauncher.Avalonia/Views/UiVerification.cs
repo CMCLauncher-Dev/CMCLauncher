@@ -930,7 +930,7 @@ public sealed partial class MainWindow
         if (!session.Store.Config.Settings.SidebarCollapsed
             || navigationGroups.Values.Any(group => group.IsExpanded)
             || navigationVisuals["root:settings"].Label.IsVisible
-            || sidebarBrandLabel.IsVisible)
+            || navigationVisuals["root:home"].Label.IsVisible)
             throw new IOException("Collapsed sidebar must leave only the aligned navigation icons.");
         navigationButtons["root:settings"].RaiseEvent(
             new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -948,7 +948,7 @@ public sealed partial class MainWindow
         for (var attempt = 0; attempt < 40 && !sidebarToggle.IsEnabled; attempt++)
             await Task.Delay(25);
         sidebarToggle.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        if (session.Store.Config.Settings.SidebarCollapsed || !sidebarBrandLabel.IsVisible)
+        if (session.Store.Config.Settings.SidebarCollapsed || !navigationVisuals["root:home"].Label.IsVisible)
             throw new IOException("Re-enabling the sidebar button did not restore access to expansion.");
         await session.Save();
         checks.Add("PASS collapsed sidebar, right-aligned submenus and visibility settings");

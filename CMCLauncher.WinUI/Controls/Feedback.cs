@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Dispatching;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -36,10 +36,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            AnimateToast(TaskToast, "Opacity", 1, 0, 650, new SineEase
-            {
-                EasingMode = EasingMode.EaseInOut,
-            }, () => TaskToast.IsOpen = false);
+            AnimateToast(TaskToast, "Opacity", 1, 0, DesktopMotion.ToastExit, null, () => TaskToast.IsOpen = false);
         };
         TaskToast.Closed += (_, _) =>
         {
@@ -61,7 +58,7 @@ public sealed partial class MainWindow
         double from,
         double to,
         int milliseconds,
-        EasingFunctionBase easing,
+        EasingFunctionBase? easing,
         Action? finished = null
     )
     {
@@ -70,7 +67,7 @@ public sealed partial class MainWindow
         {
             From = from,
             To = to,
-            Duration = new Duration(TimeSpan.FromMilliseconds(milliseconds)),
+            Duration = new Duration(TimeSpan.FromMilliseconds(milliseconds * DesktopMotion.WinUiDurationFactor)),
             EasingFunction = easing,
         };
         Storyboard.SetTarget(animation, target);
@@ -105,7 +102,7 @@ public sealed partial class MainWindow
         TaskToast.Message = message;
         TaskToast.IsOpen = true;
         if (systemUi.AnimationsEnabled)
-            AnimateToast(toastOffset, "Y", 28, 0, 240, new CubicEase
+            AnimateToast(toastOffset, "Y", 28, 0, DesktopMotion.ToastEnter, new CubicEase
             {
                 EasingMode = EasingMode.EaseOut,
             });

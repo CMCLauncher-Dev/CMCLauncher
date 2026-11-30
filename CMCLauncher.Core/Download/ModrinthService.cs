@@ -1081,8 +1081,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
             Status?.Invoke("解析 CurseForge 文件链接…");
             await new CurseForgeService(core).ResolveFiles(manifest["files"]!.AsArray(), ct);
         }
-        if (existing != null)
-            files = files.Where(f => UpdatablePackPath(f.S("path"))).ToArray();
+        if (existing is { } targetInstance)
+            files = files.Where(f => ApplicablePackPath(targetInstance.Root, f.S("path"))).ToArray();
         if (
             files.Length > 20000
             || files.Sum(f => f["fileSize"]?.GetValue<long>() ?? 0) > 20L * 1024 * 1024 * 1024
@@ -1158,7 +1158,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         );
         foreach (var prefix in contentPrefixes)
             await LauncherCore.Extract(zip, stage, prefix, ct: ct, enforceSizeLimits: false,
-                include: existing == null ? null : UpdatablePackPath);
+                include: existing is { } target ? relative => ApplicablePackPath(target.Root, relative) : null);
     }
 
     // ZIP 只是容器而非整合包格式，仅导入由已知清单（modrinth.index.json / mmc-pack.json / manifest.json）描述的游戏内容

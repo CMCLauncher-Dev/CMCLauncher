@@ -22,10 +22,33 @@ public sealed partial class ModrinthService
     static bool UpdatablePackPath(string relative)
     {
         var path = relative.Replace('\\', '/');
-        var root = path.Split('/')[0];
+        var parts = path.Split('/');
+        var root = parts[0];
+        if (root.Equals("saves", StringComparison.OrdinalIgnoreCase))
+            return parts.Length >= 4 && parts[2].Equals("datapacks", StringComparison.OrdinalIgnoreCase);
         return !root.StartsWith('.') && !protectedPackRoots.Contains(root)
             && (root.Length != path.Length || !Path.GetExtension(root).Equals(".json", StringComparison.OrdinalIgnoreCase)
                 && !Path.GetExtension(root).Equals(".jar", StringComparison.OrdinalIgnoreCase));
+    }
+
+    static bool ApplicablePackPath(string game, string relative)
+    {
+        if (!UpdatablePackPath(relative))
+            return false;
+        var parts = relative.Replace('\\', '/').Split('/');
+        return !parts[0].Equals("saves", StringComparison.OrdinalIgnoreCase)
+            || Directory.Exists(Store.SafePath(game, string.Join('/', parts.Take(2))));
+    }
+
+    static bool IsModJar(string path) =>
+        path.StartsWith("mods/", StringComparison.OrdinalIgnoreCase)
+        && path.IndexOf('/', "mods/".Length) < 0
+        && path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase);
+
+    static string? ModIdentity(string path)
+    {
+        var ids = ContentManager.ModIds(path);
+        return ids.Count == 0 ? null : string.Join("\n", ids.OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
     }
 
     static async Task<string> HashPackFile(string path, HashAlgorithm algorithm, CancellationToken ct)
@@ -109,7 +132,8 @@ public sealed partial class ModrinthService
                     ?? new Dictionary<string, string>()
                 : new Dictionary<string, string>();
             var changes = new List<(string Path, bool Install)>();
-            int added = 0, replaced = 0, removed = 0, unchanged = 0;
+            var removals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int added = 0, replaced = 0, unchanged = 0;
             foreach (var (relative, hash) in nextIndex)
             {
                 var target = Store.SafePath(game, relative);
@@ -132,15 +156,38 @@ public sealed partial class ModrinthService
             }
             foreach (var (relative, installedHash) in oldIndex)
             {
-                if (!UpdatablePackPath(relative) || nextIndex.ContainsKey(relative))
+                if (!ApplicablePackPath(game, relative) || nextIndex.ContainsKey(relative))
                     continue;
                 var target = Store.SafePath(game, relative);
                 if (File.Exists(target) && installedHash == await HashPackFile(target, SHA256.Create(), ct))
                 {
-                    changes.Add((relative, false));
-                    removed++;
+                    removals.Add(relative);
                 }
             }
+            // A new JAR name can still represent the same mod, including on an instance without an update index.
+            var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var relative in nextIndex.Keys.Where(IsModJar))
+            {
+                ct.ThrowIfCancellationRequested();
+                var staged = Store.SafePath(stage, relative);
+                var identity = ModIdentity(File.Exists(staged) ? staged : Store.SafePath(game, relative));
+                if (identity != null)
+                    identities.Add(identity);
+            }
+            var mods = Store.SafePath(game, "mods");
+            if (identities.Count > 0 && Directory.Exists(mods))
+            {
+                foreach (var path in Directory.EnumerateFiles(mods))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var relative = "mods/" + Path.GetFileName(path);
+                    if (IsModJar(relative) && !nextIndex.ContainsKey(relative) && !removals.Contains(relative)
+                        && !File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)
+                        && ModIdentity(Store.SafePath(game, relative)) is { } identity && identities.Contains(identity))
+                        removals.Add(relative);
+                }
+            }
+            changes.AddRange(removals.Select(relative => (relative, false)));
             await Store.AtomicJson(Store.SafePath(stage, PackFileIndex), JsonSerializer.SerializeToNode(nextIndex)!);
             changes.Add((PackFileIndex, true));
 
@@ -232,7 +279,7 @@ public sealed partial class ModrinthService
                 }
                 throw;
             }
-            return new(added, replaced, removed, unchanged);
+            return new(added, replaced, removals.Count, unchanged);
         }
         finally
         {

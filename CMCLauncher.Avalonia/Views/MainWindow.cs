@@ -21,7 +21,7 @@ public sealed partial class MainWindow : Window
     readonly LayoutTransformControl scaling = new();
     readonly TransitioningContentControl pageContent = new()
     {
-        PageTransition = new global::Avalonia.Animation.CrossFade(TimeSpan.FromMilliseconds(320)),
+        PageTransition = new global::Avalonia.Animation.CrossFade(TimeSpan.FromMilliseconds(DesktopMotion.PageCrossFade)),
     };
     readonly SplitView drawer = new()
     {
@@ -34,7 +34,7 @@ public sealed partial class MainWindow : Window
     readonly Grid pageHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
     readonly TextBlock pageTitle = new() { FontSize = 23, FontWeight = FontWeight.SemiBold };
     readonly TranslateTransform toastOffset = new();
-    static readonly TimeSpan toastFadeDuration = TimeSpan.FromMilliseconds(650);
+    static readonly TimeSpan toastFadeDuration = TimeSpan.FromMilliseconds(DesktopMotion.ToastExit);
     readonly TextBlock pageSubtitle = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
     readonly Border toast = new()
     {
@@ -141,6 +141,7 @@ public sealed partial class MainWindow : Window
         Title = "CMCLauncher";
         if (OperatingSystem.IsLinux())
         {
+            SystemDecorations = SystemDecorations.BorderOnly;
             using var icon = global::Avalonia.Platform.AssetLoader.Open(
                 new Uri("avares://CMCLauncher.Avalonia/assets/linux/cmclauncher.png")
             );
@@ -185,7 +186,6 @@ public sealed partial class MainWindow : Window
         shell.Children.Add(tint);
         Closed += (_, _) => SetWallpaper(null);
         Grid.SetColumnSpan(aeroHighlight, 2);
-        shell.Children.Add(aeroHighlight);
         shell.Children.Add(sidebar);
         var body = new Grid
         {
@@ -213,9 +213,22 @@ public sealed partial class MainWindow : Window
         body.Children.Add(drawer);
         Grid.SetColumn(body, 1);
         shell.Children.Add(body);
+        shell.Children.Add(aeroHighlight);
         toast.RenderTransform = toastOffset;
         Grid.SetColumnSpan(toast, 2);
         shell.Children.Add(toast);
+        if (OperatingSystem.IsLinux())
+        {
+            shell.RowDefinitions = new RowDefinitions("Auto,*");
+            Grid.SetRow(sidebar, 1);
+            Grid.SetRow(body, 1);
+            foreach (var layer in new Control[] { wallpaper, tint, aeroHighlight, toast })
+                Grid.SetRowSpan(layer, 2);
+
+            var caption = LinuxWindowCaption();
+            Grid.SetColumnSpan(caption, 2);
+            shell.Children.Add(caption);
+        }
         scaling.Child = shell;
         Content = scaling;
         PropertyChanged += (_, args) =>
@@ -466,7 +479,7 @@ public sealed partial class MainWindow : Window
         SetPageBack(target switch
         {
             "instances" => () => Navigate("home"),
-            "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "instance-transfer" or "seed-map" =>
+            "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" =>
                 () => Navigate("toolbox"),
             _ => null,
         });
@@ -494,6 +507,7 @@ public sealed partial class MainWindow : Window
                 "datapack-generator" => "Data pack generator",
                 "instance-transfer" => "Instance transfer",
                 "seed-map" => "Seed map",
+                "banner-designer" => "Banner designer",
                 "command-generator" => "Command generator",
                 "toolbox" => "Toolbox",
                 "terracotta" => "Terracotta",
@@ -529,6 +543,7 @@ public sealed partial class MainWindow : Window
                 "datapack-generator" => DataPackGeneratorPage(),
                 "instance-transfer" => InstanceTransferPage(),
                 "seed-map" => SeedMapPage(),
+                "banner-designer" => BannerDesignerPage(),
                 "command-generator" => CommandGeneratorPage(),
                 "toolbox" => ToolboxPage(),
                 "terracotta" => TerracottaPage(),
@@ -915,7 +930,7 @@ public sealed partial class MainWindow : Window
     async Task<bool> Confirm(string title, string message) =>
         await Dialog(title, Stack(T(message)), true);
 
-    async Task<bool> Dialog(string title, Control content, bool confirm, bool danger = false, string? confirmLabel = null)
+    async Task<bool> Dialog(string title, Control content, bool confirm, bool danger = false, string? confirmLabel = null, SelectingItemsControl? requiredSelection = null)
     {
         var window = new Window
         {
@@ -953,6 +968,12 @@ public sealed partial class MainWindow : Window
             !danger
         );
         approve.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (requiredSelection != null)
+        {
+            approve.IsEnabled = requiredSelection.SelectedIndex >= 0;
+            requiredSelection.SelectionChanged += (_, _) =>
+                approve.IsEnabled = requiredSelection.SelectedIndex >= 0;
+        }
         if (danger)
         {
             approve.Foreground = new SolidColorBrush(Color.Parse("#E85A64"));
@@ -1059,7 +1080,7 @@ public sealed partial class MainWindow : Window
             new DoubleTransition
             {
                 Property = TranslateTransform.YProperty,
-                Duration = TimeSpan.FromMilliseconds(240),
+                Duration = TimeSpan.FromMilliseconds(DesktopMotion.ToastEnter),
                 Easing = new CubicEaseOut(),
             },
         };

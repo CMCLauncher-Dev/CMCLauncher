@@ -137,6 +137,17 @@ public sealed partial class MainWindow : Window
     internal bool Verifying;
     internal StackPanel PageBody = new() { Spacing = 11 };
 
+    internal void ShowVerificationWindow()
+    {
+        const int DwmwaCloak = 13;
+        var hwnd = WindowNative.GetWindowHandle(this);
+        var cloak = 1;
+        // Keep a real, laid-out HWND for capture without showing it on the user's desktop.
+        Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(hwnd, DwmwaCloak, ref cloak, sizeof(int)));
+        AppWindow.IsShownInSwitchers = false;
+        AppWindow.Show(false);
+    }
+
     // UI 验证使用单独的数据目录，避免改动日常使用的实例和账号配置。
     public MainWindow(string[] args)
     {
@@ -183,6 +194,8 @@ public sealed partial class MainWindow : Window
                 ? Path.Combine(Path.GetFullPath(args[1]), "data")
                 : null
         );
+        if (Verifying)
+            store.Config.Settings.MicaEffect = false;
         sidebarCollapsed = store.Config.Settings.SidebarCollapsed;
         InitializeComponent();
         // 透明 Backdrop 无系统材质，DWM 只圆角最底层；上层半透明背景是直角矩形，
@@ -478,8 +491,7 @@ public sealed partial class MainWindow : Window
         await store.Save();
         LocalizeStaticChrome();
         NavigationMenu.Children.Clear();
-        pageNavigationAnimation?.Stop();
-        pageNavigationAnimation = null;
+        StopPageTransition();
         displayedPageRoute = null;
         PageSurface.Opacity = 1;
         navigationButtons.Clear();

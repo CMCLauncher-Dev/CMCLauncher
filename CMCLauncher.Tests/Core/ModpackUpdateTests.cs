@@ -22,7 +22,8 @@ static class ModpackUpdateTests
         var timestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(existing, timestamp);
 
-        string Pack(string name, Dictionary<string, string> entries, string version = "1.21.1", string? fabric = null)
+        string Pack(string name, Dictionary<string, string> entries, string version = "1.21.1",
+            string? fabric = null, Dictionary<string, byte[]>? binaries = null)
         {
             var path = Path.Combine(root, name + ".mrpack");
             using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
@@ -51,6 +52,12 @@ static class ModpackUpdateTests
             Put("modrinth.index.json", manifest.ToJsonString());
             foreach (var (relative, text) in entries)
                 Put("overrides/" + relative, text);
+            if (binaries != null)
+                foreach (var (relative, bytes) in binaries)
+                {
+                    using var output = zip.CreateEntry("overrides/" + relative).Open();
+                    output.Write(bytes);
+                }
             return path;
         }
 
@@ -130,7 +137,50 @@ static class ModpackUpdateTests
                 || JsonNode.Parse(await File.ReadAllTextAsync(importedProfile)).S("mainClass") != "fixture.Old")
                 throw new IOException("The updated loader was not selected for the original instance.");
         }
+        byte[] ModJar(string id, string version)
+        {
+            using var stream = new MemoryStream();
+            using (var jar = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            using (var metadata = new StreamWriter(jar.CreateEntry("fabric.mod.json").Open()))
+                metadata.Write(new JsonObject { ["id"] = id, ["version"] = version }.ToJsonString());
+            return stream.ToArray();
+        }
+        await File.WriteAllBytesAsync(Store.SafePath(game, "mods/renamed-1.jar"), ModJar("renamed", "1"));
+        var level = Store.SafePath(game, "saves/current/level.dat");
+        Directory.CreateDirectory(Path.GetDirectoryName(level)!);
+        await File.WriteAllTextAsync(level, "personal world");
+        var resources = new[]
+        {
+            "resourcepacks/texture.zip", "shaderpacks/shader.zip", "datapacks/global.zip",
+            "saves/current/datapacks/world.zip", "tacz/pack/guns.json",
+            "kubejs/server_scripts/main.js", "config/shared.toml",
+        };
+        await service.UpdatePack(instance, Pack("resources-v1", resources.ToDictionary(p => p, _ => "old"),
+            "1.21.2", "0.16.2", new() { ["mods/removed.jar"] = ModJar("removed", "1") }), default);
+        var updatedResources = resources.Skip(1).ToDictionary(p => p, _ => "new");
+        updatedResources["resourcepacks/fresh.zip"] = "fresh pack";
+        updatedResources["saves/current/level.dat"] = "must not overwrite";
+        updatedResources["saves/missing/datapacks/world.zip"] = "no matching world";
+        await service.UpdatePack(instance, Pack("resources-v2", updatedResources,
+            "1.21.2", "0.16.2", new()
+            {
+                ["mods/renamed-2.jar"] = ModJar("renamed", "2"),
+                ["mods/fresh.jar"] = ModJar("fresh", "1"),
+            }), default);
+        foreach (var resource in resources.Skip(1))
+            if (await File.ReadAllTextAsync(Store.SafePath(game, resource)) != "new")
+                throw new IOException("Incremental update missed " + resource);
+        if (File.Exists(Store.SafePath(game, "mods/renamed-1.jar"))
+            || File.Exists(Store.SafePath(game, "mods/removed.jar"))
+            || File.Exists(Store.SafePath(game, resources[0]))
+            || !File.Exists(Store.SafePath(game, "mods/renamed-2.jar"))
+            || !File.Exists(Store.SafePath(game, "mods/fresh.jar"))
+            || !File.Exists(Store.SafePath(game, "resourcepacks/fresh.zip"))
+            || Directory.Exists(Store.SafePath(game, "saves/missing"))
+            || await File.ReadAllTextAsync(level) != "personal world")
+            throw new IOException("Mod or resource pack lifecycle did not match the new pack.");
         Console.WriteLine("PASS incremental modpack reuse, tracked removal, personal files, rollback and runtime update");
+        Console.WriteLine("PASS mod ID replacement and incremental resource packs, data packs, gun packs and KubeJS");
     }
 
     sealed class OfflineHandler : HttpMessageHandler

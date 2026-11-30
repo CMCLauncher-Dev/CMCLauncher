@@ -81,7 +81,7 @@ internal sealed class AnimatedSubmenu
             {
                 From = from,
                 To = to,
-                Duration = new Duration(TimeSpan.FromMilliseconds(210)),
+                Duration = new Duration(TimeSpan.FromMilliseconds(DesktopMotion.NavigationSubmenu * DesktopMotion.WinUiDurationFactor)),
                 EnableDependentAnimation = true,
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
             };

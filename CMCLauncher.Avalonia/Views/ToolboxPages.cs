@@ -31,6 +31,7 @@ public sealed partial class MainWindow
             ("Data pack generator", "Create recipes, loot tables, advancements and functions.", "datapack-generator", "\uE7B8"),
             ("Instance transfer", "Transfer Minecraft instances between devices.", "instance-transfer", "\uE8AB"),
             ("Seed map", "Explore biomes and predicted structures in Java Edition.", "seed-map", "\uE80F"),
+            ("Banner designer", "Design and preview Minecraft banners.", "banner-designer", "\uE7C1"),
             ("Command generator", "Build Minecraft Java Edition commands with a live preview.", "command-generator", "\uE756"),
         })
         {

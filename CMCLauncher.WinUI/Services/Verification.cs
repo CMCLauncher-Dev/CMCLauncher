@@ -204,6 +204,74 @@ public sealed partial class MainWindow
             PageTitle.Text = savedTaskPageTitle;
         }
 
+        page = "home";
+        await RenderAsync();
+        var oldPage = PageFrame.Content;
+        var oldBody = PageBody;
+        page = "more";
+        await RenderAsync();
+        Check(
+            PageFrame.Content is LauncherContentPage
+                && !ReferenceEquals(oldPage, PageFrame.Content)
+                && !ReferenceEquals(oldBody, PageBody),
+            "navigation creates distinct native pages and content containers"
+        );
+        Check(
+            (PageFrame.ContentTransitions == null || PageFrame.ContentTransitions.Count == 0)
+                && PageFrame.BackStack.Count == 0,
+            "native Frame suppresses vertical entrance transitions and does not retain page history"
+        );
+        Check(
+            ReferenceEquals(PageHeader.Parent, PageSurface)
+                && ReferenceEquals(PageViewport.Parent, PageSurface),
+            "page heading and body share one stationary transition surface"
+        );
+        var currentFade = pageNavigationAnimation;
+        if (systemUi.AnimationsEnabled)
+        {
+            Check(currentFade != null && ReferenceEquals(OutgoingPageViewport.Content, oldBody)
+                && currentFade.Children.Count == 2
+                && currentFade.Children.All(animation => animation.Duration.TimeSpan.TotalMilliseconds == 160),
+                "page navigation crossfades both bodies over 160 ms");
+        }
+        await RenderAsync();
+        Check(
+            pageNavigationAnimation == null
+                || ReferenceEquals(pageNavigationAnimation, currentFade),
+            "same-page content refresh does not restart the page fade"
+        );
+        for (var attempt = 0; attempt < 50 && pageNavigationAnimation != null; attempt++)
+            await Task.Delay(20);
+        Check(
+            PageViewport.Opacity == 1 && pageNavigationAnimation == null
+                && OutgoingPageViewport.Content == null,
+            "page fade settles at full opacity without moving the content"
+        );
+        var fadeRoute = page;
+        page = "settings";
+        var immediateNavigation = RenderAsync();
+        Check(
+            displayedPageRoute == "settings" && immediateNavigation.IsCompleted,
+            "navigation mounts the new page immediately without waiting for an exit animation"
+        );
+        await immediateNavigation;
+        page = fadeRoute;
+        await RenderAsync();
+        for (var attempt = 0; attempt < 50 && pageNavigationAnimation != null; attempt++)
+            await Task.Delay(20);
+        Check(
+            PageViewport.Opacity == 1 && pageNavigationAnimation == null
+                && OutgoingPageViewport.Content == null,
+            "rapid return settles at full opacity without a stale transition"
+        );
+        await File.WriteAllTextAsync(
+            Path.Combine(directory, "motion-state.txt"),
+            "Windows animations enabled: " + systemUi.AnimationsEnabled
+        );
+        page = "home";
+        await RenderAsync();
+
+        await VerifyBannerDesigner(Check);
         await VerifyInstanceDebugMode(Check);
         await VerifyCrashExit(Check, directory);
         await VerifyFeedbackAndSchematics(Check, directory);
@@ -553,59 +621,6 @@ public sealed partial class MainWindow
                 await Capture(Path.Combine(directory, theme + "-" + name + ".png"));
             }
         }
-        page = "home";
-        await RenderAsync();
-        var oldPage = PageFrame.Content;
-        var oldBody = PageBody;
-        page = "more";
-        await RenderAsync();
-        Check(
-            PageFrame.Content is LauncherContentPage
-                && !ReferenceEquals(oldPage, PageFrame.Content)
-                && !ReferenceEquals(oldBody, PageBody),
-            "navigation creates distinct native pages and content containers"
-        );
-        Check(
-            (PageFrame.ContentTransitions == null || PageFrame.ContentTransitions.Count == 0)
-                && PageFrame.BackStack.Count == 0,
-            "native Frame suppresses vertical entrance transitions and does not retain page history"
-        );
-        Check(
-            ReferenceEquals(PageHeader.Parent, PageSurface)
-                && ReferenceEquals(PageViewport.Parent, PageSurface),
-            "page heading and body share one stationary transition surface"
-        );
-        var currentFade = pageNavigationAnimation;
-        await RenderAsync();
-        Check(
-            pageNavigationAnimation == null
-                || ReferenceEquals(pageNavigationAnimation, currentFade),
-            "same-page content refresh does not restart the page fade"
-        );
-        await Task.Delay(360);
-        Check(
-            PageSurface.Opacity == 1 && pageNavigationAnimation == null,
-            "page fade settles at full opacity without moving the content"
-        );
-        var fadeRoute = page;
-        page = "settings";
-        var immediateNavigation = RenderAsync();
-        Check(
-            displayedPageRoute == "settings" && immediateNavigation.IsCompleted,
-            "navigation mounts the new page immediately without waiting for an exit animation"
-        );
-        await immediateNavigation;
-        page = fadeRoute;
-        await RenderAsync();
-        await Task.Delay(360);
-        Check(
-            PageSurface.Opacity == 1 && pageNavigationAnimation == null,
-            "rapid return settles at full opacity without a stale transition"
-        );
-        await File.WriteAllTextAsync(
-            Path.Combine(directory, "motion-state.txt"),
-            "Windows animations enabled: " + systemUi.AnimationsEnabled
-        );
         page = "home";
         await RenderAsync();
         Check(

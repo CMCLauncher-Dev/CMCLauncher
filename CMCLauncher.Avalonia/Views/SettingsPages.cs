@@ -112,7 +112,7 @@ public sealed partial class MainWindow
         }
         memoryAnimation.Tick += (_, _) =>
         {
-            var t = Math.Clamp(animationClock.Elapsed.TotalMilliseconds / 450, 0, 1);
+            var t = Math.Clamp(animationClock.Elapsed.TotalMilliseconds / DesktopMotion.MemoryAllocation, 0, 1);
             var eased = 1 - Math.Pow(1 - t, 3);
             DrawMemory(
                 Enumerable
@@ -726,18 +726,22 @@ public sealed partial class MainWindow
             Header = Ui("Glass settings"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            IsEnabled = settings.MicaEffect,
+            IsVisible = settings.MicaEffect,
             Content = Stack(
-                Field("Glass style", glassStyle),
+                AppearanceColumns(
+                    Field("Glass style", glassStyle),
+                    AppearanceToggle("Show card borders", settings.ShowGlassCardBorders, value => settings.ShowGlassCardBorders = value)
+                ),
                 glassOpacityField,
-                AppearanceToggle("Blur background", settings.GlassBackgroundBlur, value => settings.GlassBackgroundBlur = value),
-                AppearanceToggle("Show card borders", settings.ShowGlassCardBorders, value => settings.ShowGlassCardBorders = value)
+                AppearanceToggle("Blur background", settings.GlassBackgroundBlur, value => settings.GlassBackgroundBlur = value)
             ),
         };
         var glass = AppearanceToggle("Liquid glass effect", settings.MicaEffect, value =>
         {
             settings.MicaEffect = value;
-            glassSettings.IsEnabled = value;
+            glassSettings.IsVisible = value;
+            if (!value)
+                glassSettings.IsExpanded = false;
             SyncCardOpacity();
         });
         var opacitySave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };

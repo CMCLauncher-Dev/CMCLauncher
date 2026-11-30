@@ -236,27 +236,29 @@ public sealed partial class CMCApp : Application
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         window = new MainWindow(this.args);
-        window.Activate();
-        if (this.args.Length == 2 && (this.args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui"))
+        if (!window.Verifying)
         {
-            var directory = Path.GetFullPath(this.args[1]);
-            Directory.CreateDirectory(directory);
-            try
-            {
-                await Task.Delay(600);
-                if (this.args[0] == "--verify-datapack-ui")
-                    await window.VerifyDataPackUi(directory);
-                else if (this.args[0] == "--verify-cms-ui")
-                    await window.VerifyCmsUi(directory);
-                else
-                    await window.VerifyUi(directory);
-            }
-            catch (Exception ex)
-            {
-                await File.WriteAllTextAsync(Path.Combine(directory, "failure.txt"), ex.ToString());
-                Environment.ExitCode = 1;
-            }
-            Exit();
+            window.Activate();
+            return;
         }
+        var directory = Path.GetFullPath(this.args[1]);
+        Directory.CreateDirectory(directory);
+        try
+        {
+            window.ShowVerificationWindow();
+            await Task.Delay(600);
+            if (this.args[0] == "--verify-datapack-ui")
+                await window.VerifyDataPackUi(directory);
+            else if (this.args[0] == "--verify-cms-ui")
+                await window.VerifyCmsUi(directory);
+            else
+                await window.VerifyUi(directory);
+        }
+        catch (Exception ex)
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "failure.txt"), ex.ToString());
+            Environment.ExitCode = 1;
+        }
+        Exit();
     }
 }

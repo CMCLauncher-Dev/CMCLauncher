@@ -1,4 +1,4 @@
-﻿using System.IO.Compression;
+using System.IO.Compression;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
@@ -45,6 +45,9 @@ public sealed partial class MainWindow
                     && toastPosition.Y + TaskToast.ActualHeight <= root.ActualHeight - 20,
                 "task toast is centered near the bottom of the window"
             );
+            check(WindowBackground.Color.A == 255
+                && Sidebar.Background is SolidColorBrush { Color.A: 255 },
+                "task toast capture uses opaque theme backgrounds");
             await Capture(Path.Combine(directory, "task-completion-toast.png"));
             await Task.Delay(4200);
             check(!TaskToast.IsOpen, "completion toast dismisses automatically");

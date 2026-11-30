@@ -171,7 +171,7 @@ public sealed class SettingsPage : CMCPage
         }
         memoryAnimation.Tick += (_, _) =>
         {
-            var t = Math.Clamp(animationClock.Elapsed.TotalMilliseconds / 450, 0, 1);
+            var t = Math.Clamp(animationClock.Elapsed.TotalMilliseconds / (DesktopMotion.MemoryAllocation * DesktopMotion.WinUiDurationFactor), 0, 1);
             var eased = 1 - Math.Pow(1 - t, 3);
             DrawMemory(
                 Enumerable

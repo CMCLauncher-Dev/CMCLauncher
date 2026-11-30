@@ -44,6 +44,7 @@ public sealed partial class MainWindow
             "instance-transfer",
             "seed-map",
             "command-generator",
+            "banner-designer",
         ];
         check(
             themeCards.Count == tools.Length + (canOptimize ? 1 : 0),

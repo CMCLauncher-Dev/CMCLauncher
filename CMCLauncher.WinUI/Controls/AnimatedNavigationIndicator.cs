@@ -73,7 +73,7 @@ internal sealed class AnimatedNavigationIndicator
             {
                 From = from,
                 To = to,
-                Duration = new Duration(TimeSpan.FromMilliseconds(180)),
+                Duration = new Duration(TimeSpan.FromMilliseconds(DesktopMotion.NavigationIndicator * DesktopMotion.WinUiDurationFactor)),
                 EnableDependentAnimation = true,
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
             };

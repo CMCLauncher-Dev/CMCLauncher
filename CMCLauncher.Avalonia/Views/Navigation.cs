@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 
@@ -55,8 +54,6 @@ public sealed partial class MainWindow
     Button? taskNavigationButton;
     Button sidebarToggle = null!;
     ScrollViewer sidebarScroll = null!;
-    StackPanel sidebarBrand = null!;
-    TextBlock sidebarBrandLabel = null!;
     MenuFlyout? collapsedNavigationMenu;
     Border? taskCountBadge;
     TextBlock? taskCountText;
@@ -97,9 +94,6 @@ public sealed partial class MainWindow
         sidebarToggle.Height = 32 * factor;
         sidebarToggle.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         sidebarToggle.Padding = new Thickness(collapsed ? 0 : 23 * menuScale, 2);
-        sidebarBrand.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        sidebarBrandLabel.IsVisible = !collapsed;
-        sidebarBrandLabel.Foreground = Foreground;
         if (sidebarToggle.Content is TextBlock toggleIcon)
             {
             toggleIcon.Foreground = Foreground;
@@ -207,24 +201,6 @@ public sealed partial class MainWindow
         tasks.Content = row;
         DockPanel.SetDock(tasks, Dock.Bottom);
         layout.Children.Add(tasks);
-        sidebarBrandLabel = T("CMCLauncher", 12, true);
-        sidebarBrandLabel.VerticalAlignment = VerticalAlignment.Center;
-        sidebarBrand = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(0, 0, 0, 8),
-        };
-        using (var stream = global::Avalonia.Platform.AssetLoader.Open(
-            new Uri("avares://CMCLauncher.Avalonia/assets/linux/cmclauncher.png")))
-        {
-            var logo = new Bitmap(stream);
-            sidebarBrand.Children.Add(new Image { Source = logo, Width = 18, Height = 18 });
-            Closed += (_, _) => logo.Dispose();
-        }
-        sidebarBrand.Children.Add(sidebarBrandLabel);
-        DockPanel.SetDock(sidebarBrand, Dock.Top);
-        layout.Children.Add(sidebarBrand);
         sidebarToggle = Btn("", async () =>
         {
             var settings = session.Store.Config.Settings;
@@ -611,7 +587,7 @@ public sealed partial class MainWindow
         view.Height = start;
         TweenNavigation(
             view,
-            210,
+            DesktopMotion.NavigationSubmenu,
             t =>
             {
                 view.Height = start + (target - start) * t;
@@ -623,7 +599,7 @@ public sealed partial class MainWindow
 
     void SyncNavigation(bool animate = true, bool expandForRoute = false)
     {
-        var selected = route is "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "instance-transfer" or "seed-map" ? "toolbox" : route;
+        var selected = route is "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" ? "toolbox" : route;
         var group = selected is "home" or "instances" or "instance-settings" or "modpack-export"
             ? "home"
             : navigationParents.GetValueOrDefault(selected, selected == "logs" ? "" : "more");
@@ -659,7 +635,7 @@ public sealed partial class MainWindow
                 if (animate && IsLoaded)
                     TweenNavigation(
                         visual.Indicator,
-                        180,
+                        DesktopMotion.NavigationIndicator,
                         t =>
                         {
                             visual.Indicator.Opacity = opacity + ((active ? 1 : 0) - opacity) * t;

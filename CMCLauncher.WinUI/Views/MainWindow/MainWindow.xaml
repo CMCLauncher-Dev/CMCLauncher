@@ -504,6 +504,18 @@
                   VerticalContentAlignment="Stretch"
                 />
               </ScrollViewer>
+              <ScrollViewer
+                x:Name="OutgoingPageViewport"
+                Grid.Row="1"
+                Margin="0,18,0,14"
+                HorizontalScrollBarVisibility="Hidden"
+                VerticalScrollBarVisibility="Hidden"
+                HorizontalContentAlignment="Stretch"
+                IsHitTestVisible="False"
+                IsTabStop="False"
+                AutomationProperties.AccessibilityView="Raw"
+                Visibility="Collapsed"
+              />
               <StackPanel
                 x:Name="FooterStatusPanel"
                 Grid.Row="2"

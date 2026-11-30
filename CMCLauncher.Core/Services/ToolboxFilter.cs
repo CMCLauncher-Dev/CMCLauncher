@@ -11,7 +11,7 @@ public static class ToolboxFilter
         route switch
         {
             "frpc" or "terracotta" => 1,
-            "minecraft-pfp" or "pfp" or "datapack-generator" or "command-generator" => 2,
+            "minecraft-pfp" or "pfp" or "datapack-generator" or "command-generator" or "banner-designer" => 2,
             "seed-map" => 3,
             "instance-transfer" => 4,
             _ => 0,

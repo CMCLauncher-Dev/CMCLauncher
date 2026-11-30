@@ -109,6 +109,7 @@ public sealed partial class MainWindow
         cardSurfaceBrush.Opacity = settings.EffectiveCardOpacity(glass) / 100d;
         cardBorderBrush.Color = glass && !settings.ShowGlassCardBorders ? Colors.Transparent : borderBrush.Color;
         aeroHighlight.IsVisible = glass && settings.GlassStyle == "aero";
+        aeroHighlight.Opacity = Light ? .55 : .8;
     }
 
     string? loadedWallpaper;
@@ -153,8 +154,9 @@ public sealed partial class MainWindow
             EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
             GradientStops =
             {
-                new GradientStop(Color.FromArgb(70, 255, 255, 255), 0),
-                new GradientStop(Colors.Transparent, .48),
+                new GradientStop(Color.FromArgb(153, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(31, 255, 255, 255), .16),
+                new GradientStop(Color.FromArgb(0, 255, 255, 255), .35),
             },
         },
     };

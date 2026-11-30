@@ -329,7 +329,7 @@ public sealed partial class MainWindow
             "page:"
             + (
                 page is "resource-detail" or "blueprint-detail" ? resourceReturnPage
-                : page is "frpc" or "terracotta" or "minecraft-pfp" or "datapack-generator" or "command-generator" or "instance-transfer" or "seed-map" ? "toolbox"
+                : page is "frpc" or "terracotta" or "minecraft-pfp" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" ? "toolbox"
                 : page
             );
         var keys = navigationButtons.Keys.ToList();
@@ -755,6 +755,9 @@ public sealed partial class MainWindow
                 case "seed-map":
                     SeedMapPage();
                     break;
+                case "banner-designer":
+                    BannerDesignerPage();
+                    break;
                 case "command-generator":
                     CommandGeneratorPage();
                     break;
@@ -844,53 +847,69 @@ public sealed partial class MainWindow
         }
     }
 
-    // Frame 只替换内容；标题和正文由外层容器统一淡入，避免默认的上移入场。
     string CurrentPageRoute() =>
         page == "version-settings" ? $"{page}:{kind}:{selected?.Id}" : page;
 
-    void AnimatePageSurface()
+    void StopPageTransition()
     {
-        var route = CurrentPageRoute();
-        if (displayedPageRoute == route)
-        {
-            if (pageNavigationAnimation == null)
-                PageSurface.Opacity = 1;
-            return;
-        }
-        var animate = displayedPageRoute != null && systemUi.AnimationsEnabled;
-        displayedPageRoute = route;
-        // Keep navigation immediate; only the newly mounted surface fades in.
-        var from = pageNavigationAnimation != null ? PageSurface.Opacity : .86;
-        pageNavigationAnimation?.Stop();
+        var animation = pageNavigationAnimation;
         pageNavigationAnimation = null;
-        PageSurface.Opacity = 1;
-        if (!animate)
-            return;
+        animation?.Stop();
+        PageViewport.Opacity = 1;
+        OutgoingPageViewport.Visibility = Visibility.Collapsed;
+        OutgoingPageViewport.Content = null;
+    }
+
+    void AnimatePageTransition(UIElement outgoing, double scrollOffset)
+    {
+        OutgoingPageViewport.Content = outgoing;
+        OutgoingPageViewport.Visibility = Visibility.Visible;
+        OutgoingPageViewport.UpdateLayout();
+        OutgoingPageViewport.ChangeView(null, scrollOffset, null, true);
+
+        var duration = TimeSpan.FromMilliseconds(DesktopMotion.PageCrossFade * DesktopMotion.WinUiDurationFactor);
         var storyboard = new Storyboard();
-        var fade = new DoubleAnimation
-        {
-            From = Math.Clamp(from, .86, 1),
-            To = 1,
-            Duration = new Duration(TimeSpan.FromMilliseconds(280)),
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseOut },
-        };
-        Storyboard.SetTarget(fade, PageSurface);
-        Storyboard.SetTargetProperty(fade, "Opacity");
-        storyboard.Children.Add(fade);
+        AddFade(OutgoingPageViewport, 1, 0);
+        AddFade(PageViewport, 0, 1);
         pageNavigationAnimation = storyboard;
         storyboard.Completed += (_, _) =>
         {
-            if (!ReferenceEquals(pageNavigationAnimation, storyboard))
-                return;
-            storyboard.Stop();
-            pageNavigationAnimation = null;
-            PageSurface.Opacity = 1;
+            if (ReferenceEquals(pageNavigationAnimation, storyboard))
+                StopPageTransition();
         };
         storyboard.Begin();
+        _ = ReleaseOutgoingPageAsync(storyboard, duration);
+
+        void AddFade(UIElement target, double from, double to)
+        {
+            var fade = new DoubleAnimation
+            {
+                From = from,
+                To = to,
+                Duration = new Duration(duration),
+            };
+            Storyboard.SetTarget(fade, target);
+            Storyboard.SetTargetProperty(fade, "Opacity");
+            storyboard.Children.Add(fade);
+        }
+    }
+
+    async Task ReleaseOutgoingPageAsync(Storyboard storyboard, TimeSpan duration)
+    {
+        // An inactive window may stop presenting frames before the storyboard completes.
+        await Task.Delay(duration + TimeSpan.FromMilliseconds(50));
+        if (ReferenceEquals(pageNavigationAnimation, storyboard))
+            StopPageTransition();
     }
 
     void NavigatePage(StackPanel body)
     {
+        var route = CurrentPageRoute();
+        var changedRoute = displayedPageRoute != route;
+        var outgoingPage = PageFrame.Content as LauncherContentPage;
+        var scrollOffset = PageViewport.VerticalOffset;
+        if (changedRoute)
+            StopPageTransition();
         if (
             !PageFrame.Navigate(
                 typeof(LauncherContentPage),
@@ -900,7 +919,13 @@ public sealed partial class MainWindow
         )
             throw new InvalidOperationException("无法打开页面");
         PageFrame.BackStack.Clear();
-        AnimatePageSurface();
+        if (changedRoute && displayedPageRoute != null && systemUi.AnimationsEnabled
+            && outgoingPage?.Content is UIElement outgoing)
+        {
+            outgoingPage.Content = null;
+            AnimatePageTransition(outgoing, scrollOffset);
+        }
+        displayedPageRoute = route;
         // The outer ScrollViewer survives navigation and otherwise retains the list's offset.
         PageViewport.UpdateLayout();
         PageViewport.ChangeView(0, 0, null, true);
