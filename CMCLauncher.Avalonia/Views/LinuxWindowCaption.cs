@@ -58,6 +58,8 @@ public sealed partial class MainWindow
 
         Button AddButton(int column, string glyph, string label, Action action)
         {
+            var icon = IconGlyph(glyph, 10);
+            icon.Foreground = textBrush;
             var button = new Button
             {
                 Width = 46,
@@ -68,7 +70,7 @@ public sealed partial class MainWindow
                 Background = Brushes.Transparent,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
-                Content = IconGlyph(glyph, 10),
+                Content = icon,
             };
             SetLabel(button, label);
             button.Click += (_, _) => action();
