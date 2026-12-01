@@ -123,12 +123,12 @@ public sealed partial class MainWindow
                 check(
                     CommunityFilterDrawer.IsPaneOpen
                         && CommunityFilterDrawerFooter.Visibility == Visibility.Collapsed
-                        && available.Length == 2
+                        && available.Length == 3
                         && Descendants(CommunityFilterDrawerBody)
                             .OfType<Border>()
                             .Count(b =>
                                 b.CanDrag && b.Tag?.ToString()?.StartsWith("home-drag:") == true
-                            ) == 2,
+                            ) == 3,
                     "drawer shows only unadded cards with drag support at " + width
                 );
                 CloseCommunityFilterDrawer();
