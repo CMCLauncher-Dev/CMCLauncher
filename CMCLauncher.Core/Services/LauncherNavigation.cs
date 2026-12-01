@@ -1,6 +1,14 @@
+// ============================================================================
+// 导航菜单定义：为 WinUI 与 Avalonia 两套桌面前端提供统一的导航结构。
+// Navigation menu definition: provides a unified navigation structure for
+// both the WinUI and Avalonia desktop front-ends.
+// ============================================================================
+
 namespace CMCLauncher;
 
 // 一个导航菜单项：标题、Segoe 图标字形、矢量图标路径，以及 WinUI/Avalonia 两套前端各自的路由。
+// A navigation menu entry: title, Segoe icon glyph, vector icon path, and the
+// route used by each of the WinUI/Avalonia front-ends.
 public sealed record NavigationEntry(
     string Title,
     string Glyph,
@@ -10,6 +18,8 @@ public sealed record NavigationEntry(
 );
 
 // 一个导航分组（如"下载"、"设置"、"更多"），包含组标题、图标与组内菜单项列表。
+// A navigation group (e.g. "Downloads", "Settings", "More"), containing the
+// group title, icon, and the list of menu entries within the group.
 public sealed record NavigationGroup(
     string Title,
     string Key,
@@ -20,9 +30,13 @@ public sealed record NavigationGroup(
 
 // 统一的导航菜单定义，保证 WinUI 与 Avalonia 两套桌面前端的
 // 标签、顺序与路由目标一致。
+// Unified navigation menu definition, ensuring that the labels, ordering, and
+// route targets stay consistent across the WinUI and Avalonia desktop
+// front-ends.
 public static class LauncherNavigation
 {
     // 各菜单项的矢量图标路径（24x24 视口）。
+    // Vector icon paths (24x24 viewport) for the menu entries.
     public const string HomeIcon =
         "M3,10 L12,3 L21,10 M5,9 L5,21 L10,21 L10,15 L14,15 L14,21 L19,21 L19,9";
     public const string SettingsIcon =
@@ -37,11 +51,14 @@ public static class LauncherNavigation
     public const string TaskIcon =
         "M3,3 L21,3 L21,21 L3,21 Z M5,13 L8,13 L10,7 L13,18 L16,11 L19,11";
     // 导航分组：下载、设置、更多。
+    // Navigation groups: Downloads, Settings, More.
     public static IReadOnlyList<NavigationGroup> Groups { get; } =
         Array.AsReadOnly(
             new[]
             {
                 // 下载分组：原版游戏、Mod、整合包、数据包、资源包、光影包、地图、蓝图。
+                // Downloads group: vanilla game, Mods, modpacks, data packs,
+                // resource packs, shaders, maps, blueprints.
                 new NavigationGroup(
                     "下载",
                     "downloads",
@@ -98,6 +115,8 @@ public static class LauncherNavigation
                     )
                 ),
                 // 设置分组：常规设置、个性化、Java 管理、账号管理。
+                // Settings group: general settings, personalization, Java
+                // management, account management.
                 new NavigationGroup(
                     "设置",
                     "settings",
@@ -138,6 +157,7 @@ public static class LauncherNavigation
                     )
                 ),
                 // 更多分组：工具箱、系统状态、关于。
+                // More group: toolbox, system status, about.
                 new NavigationGroup(
                     "更多",
                     "more",

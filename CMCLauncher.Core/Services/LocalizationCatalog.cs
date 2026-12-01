@@ -1,4 +1,11 @@
-﻿using System.Globalization;
+﻿// ============================================================================
+// 本地化目录：加载并合并程序集内嵌与外部的语言包，
+// 提供词条翻译与占位符格式化能力。
+// Localization catalog: loads and merges assembly-embedded and external
+// language packs, providing string translation and placeholder formatting.
+// ============================================================================
+
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -6,15 +13,20 @@ using System.Text.RegularExpressions;
 namespace CMCLauncher;
 
 // 一个界面语言选项：语言代码（如 zh_cn）与显示名称。
+// An interface language option: language code (e.g. zh_cn) and display name.
 public sealed record InterfaceLanguage(string Code, string DisplayName)
 {
     public override string ToString() => DisplayName;
 }
 
 // 外部 JSON 覆盖随程序集附带的默认词条；损坏的语言包不会阻止启动。
+// External JSON overrides the default strings bundled with the assembly;
+// corrupted language packs do not prevent startup.
 public sealed class LocalizationCatalog
 {
     // 前缀替换规则：把词条 key 的 Source 前缀替换为 Target 前缀。
+    // Prefix replacement rule: replaces the Source prefix of a string key
+    // with the Target prefix.
     sealed class Prefix
     {
         public string Source { get; set; } = "";
@@ -22,6 +34,8 @@ public sealed class LocalizationCatalog
     }
 
     // 正则翻译规则：对动态 key（如带 ID 的词条）做模式匹配与替换。
+    // Regex translation rule: performs pattern matching and replacement for
+    // dynamic keys (e.g. strings with IDs).
     sealed class Rule
     {
         public string Pattern { get; set; } = "";
@@ -31,6 +45,8 @@ public sealed class LocalizationCatalog
     }
 
     // 一个语言包：代码、显示名、词条表、别名表、前缀规则与正则规则。
+    // A language pack: code, display name, string table, alias table, prefix
+    // rules, and regex rules.
     sealed class Pack
     {
         public string Code { get; set; } = "";
@@ -51,6 +67,8 @@ public sealed class LocalizationCatalog
     static bool ValidCode(string code) => Regex.IsMatch(code, "^[a-z]{2}_[a-z]{2}$");
 
     // 初始化：清理目录中的过期副本并加载全部语言包。
+    // Initialization: removes stale copies in the directory and loads all
+    // language packs.
     public LocalizationCatalog(string directory, Action<string>? diagnostic = null)
     {
         this.directory = directory;
@@ -60,6 +78,8 @@ public sealed class LocalizationCatalog
     }
 
     // 常用语言置顶，后续按语言代码排列，趣味语言收在列表末尾。
+    // Common languages are pinned to the top, followed by languages sorted by
+    // code, with novelty languages at the end of the list.
     public IReadOnlyList<InterfaceLanguage> Languages =>
         packs
             .Values.OrderBy(p =>
@@ -75,6 +95,9 @@ public sealed class LocalizationCatalog
 
     // 重新加载语言包：先读程序集内嵌的默认词条，
     // 再合并 Default/ 自带语言包与外层用户语言包（后者覆盖前者）。
+    // Reloads language packs: first reads the assembly-embedded default
+    // strings, then merges the Default/ bundled packs with the outer user
+    // packs (the latter overrides the former).
     public void Reload()
     {
         var next = new Dictionary<string, Pack>(StringComparer.OrdinalIgnoreCase);
@@ -93,11 +116,14 @@ public sealed class LocalizationCatalog
             next[pack.Code] = pack;
         }
         // Keep pristine English templates for recovery from invalid external formatting.
+        // 保留纯净的英文模板，用于从无效的外部格式中恢复。
         aliases = new(next["en_us"].Aliases ?? [], StringComparer.Ordinal);
         defaultStrings = new(next["en_us"].Strings, StringComparer.Ordinal);
         try
         {
             // Default/ 中的自带语言包先合并，外层的用户语言包再覆盖其中的词条。
+            // Bundled packs in Default/ are merged first, then outer user packs
+            // override their strings.
             foreach (var (path, _) in BundledResources.JsonFiles(directory))
                 {
                     try
@@ -146,6 +172,8 @@ public sealed class LocalizationCatalog
     }
 
     // 解析并校验语言包 JSON（代码格式、显示名、词条、规则合法性）。
+    // Parses and validates a language pack JSON (code format, display name,
+    // strings, and rule validity).
     static Pack Parse(string json)
     {
         var pack =
@@ -175,6 +203,9 @@ public sealed class LocalizationCatalog
 
     // 翻译词条：先查别名与词条表，再依次尝试正则规则与前缀规则，
     // 都没有时回退到英文词条，最后原样返回 key。
+    // Translates a string: first checks aliases and the string table, then
+    // tries regex rules and prefix rules in order; falls back to the English
+    // string when none match, and finally returns the key as-is.
     public string Translate(string language, string key)
     {
         language ??= "en_us";
@@ -247,6 +278,9 @@ public sealed class LocalizationCatalog
     }
 
     // 翻译并按目标语言文化格式化占位符；格式错误时回退英文模板，仍失败则返回 key。
+    // Translates and formats placeholders using the target language culture;
+    // falls back to the English template on format errors, and returns the key
+    // if that also fails.
     public string Format(string language, string key, params object?[] values)
     {
         language ??= "en_us";
