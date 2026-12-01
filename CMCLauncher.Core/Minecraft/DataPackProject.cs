@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 数据包生成器（partial）：本部分负责按选项生成全部文件内容（Preview）、
+// 写入目录（CreateDataPack）和导出 ZIP（ExportZip），以及数据包模板选项
+// 与物品 ID 校验。
+//
+// Data pack generator (partial): this part generates all file contents
+// from options (Preview), writes them to a directory (CreateDataPack),
+// and exports a ZIP (ExportZip), plus data pack template options and
+// item ID validation.
+// ============================================================================
+
 using System.Collections.ObjectModel;
 using System.IO.Compression;
 using System.Text;
@@ -7,6 +20,8 @@ using System.Text.Json.Nodes;
 namespace CMCLauncher.Core.Minecraft.DataPacks;
 
 // 数据包模板选择（Flags）：可组合勾选要生成的示例条目类型。
+// Data pack template selection (Flags): combinable flags for which sample
+// entry types to generate.
 [Flags]
 public enum DataPackTemplates
 {
@@ -20,6 +35,9 @@ public enum DataPackTemplates
 
 // 数据包生成选项：名称、游戏版本、描述、命名空间，
 // 以及要生成的模板类型、自定义条目列表和示例条目使用的物品 ID。
+// Data pack generation options: name, game version, description,
+// namespace, plus the template types to generate, the custom entry list,
+// and the item IDs used by the sample entries.
 public sealed record DataPackOptions(
     string Name,
     string GameVersion,
@@ -36,9 +54,18 @@ public sealed record DataPackOptions(
 
 // 数据包生成器（partial）：本部分负责按选项生成全部文件内容（Preview）、
 // 写入目录（CreateDataPack）和导出 ZIP（ExportZip）。
+// Data pack generator (partial): this part generates all file contents
+// from options (Preview), writes them to a directory (CreateDataPack),
+// and exports a ZIP (ExportZip).
 public static partial class DataPackGenerator
 {
-    /// <summary>返回用于预览和导出的精确 UTF-8 文件内容（相对路径 → 文本）；不执行任何 IO。</summary>
+    /// <summary>
+    /// 返回用于预览和导出的精确 UTF-8 文件内容（相对路径 → 文本）；不执行任何 IO。
+    /// </summary>
+    /// <summary>
+    /// Returns the exact UTF-8 file contents (relative path → text) used
+    /// for preview and export; performs no IO.
+    /// </summary>
     public static IReadOnlyDictionary<string, string> Preview(DataPackOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -69,6 +96,8 @@ public static partial class DataPackGenerator
             }
         );
         // 1.21 起注册表目录改为单数命名；1.21.2 起配方材料对象简化为物品 ID
+        // Registry directories switched to singular names in 1.21; recipe
+        // ingredient objects simplified to item IDs in 1.21.2.
         string Folder(string singular, string plural) => major >= 48 ? singular : plural;
         var root = "data/" + options.Namespace + "/";
         if (options.Templates.HasFlag(DataPackTemplates.Recipe))
@@ -182,6 +211,9 @@ public static partial class DataPackGenerator
                 values.Add((entry.Namespace ?? options.Namespace) + ":" + entry.Id);
             }
         }
+        // 将启用了 load/tick 钩子的函数合并进 minecraft 命名空间的标签文件。
+        // Merges functions with enabled load/tick hooks into the
+        // minecraft-namespace tag files.
         foreach (var (hook, values) in hooks)
         {
             var path =
@@ -212,9 +244,15 @@ public static partial class DataPackGenerator
     }
 
     // 校验物品 ID 的资源位置语法（namespace:path）；不校验该物品是否真实存在于所选游戏/Mod 中。
+    // Validates the resource location syntax (namespace:path) of an item
+    // ID; does not verify that the item actually exists in the selected
+    // game/mods.
     static void ValidateItem(string value)
     {
         // 只校验资源位置（namespace:path）语法，不校验该物品是否真实存在于所选游戏/Mod 中
+        // Only validates the resource location (namespace:path) syntax;
+        // does not verify that the item actually exists in the selected
+        // game/mods.
         if (string.IsNullOrWhiteSpace(value) || value.Length > 255)
             throw new ArgumentException("Enter a valid item ID, such as minecraft:stone.");
         var parts = value.Split(':');
@@ -234,6 +272,9 @@ public static partial class DataPackGenerator
     }
 
     // 在 parentDirectory 下创建数据包目录：先写入临时暂存目录，成功后原子移动为目标目录。
+    // Creates the data pack directory under parentDirectory: writes to a
+    // temporary staging directory first, then atomically moves it to the
+    // destination on success.
     public static string CreateDataPack(
         string parentDirectory,
         DataPackOptions options,
@@ -272,7 +313,13 @@ public static partial class DataPackGenerator
         }
     }
 
-    /// <summary>将 pack.mcmeta 写入 ZIP 根目录，原子提交，绝不覆盖已存在的文件。</summary>
+    /// <summary>
+    /// 将 pack.mcmeta 写入 ZIP 根目录，原子提交，绝不覆盖已存在的文件。
+    /// </summary>
+    /// <summary>
+    /// Writes pack.mcmeta at the ZIP root, commits atomically, and never
+    /// overwrites an existing file.
+    /// </summary>
     public static string ExportZip(
         string destination,
         DataPackOptions options,

@@ -1,7 +1,29 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 插件宿主上下文与插件市场：PluginHostContext 实现插件 API 的宿主侧
+// （IPluginHost/IPluginPlatform/IPluginStorage/IPluginLogger 等），
+// 提供 UI 线程调度、剪贴板、文件选择器与实例列表访问；
+// PluginMarket 管理插件目录、安装/启用/禁用/移除、加载与回滚逻辑。
+//
+// Plugin host context and plugin market: PluginHostContext implements the
+// host side of the plugin API (IPluginHost/IPluginPlatform/IPluginStorage/
+// IPluginLogger, etc.), providing UI thread dispatching, clipboard, file
+// picker, and instance list access; PluginMarket manages the plugin
+// catalog, install/enable/disable/remove, loading, and rollback logic.
+// ============================================================================
+
 using CMCLauncher.Plugin;
 
 namespace CMCLauncher.Plugins;
 
+// 插件宿主上下文：实现插件 API 的宿主侧接口，
+// 将宿主能力（语言、主题、通知、确认、UI 调度、剪贴板、文件选择、实例列表）
+// 暴露给插件。
+// Plugin host context: implements the host-side interfaces of the plugin
+// API, exposing host capabilities (language, theme, notifications,
+// confirmation, UI dispatch, clipboard, file picker, instance list) to
+// plugins.
 public sealed class PluginHostContext(
     InstalledPlugin plugin, PluginStore store, Func<string> language, Func<string> theme,
     Action back, Action<string> notify, Func<string, string, CancellationToken, ValueTask<bool>> confirm,
@@ -10,20 +32,35 @@ public sealed class PluginHostContext(
     : IPluginHost, IPluginPlatform, IPluginStorage, IPluginLogger, IPluginUiDispatcher,
         IPluginClipboard, IPluginFilePicker, IPluginInstances
 {
+    // 插件 ID。/ The plugin ID.
     public string PluginId => plugin.Manifest.Id;
+    // 插件版本。/ The plugin version.
     public string PluginVersion => plugin.Manifest.Version;
+    // 插件数据目录。/ The plugin data directory.
     public string DataDirectory => store.DataDirectory(PluginId);
+    // 启动器版本。/ The launcher version.
     public string LauncherVersion => store.Environment.LauncherVersion;
+    // 当前语言。/ The current language.
     public string Language => language();
+    // 当前主题。/ The current theme.
     public string Theme => theme();
+    // 外观（语言/主题）变化事件。/ Appearance (language/theme) changed event.
     public event EventHandler? AppearanceChanged;
+
+    // 触发外观变化事件；订阅者异常仅记录日志，不向外传播。
+    // Raises the appearance-changed event; subscriber exceptions are only
+    // logged and never propagated.
     public void RaiseAppearanceChanged()
     {
         try { AppearanceChanged?.Invoke(this, EventArgs.Empty); }
         catch (Exception error) { Log(error.ToString()); }
     }
+
+    // 返回上一页。/ Navigates back.
     public void GoBack() => back();
+    // 向用户显示通知。/ Shows a notification to the user.
     public void Notify(string message) => notify(message);
+    // 向用户显示确认对话框。/ Shows a confirmation dialog to the user.
     public ValueTask<bool> ConfirmAsync(string title, string message, CancellationToken cancellationToken) =>
         confirm(title, message, cancellationToken);
 
@@ -35,16 +72,30 @@ public sealed class PluginHostContext(
     public string ProcessArchitecture => store.Environment.Architecture;
     /// <inheritdoc />
     public string UiFramework => store.Environment.Framework;
+    // 配置目录（不存在时自动创建）。
+    // Configuration directory (created if it does not exist).
     /// <inheritdoc />
     public string ConfigurationDirectory => Directory.CreateDirectory(Path.Combine(DataDirectory, "config")).FullName;
+    // 缓存目录（不存在时自动创建）。
+    // Cache directory (created if it does not exist).
     /// <inheritdoc />
     public string CacheDirectory => Directory.CreateDirectory(Path.Combine(DataDirectory, "cache")).FullName;
+    // 写入日志：带级别前缀，异常时附加完整堆栈。
+    // Writes a log entry: prefixed with the level, with the full stack
+    // trace appended when an exception is present.
     /// <inheritdoc />
     public void WriteLog(PluginLogLevel level, string message, Exception? exception = null) =>
         Log(exception is null ? $"[{level}] {message}" : $"[{level}] {message}{System.Environment.NewLine}{exception}");
+    // 当前线程是否已处于 UI 线程。
+    // Whether the current thread is already the UI thread.
     /// <inheritdoc />
     public bool HasUiThreadAccess => hasUiThreadAccess?.Invoke() ?? false;
 
+    // 复制文本到剪贴板：必须在 UI 线程上调用宿主剪贴板，
+    // 因此先调度到 UI 线程再等待复制完成。
+    // Copies text to the clipboard: the host clipboard must be invoked on
+    // the UI thread, so it is dispatched to the UI thread first and then
+    // awaited until the copy completes.
     /// <inheritdoc />
     public async ValueTask CopyTextAsync(string text, CancellationToken cancellationToken = default)
     {
@@ -55,6 +106,10 @@ public sealed class PluginHostContext(
         await operation!.ConfigureAwait(false);
     }
 
+    // 打开文件选择器：必须在 UI 线程上调用，
+    // 等待系统对话框关闭后再检查取消。
+    // Opens the file picker: must be invoked on the UI thread; waits for
+    // the system dialog to close before checking cancellation.
     /// <inheritdoc />
     public async ValueTask<string?> PickFileAsync(CancellationToken cancellationToken = default)
     {
@@ -67,6 +122,11 @@ public sealed class PluginHostContext(
         return path;
     }
 
+    // 获取实例列表快照：在 UI 线程上读取启动器配置，
+    // 返回只读快照以避免并发修改。
+    // Gets a snapshot of the instance list: reads the launcher config on
+    // the UI thread and returns a read-only snapshot to avoid concurrent
+    // modification.
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<PluginInstanceInfo>> GetInstancesAsync(CancellationToken cancellationToken = default)
     {
@@ -79,6 +139,11 @@ public sealed class PluginHostContext(
         return snapshot;
     }
 
+    // 在 UI 线程上执行操作：若当前已在 UI 线程则直接执行；
+    // 否则通过宿主调度器排队，取消只影响尚未开始的操作。
+    // Invokes an action on the UI thread: executes directly when already
+    // on the UI thread; otherwise queues it through the host dispatcher,
+    // where cancellation only affects work that has not started.
     /// <inheritdoc />
     public async ValueTask InvokeOnUiThreadAsync(Action action, CancellationToken cancellationToken = default)
     {
@@ -113,6 +178,10 @@ public sealed class PluginHostContext(
         await pending.Task.ConfigureAwait(false);
     }
 
+    // 追加写入插件日志文件（logs/plugin.log）；
+    // 磁盘/权限错误静默忽略，避免影响插件运行。
+    // Appends to the plugin log file (logs/plugin.log); disk/permission
+    // errors are silently ignored so they never affect plugin execution.
     public void Log(string message)
     {
         try
@@ -125,34 +194,72 @@ public sealed class PluginHostContext(
     }
 }
 
+// 插件市场：管理插件目录（catalog）、安装/启用/禁用/移除、
+// 页面加载（PageLease）与失败回滚。
+// Plugin market: manages the plugin catalog, install/enable/disable/
+// remove, page loading (PageLease), and rollback on failure.
 public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlugin, PluginHostContext> host)
     where TControl : class
 {
+    // 插件运行时（负责实际加载插件程序集与页面）。
+    // The plugin runtime (responsible for actually loading plugin
+    // assemblies and pages).
     private readonly PluginRuntime<TControl> runtime = new(store);
+    // 待重启后生效的插件 ID 集合（已加载的插件无法立即卸载）。
+    // Set of plugin IDs whose changes take effect after a restart
+    // (already-loaded plugins cannot be unloaded immediately).
     private readonly HashSet<string> pendingRestart = new(StringComparer.Ordinal);
+    // 初始化互斥锁，保证 InitializeAsync 只执行一次。
+    // Initialization mutex ensuring InitializeAsync runs only once.
     private readonly SemaphoreSlim startup = new(1);
     private bool initialized;
+    // 插件商店。/ The plugin store.
     public PluginStore Store => store;
+    // 插件目录（来自注册表快照）。/ The plugin catalog (from the registry snapshot).
     public PluginDetails[] Catalog { get; private set; } = Array.Empty<PluginDetails>();
+    // 目录是否处于离线状态。/ Whether the catalog is offline.
     public bool Offline { get; private set; }
+    // 是否已加载过目录。/ Whether the catalog has been loaded.
     public bool HasCatalog { get; private set; }
+    // 当前选中的标签页。/ The currently selected tab.
     public int Tab { get; set; }
+    // 搜索关键字。/ The search query.
     public string Query { get; set; } = "";
+    // 发布渠道（stable/beta）。/ The release channel (stable/beta).
     public string Channel { get; set; } = "stable";
+    // 分类过滤。/ The category filter.
     public string? Category { get; set; }
+    // 是否显示不兼容插件。/ Whether to show incompatible plugins.
     public bool ShowIncompatible { get; set; }
+    // 当前选中的插件 ID。/ The currently selected plugin ID.
     public string? Selected { get; set; }
+    // 状态消息。/ The status message.
     public string? Status { get; set; }
+    // 当前进行中的操作（用于取消）。/ The in-flight operation (for cancellation).
     public CancellationTokenSource? Operation { get; set; }
 
+    // 插件是否等待重启后生效。/ Whether the plugin awaits a restart to take effect.
     public bool NeedsRestart(string id) => pendingRestart.Contains(id);
+    // 插件版本是否被目录标记为阻止（blocked）。
+    // Whether the plugin version is marked as blocked by the catalog.
     public bool Blocked(InstalledPlugin installed) => PluginRuntime<TControl>.IsBlocked(Catalog, installed);
+    // 当前可运行的工具插件：已启用、无错误、无需重启、
+    // 非预览（或有目录项）、API/版本兼容且入口点匹配当前环境。
+    // The currently runnable tool plugins: enabled, error-free, not
+    // pending restart, non-preview (or present in the catalog),
+    // API/version compatible, and with an entry point matching the
+    // current environment.
     public IEnumerable<InstalledPlugin> Tools => store.Installed.Where(p =>
         !store.SafeMode && p.Enabled && !p.RemoveOnRestart && !Blocked(p) && p.Error is null && !NeedsRestart(p.Manifest.Id) &&
         (!p.Manifest.Preview || p.DirectoryName is not null) &&
         store.Environment.Supports(p.Manifest.ApiVersion, p.Manifest.MinLauncherVersion, p.Manifest.MaxLauncherVersion) &&
         p.Manifest.EntryPoints.Any(entry => store.Environment.Matches(entry.UiFramework, entry.Platforms, entry.Architectures)));
 
+    // 初始化市场：先移除标记为 RemoveOnRestart 的插件，
+    // 然后刷新目录并试加载所有已启用的插件（验证可用性）。
+    // Initializes the market: first removes plugins marked
+    // RemoveOnRestart, then refreshes the catalog and trial-loads all
+    // enabled plugins (to verify availability).
     public async Task InitializeAsync(CancellationToken token)
     {
         await startup.WaitAsync(token);
@@ -180,6 +287,9 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
         finally { startup.Release(); }
     }
 
+    // 刷新插件目录：从注册表读取最新快照。
+    // Refreshes the plugin catalog: reads the latest snapshot from the
+    // registry.
     public async Task RefreshAsync(CancellationToken token)
     {
         var snapshot = await store.Registry.ReadAsync(token, store.Installed.Select(p => p.Manifest.Id));
@@ -188,16 +298,32 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
         HasCatalog = true;
     }
 
+    // 根据渠道选择插件的发布版本。
+    // Selects the plugin release for the given channel.
     public PluginRelease? Target(PluginDetails detail) => store.Environment.Select(detail, Channel);
+    // 获取插件名称（优先目录本地化，回退到清单）。
+    // Gets the plugin name (prefers catalog localization, falls back to
+    // the manifest).
     public string NameFor(InstalledPlugin plugin, string? locale) =>
         Catalog.FirstOrDefault(detail => detail.Id == plugin.Manifest.Id)?.NameFor(locale) ?? plugin.Manifest.NameFor(locale);
+    // 获取插件描述（优先目录本地化，回退到清单）。
+    // Gets the plugin description (prefers catalog localization, falls
+    // back to the manifest).
     public string DescriptionFor(InstalledPlugin plugin, string? locale) =>
         Catalog.FirstOrDefault(detail => detail.Id == plugin.Manifest.Id)?.DescriptionFor(locale) ?? plugin.Manifest.DescriptionFor(locale);
+    // 判断插件是否匹配当前分类与搜索条件。
+    // Determines whether the plugin matches the current category and
+    // search query.
     public bool Matches(PluginDetails detail, string? locale) =>
         (Category is null || Category == detail.Category) &&
         ToolboxFilter.Matches(0, 0, ToolboxFilter.SearchTerms(Query),
             $"{detail.NameFor(locale)} {detail.DescriptionFor(locale)} {detail.Name} {detail.Description} {detail.Author} {detail.Category}");
 
+    // 安装插件：下载并安装后，若插件已加载则标记待重启；
+    // 否则立即试加载验证可用性。
+    // Installs a plugin: after downloading and installing, marks it for
+    // restart if it is already loaded; otherwise trial-loads it
+    // immediately to verify availability.
     public async Task InstallAsync(PluginDetails detail, PluginRelease release, IProgress<long>? progress, CancellationToken token)
     {
         await store.InstallAsync(detail, release, progress, token);
@@ -213,6 +339,11 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
         }
     }
 
+    // 打开插件页面：确保已初始化且目录可用，
+    // 返回页面租约（PageLease，释放时卸载页面）。
+    // Opens a plugin page: ensures initialization and catalog
+    // availability, and returns a page lease (PageLease, which unloads
+    // the page on disposal).
     public async Task<PluginRuntime<TControl>.PageLease> OpenAsync(string id, CancellationToken token)
     {
         await InitializeAsync(token);
@@ -226,6 +357,12 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
         return await LoadAsync(store.Installed.Single(p => p.Manifest.Id == id), token);
     }
 
+    // 加载插件页面：成功后清除 Previous/Error 状态并清理旧目录；
+    // 失败时回滚到 Previous 版本（若存在且未被阻止），
+    // 否则记录错误信息。
+    // Loads a plugin page: on success clears the Previous/Error state and
+    // cleans up the old directory; on failure rolls back to the Previous
+    // version (if present and not blocked), otherwise records the error.
     private async Task<PluginRuntime<TControl>.PageLease> LoadAsync(InstalledPlugin plugin, CancellationToken token)
     {
         var id = plugin.Manifest.Id;
@@ -254,7 +391,9 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
             if (plugin.Previous is { } previous && !Blocked(previous))
             {
                 await store.ChangeAsync(id, current => previous with { Enabled = current.Enabled }, CancellationToken.None);
-                // A failed entry point might still hold its files. Keep the isolated directory.
+                // 失败的入口点可能仍占用文件，保留隔离目录。
+                // A failed entry point might still hold its files. Keep the
+                // isolated directory.
             }
             else
                 await store.ChangeAsync(id, current => current with { Error = error.Message }, CancellationToken.None);
@@ -262,6 +401,10 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
         }
     }
 
+    // 启用/禁用插件：启用被阻止的版本会抛出异常；
+    // 启用后立即试加载验证。
+    // Enables/disables a plugin: enabling a blocked version throws;
+    // after enabling, trial-loads immediately to verify.
     public async Task SetEnabledAsync(InstalledPlugin plugin, bool enabled, CancellationToken token)
     {
         if (enabled && Blocked(plugin))
@@ -273,6 +416,10 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
         }
     }
 
+    // 移除插件：若插件已加载则标记为重启后移除；
+    // 否则立即移除。
+    // Removes a plugin: if the plugin is already loaded, marks it for
+    // removal after restart; otherwise removes it immediately.
     public async Task RemoveAsync(InstalledPlugin plugin, CancellationToken token)
     {
         if (runtime.WasLoaded(plugin.Manifest.Id) && plugin.DirectoryName is null)
@@ -284,6 +431,11 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
             await RemoveNowAsync(plugin, token);
     }
 
+    // 立即移除插件：从存储中删除记录并清理安装目录
+    // （包括回滚版本目录）。
+    // Removes a plugin immediately: deletes the record from the store and
+    // cleans up the install directory (including the rollback version
+    // directory).
     private async Task RemoveNowAsync(InstalledPlugin plugin, CancellationToken token)
     {
         await store.ChangeAsync(plugin.Manifest.Id, _ => null, token);

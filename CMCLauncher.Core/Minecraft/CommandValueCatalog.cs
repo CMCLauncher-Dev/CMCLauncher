@@ -1,7 +1,31 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 命令值目录：为命令生成器提供参数值选项（NBT 键、解析器选项、目标选择器、
+// 注册表映射）、本地化语言文件加载，以及注册表数据（物品/方块/实体等）的
+// 在线加载与本地化显示。
+//
+// Command value catalog: provides argument value options (NBT keys, parser
+// options, target selectors, registry mappings), localized language file
+// loading, and online loading + localized display of registry data (items,
+// blocks, entities, etc.) for the command generator.
+// ============================================================================
+
 namespace CMCLauncher;
 
+/// <summary>
+/// 命令值目录：为命令生成器提供参数值选项、本地化语言文件加载，
+/// 以及注册表数据的在线加载与本地化显示。
+/// </summary>
+/// <summary>
+/// Command value catalog: provides argument value options, localized language
+/// file loading, and online loading + localized display of registry data for
+/// the command generator.
+/// </summary>
 public static class CommandValueCatalog
 {
+    // 常用 NBT 键列表（用于 NBT 值自动补全）。
+    // Common NBT keys list (for NBT value auto-completion).
     static readonly string[] NbtKeys =
     [
         "Age", "ArmorItems", "Attributes", "BlockEntityTag", "CanDestroy", "CanPlaceOn",
@@ -13,6 +37,19 @@ public static class CommandValueCatalog
         "slot", "type", "text", "color", "italic", "bold", "show_in_tooltip", "components"
     ];
 
+    /// <summary>
+    /// 获取 NBT 值的可选选项：根据 NBT 类型与键名返回默认值列表，
+    /// 当前值合法时置于列表首位。
+    /// </summary>
+    /// <summary>
+    /// Gets the available options for an NBT value: returns a default value
+    /// list based on the NBT type and key name; the current value is placed
+    /// first when valid.
+    /// </summary>
+    /// <param name="type">NBT 值类型。/ NBT value type.</param>
+    /// <param name="key">NBT 键名。/ NBT key name.</param>
+    /// <param name="current">当前值。/ Current value.</param>
+    /// <returns>可选值列表。/ List of available values.</returns>
     public static IReadOnlyList<string> NbtValueOptions(ItemTagType type, string key, string current)
     {
         IEnumerable<string> defaults = type switch
@@ -31,6 +68,15 @@ public static class CommandValueCatalog
             .Distinct(StringComparer.Ordinal).ToArray();
     }
 
+    /// <summary>
+    /// 获取表单字段的可选选项（如白名单操作、列表类型、保存选项）。
+    /// </summary>
+    /// <summary>
+    /// Gets the available options for a form field (e.g. whitelist action,
+    /// list type, save option).
+    /// </summary>
+    /// <param name="field">字段名称。/ Field name.</param>
+    /// <returns>可选值列表。/ List of available values.</returns>
     public static IReadOnlyList<string> OptionsForField(string field) => field switch
     {
         "Whitelist action" => ["on", "off", "list", "reload", "add", "remove"],
@@ -39,6 +85,16 @@ public static class CommandValueCatalog
         _ => [],
     };
 
+    /// <summary>
+    /// 根据 Brigadier 解析器类型返回可选值列表
+    /// （如 gamemode、color、item_slot、dimension 等）。
+    /// </summary>
+    /// <summary>
+    /// Returns the available value list for a Brigadier parser type
+    /// (e.g. gamemode, color, item_slot, dimension, etc.).
+    /// </summary>
+    /// <param name="parser">解析器标识（如 "minecraft:gamemode"）。/ Parser identifier (e.g. "minecraft:gamemode").</param>
+    /// <returns>可选值列表。/ List of available values.</returns>
     public static IReadOnlyList<string> OptionsForArgument(string parser) =>
         parser switch
         {
@@ -67,6 +123,11 @@ public static class CommandValueCatalog
             _ => [],
         };
 
+    // 生成物品槽位列表：命名槽位 + 索引槽位（container/hotbar 等），
+    // allowGroups 为 true 时额外包含通配符组（如 armor.*）。
+    // Generates the item slot list: named slots + indexed slots
+    // (container/hotbar, etc.); when allowGroups is true, also includes
+    // wildcard groups (e.g. armor.*).
     static IReadOnlyList<string> ItemSlots(bool allowGroups)
     {
         string[] named = ["weapon.mainhand", "weapon.offhand", "armor.head", "armor.chest", "armor.legs", "armor.feet", "horse.saddle"];
@@ -83,6 +144,19 @@ public static class CommandValueCatalog
             : slots).ToArray();
     }
 
+    /// <summary>
+    /// 获取目标选择器列表（@p/@r/@s/@a/@e/@n）：
+    /// 根据解析器类型、单目标与仅玩家约束过滤。
+    /// </summary>
+    /// <summary>
+    /// Gets the target selector list (@p/@r/@s/@a/@e/@n):
+    /// filtered by parser type, single-target, and players-only constraints.
+    /// </summary>
+    /// <param name="parser">解析器标识。/ Parser identifier.</param>
+    /// <param name="version">Minecraft 版本。/ Minecraft version.</param>
+    /// <param name="singleTarget">是否仅允许单目标。/ Whether only single targets are allowed.</param>
+    /// <param name="playersOnly">是否仅允许玩家。/ Whether only players are allowed.</param>
+    /// <returns>目标选择器列表。/ List of target selectors.</returns>
     public static IReadOnlyList<string> TargetSelectors(
         string parser, string version, bool singleTarget = false, bool playersOnly = false
     )
@@ -102,6 +176,15 @@ public static class CommandValueCatalog
         return selectors;
     }
 
+    /// <summary>
+    /// 根据表单字段名称返回对应的注册表（如 Item ID → item）。
+    /// </summary>
+    /// <summary>
+    /// Returns the corresponding registry for a form field name
+    /// (e.g. Item ID → item).
+    /// </summary>
+    /// <param name="field">字段名称。/ Field name.</param>
+    /// <returns>注册表名称；无对应注册表时返回 null。/ Registry name; null when there is no corresponding registry.</returns>
     public static string? RegistryForField(string field) => field switch
     {
         "Item ID" => "item",
@@ -111,6 +194,17 @@ public static class CommandValueCatalog
         _ => null,
     };
 
+    /// <summary>
+    /// 根据解析器类型（及可选的注册表/参数名）返回对应的注册表。
+    /// </summary>
+    /// <summary>
+    /// Returns the corresponding registry based on the parser type
+    /// (and optional registry/argument name).
+    /// </summary>
+    /// <param name="parser">解析器标识。/ Parser identifier.</param>
+    /// <param name="registry">命令树中声明的注册表（可为 null）。/ Registry declared in the command tree (nullable).</param>
+    /// <param name="argument">参数名称（用于 resource_location 消歧）。/ Argument name (for resource_location disambiguation).</param>
+    /// <returns>注册表名称；无法确定时返回 null。/ Registry name; null when undeterminable.</returns>
     public static string? RegistryForArgument(string parser, string? registry, string? argument = null) => parser switch
     {
         "minecraft:item_stack" or "minecraft:item_predicate" => "item",
@@ -130,15 +224,38 @@ public static class CommandValueCatalog
         _ => null,
     };
 
+    /// <summary>
+    /// 注册表选项：ID、本地化名称与描述。
+    /// </summary>
+    /// <summary>
+    /// Registry choice: ID, localized name, and description.
+    /// </summary>
     public sealed record Choice(string Id, string Name, string Description = "")
     {
         public override string ToString() => (Name == Id || Id.Length == 0 ? Name : $"{Name} · {Id}")
             + (Description.Length == 0 ? "" : Environment.NewLine + Description);
     }
 
+    // 语言文件缓存：按（版本, 语言）键缓存已加载的语言名称字典。
+    // Language file cache: caches loaded language name dictionaries keyed by
+    // (version, language).
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Version, string Language),
         IReadOnlyDictionary<string, string>> Languages = new();
 
+    /// <summary>
+    /// 加载指定版本与语言的本地化语言文件（带缓存），
+    /// 从 mcmeta GitHub 仓库获取 assets/minecraft/lang 下的 JSON。
+    /// </summary>
+    /// <summary>
+    /// Loads the localized language file for the given version and language
+    /// (with caching), fetching the JSON from assets/minecraft/lang in the
+    /// mcmeta GitHub repository.
+    /// </summary>
+    /// <param name="core">启动器核心服务（提供 HTTP 客户端）。/ Launcher core service (provides HTTP client).</param>
+    /// <param name="version">Minecraft 版本。/ Minecraft version.</param>
+    /// <param name="language">语言代码（如 "zh_cn"）。/ Language code (e.g. "zh_cn").</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>语言键值字典。/ Language key-value dictionary.</returns>
     public static async Task<IReadOnlyDictionary<string, string>> LoadLanguage(
         LauncherCore core, string version, string language, CancellationToken ct
     )
@@ -155,6 +272,22 @@ public static class CommandValueCatalog
         return Languages.GetOrAdd(key, names);
     }
 
+    /// <summary>
+    /// 将注册表 ID 转换为本地化选项：
+    /// 根据注册表类型构造语言键（item./block./entity. 等前缀），
+    /// 优先使用语言文件中的名称，回退到翻译函数或原始 ID。
+    /// </summary>
+    /// <summary>
+    /// Converts a registry ID into a localized choice:
+    /// constructs language keys based on the registry type
+    /// (item./block./entity. prefixes, etc.), prefers the name from the
+    /// language file, falling back to the translate function or the raw ID.
+    /// </summary>
+    /// <param name="id">注册表 ID（如 "minecraft:stone"）。/ Registry ID (e.g. "minecraft:stone").</param>
+    /// <param name="registry">注册表名称。/ Registry name.</param>
+    /// <param name="names">语言键值字典。/ Language key-value dictionary.</param>
+    /// <param name="translate">翻译函数（用于回退）。/ Translate function (for fallback).</param>
+    /// <returns>本地化选项。/ Localized choice.</returns>
     public static Choice LocalizedChoice(
         string id, string registry, IReadOnlyDictionary<string, string> names, Func<string, string> translate
     )
@@ -206,6 +339,22 @@ public static class CommandValueCatalog
         return new(id, name, description);
     }
 
+    /// <summary>
+    /// 加载指定成就的判定条件列表（criteria 键名）：
+    /// 从 mcmeta 仓库获取成就定义 JSON，1.21 之前使用 advancements 目录，
+    /// 之后使用 advancement 目录。
+    /// </summary>
+    /// <summary>
+    /// Loads the criteria list (criteria key names) for a given advancement:
+    /// fetches the advancement definition JSON from the mcmeta repository;
+    /// uses the advancements directory before 1.21 and the advancement
+    /// directory afterwards.
+    /// </summary>
+    /// <param name="core">启动器核心服务（提供 HTTP 客户端）。/ Launcher core service (provides HTTP client).</param>
+    /// <param name="version">Minecraft 版本。/ Minecraft version.</param>
+    /// <param name="advancement">成就 ID（如 "minecraft:story/root"）。/ Advancement ID (e.g. "minecraft:story/root").</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>判定条件键名列表（按字母排序）。/ List of criteria key names (alphabetically sorted).</returns>
     public static async Task<IReadOnlyList<string>> LoadAdvancementCriteria(
         LauncherCore core, string version, string advancement, CancellationToken ct
     )
@@ -213,6 +362,8 @@ public static class CommandValueCatalog
         var parts = advancement.Split(':', 2);
         var nameSpace = parts.Length == 2 ? parts[0] : "minecraft";
         var path = parts[^1];
+        // 命名空间与路径段校验：防止路径穿越。
+        // Namespace and path segment validation: prevents path traversal.
         if (!System.Text.RegularExpressions.Regex.IsMatch(nameSpace, @"\A[a-z0-9_.-]+\z")
             || path.Split('/').Any(part => part is "." or ".."
                 || !System.Text.RegularExpressions.Regex.IsMatch(part, @"\A[a-z0-9_.-]+\z")))
@@ -229,12 +380,31 @@ public static class CommandValueCatalog
             : [];
     }
 
+    // 蛇形命名转驼峰命名（用于 gamerule 语言键回退）。
+    // Converts snake_case to camelCase (for gamerule language key fallback).
     static string SnakeToCamel(string value) =>
         System.Text.RegularExpressions.Regex.Replace(value, "_([a-z])", match => match.Groups[1].Value.ToUpperInvariant());
 
+    // 校验注册表名称是否合法（仅允许小写字母数字下划线及 / 分隔）。
+    // Validates whether a registry name is legal (only lowercase alphanumerics,
+    // underscores, and / separators allowed).
     static bool ValidRegistry(string registry) =>
         System.Text.RegularExpressions.Regex.IsMatch(registry, @"\A[a-z0-9_]+(?:/[a-z0-9_]+)*\z");
 
+    /// <summary>
+    /// 加载指定注册表的全部 ID 列表：
+    /// 从 mcmeta 仓库获取 registries 数据，nbt 注册表直接返回本地 NBT 键列表。
+    /// </summary>
+    /// <summary>
+    /// Loads the full ID list for a given registry:
+    /// fetches registries data from the mcmeta repository; the nbt registry
+    /// directly returns the local NBT keys list.
+    /// </summary>
+    /// <param name="core">启动器核心服务（提供 HTTP 客户端）。/ Launcher core service (provides HTTP client).</param>
+    /// <param name="version">Minecraft 版本。/ Minecraft version.</param>
+    /// <param name="registry">注册表名称（如 "item"、"block"）。/ Registry name (e.g. "item", "block").</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>注册表 ID 列表（带 minecraft: 前缀，按字母排序）。/ List of registry IDs (with minecraft: prefix, alphabetically sorted).</returns>
     public static async Task<IReadOnlyList<string>> Load(
         LauncherCore core, string version, string registry, CancellationToken ct
     )

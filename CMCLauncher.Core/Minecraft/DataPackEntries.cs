@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 数据包条目编辑器：为两种 GUI 前端（WinUI / Avalonia）提供共享的字段定义
+// 和版本感知的文档生成逻辑，支持配方、战利品表、进度、函数、标签与自定义
+// JSON 等条目类型。
+//
+// Data pack entry editor: provides shared field definitions and
+// version-aware document generation logic for both GUI frontends
+// (WinUI / Avalonia), supporting entry types such as recipes, loot tables,
+// advancements, functions, tags, and custom JSON.
+// ============================================================================
+
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +19,8 @@ using System.Text.Json.Nodes;
 namespace CMCLauncher.Core.Minecraft.DataPacks;
 
 // 数据包条目的类型：配方（无序/有序/烹饪）、战利品表、进度、函数、标签、自定义 JSON。
+// Data pack entry kinds: recipes (shapeless/shaped/cooking), loot tables,
+// advancements, functions, tags, and custom JSON.
 public enum DataPackEntryKind
 {
     ShapelessRecipe,
@@ -19,6 +34,8 @@ public enum DataPackEntryKind
 }
 
 // 数据包编辑器中一个可填写字段的定义：键、显示标签、默认值、帮助文本、是否多行、可选值列表。
+// Definition of a fillable field in the data pack editor: key, display label,
+// default value, help text, multiline flag, and list of choices.
 public sealed record DataPackField(
     string Key,
     string Label,
@@ -30,6 +47,9 @@ public sealed record DataPackField(
 
 // 一条数据包条目：类型、资源 ID 和字段值集合。
 // SourceOverride 非空时以原始 JSON/函数文本为准，忽略引导字段。
+// A single data pack entry: kind, resource ID, and field value collection.
+// When SourceOverride is non-null, the raw JSON/function source is
+// authoritative and the guided fields are ignored.
 public sealed record DataPackEntry(
     DataPackEntryKind Kind,
     string Id,
@@ -37,6 +57,7 @@ public sealed record DataPackEntry(
 )
 {
     // Empty uses guided fields. Otherwise the complete JSON/function source is user-owned.
+    // 为空时使用引导字段；否则完整的 JSON/函数源码由用户自行维护。
     public string? SourceOverride { get; init; }
     public string? Namespace { get; init; }
 
@@ -47,9 +68,16 @@ public sealed record DataPackEntry(
 /// 数据包条目编辑器：为两种 GUI 前端（WinUI / Avalonia）提供共享的字段定义
 /// 和版本感知的文档生成逻辑。
 /// </summary>
+/// <summary>
+/// Data pack entry editor: provides shared field definitions and
+/// version-aware document generation logic for both GUI frontends
+/// (WinUI / Avalonia).
+/// </summary>
 public static class DataPackEntryEditor
 {
     // 返回新建数据包时的初始示例条目（无序配方、战利品表、进度、load/tick 函数）。
+    // Returns the initial sample entries for a new data pack
+    // (shapeless recipe, loot table, advancement, load/tick functions).
     public static IReadOnlyList<DataPackEntry> StarterEntries()
     {
         DataPackEntry Function(string id) =>
@@ -74,6 +102,7 @@ public static class DataPackEntryEditor
     }
 
     // 返回条目类型的显示名称。
+    // Returns the display name for an entry kind.
     public static string Label(DataPackEntryKind kind) =>
         kind switch
         {
@@ -89,6 +118,8 @@ public static class DataPackEntryEditor
         };
 
     // 返回指定条目类型的引导字段定义列表（键、标签、默认值、帮助文本等）。
+    // Returns the guided field definition list for the given entry kind
+    // (key, label, default value, help text, etc.).
     public static IReadOnlyList<DataPackField> Fields(DataPackEntryKind kind)
     {
         var result = new List<DataPackField>();
@@ -292,6 +323,8 @@ public static class DataPackEntryEditor
     }
 
     // 创建一条新条目，字段值初始化为各字段的默认值。
+    // Creates a new entry with field values initialized to each field's
+    // default value.
     public static DataPackEntry Create(DataPackEntryKind kind, string id = "example") =>
         new(
             kind,
@@ -302,6 +335,10 @@ public static class DataPackEntryEditor
     // 将条目构建为 (相对路径, 文件内容) 对：
     // 根据游戏版本的数据包格式（major）生成版本感知的 JSON 或函数文本。
     // SourceOverride 非空时直接以原始文本为准。
+    // Builds an entry into a (relative path, file content) pair:
+    // generates version-aware JSON or function text based on the game
+    // version's data pack format (major). When SourceOverride is non-null,
+    // the raw text is used as-is.
     public static KeyValuePair<string, string> Build(
         DataPackEntry entry,
         string gameVersion,
@@ -358,6 +395,7 @@ public static class DataPackEntryEditor
             + entry.Id
             + (entry.Kind == DataPackEntryKind.Function ? ".mcfunction" : ".json");
         // Raw source is authoritative. Guided fields need not describe arbitrary user-defined schemas.
+        // 原始源码具有权威性。引导字段无需描述用户自定义的任意模式。
         if (entry.SourceOverride is { } source)
             return new(
                 path,
@@ -571,6 +609,9 @@ public static class DataPackEntryEditor
 
     // 将标签注册表名称映射到目录名：
     // 旧版本（major < 48）使用复数目录名，新版本使用单数。
+    // Maps a tag registry name to its directory name:
+    // older versions (major < 48) use plural directory names, newer
+    // versions use singular.
     internal static string TagDirectory(string name, int major)
     {
         SafePath(name);
@@ -589,6 +630,10 @@ public static class DataPackEntryEditor
 
     // 校验资源路径：仅允许小写字母、数字、下划线、连字符、点与斜杠，
     // 拒绝空段、点段、超长段及 Windows 保留设备名。
+    // Validates a resource path: only lowercase letters, numbers,
+    // underscores, hyphens, dots, and slashes are allowed; rejects empty
+    // segments, dot segments, oversized segments, and Windows reserved
+    // device names.
     internal static void SafePath(string path)
     {
         if (
@@ -639,6 +684,8 @@ public static class DataPackEntryEditor
     }
 
     // 校验命名空间资源 ID（如 minecraft:stone），可选允许 #tag 前缀。
+    // Validates a namespaced resource ID (e.g. minecraft:stone), optionally
+    // allowing a #tag prefix.
     static void Resource(string value, bool allowTag = false)
     {
         if (allowTag && value.StartsWith('#'))
@@ -655,12 +702,15 @@ public static class DataPackEntryEditor
     }
 
     // 解析布尔字段，非 true/false 时抛出异常。
+    // Parses a boolean field; throws when the value is not true/false.
     internal static bool Boolean(string value) =>
         bool.TryParse(value, out var result)
             ? result
             : throw new ArgumentException("Choose true or false.");
 
     // 解析整数字段并校验范围，越界时抛出异常。
+    // Parses an integer field and validates its range; throws when out of
+    // bounds.
     static int Integer(string value, int min, int max) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
         && n >= min
@@ -669,12 +719,16 @@ public static class DataPackEntryEditor
             : throw new ArgumentException("A numeric field is outside its allowed range.");
 
     // 按行拆分多行文本，去除空行与首尾空白。
+    // Splits multiline text into lines, removing empty lines and trimming
+    // leading/trailing whitespace.
     static string[] Lines(string value) =>
         value
             .Replace("\r", "")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     // 解析 JSON 文本，限制大小 2MB 与深度 64，失败时抛出 DataPackJsonException。
+    // Parses JSON text with a 2 MB size limit and depth of 64; throws
+    // DataPackJsonException on failure.
     static JsonNode ParseJson(string source)
     {
         if (source.Length > 2 * 1024 * 1024)
@@ -693,10 +747,13 @@ public static class DataPackEntryEditor
     }
 
     // 将 JSON 文本格式化（缩进）后返回，末尾补换行。
+    // Formats (indents) JSON text and returns it with a trailing newline.
     static string JsonText(string source) =>
         ParseJson(source).ToJsonString(new JsonSerializerOptions(JsonSerializerOptions.Default) { WriteIndented = true }) + "\n";
 
     // 规范化函数文本：统一换行符、去除尾部多余换行并补一个换行。
+    // Normalizes function text: unifies line endings, removes trailing
+    // extra newlines, and appends a single newline.
     static string FunctionText(string source)
     {
         if (source.Length > 2 * 1024 * 1024 || source.Contains('\0'))
@@ -706,6 +763,8 @@ public static class DataPackEntryEditor
 }
 
 // JSON 解析异常，携带出错行号与列号（从 1 开始）。
+// JSON parse exception carrying the error line and column numbers
+// (1-based).
 public sealed class DataPackJsonException : ArgumentException
 {
     public long Line { get; }
