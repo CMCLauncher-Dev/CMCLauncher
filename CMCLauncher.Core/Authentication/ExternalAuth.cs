@@ -457,9 +457,7 @@ public sealed class ExternalAuth : IDisposable
             if (
                 File.Exists(path)
                 && new FileInfo(path).Length <= 16 * 1024 * 1024
-                && Convert
-                    .ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path, ct)))
-                    .Equals(hash, StringComparison.OrdinalIgnoreCase)
+                && await MatchesInjectorHash(path, hash, ct)
             )
                 return path;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -486,11 +484,7 @@ public sealed class ExternalAuth : IDisposable
                         await output.WriteAsync(buffer.AsMemory(0, count), ct);
                     }
                 }
-                if (
-                    !Convert
-                        .ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(temp, ct)))
-                        .Equals(hash, StringComparison.OrdinalIgnoreCase)
-                )
+                if (!await MatchesInjectorHash(temp, hash, ct))
                     throw new InvalidDataException(
                         "authlib-injector checksum verification failed."
                     );
@@ -508,6 +502,15 @@ public sealed class ExternalAuth : IDisposable
         {
             injectorLock.Release();
         }
+    }
+
+    // 流式校验已有和新下载的 JAR，避免把整个文件载入内存。
+    // Stream both cached and newly downloaded JARs through SHA-256 to avoid a whole-file allocation.
+    static async Task<bool> MatchesInjectorHash(string path, string hash, CancellationToken ct)
+    {
+        using var input = File.OpenRead(path);
+        var digest = await StreamHash.ComputeAsync(SHA256.Create(), input, ct);
+        return Convert.ToHexString(digest).Equals(hash, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace CMCLauncher.WinUI;
 
@@ -69,7 +70,6 @@ public sealed partial class MainWindow
     StatsGpuAdapter[] cachedStatsGpuAdapters = [];
     string StatsGpuCachePath => Path.Combine(store.Root, "cache", "gpu-adapters.json");
     bool gpuSamplingBusy;
-    bool gpuResamplePending;
 
     void StatsPage()
     {
@@ -285,35 +285,32 @@ public sealed partial class MainWindow
             }
         }
         ShowGraphics(cachedStatsGpuAdapters, false);
+        // Windows 的 GPU 查询会启动 PowerShell，因此限制查询频率。
+        // Throttle GPU queries because the Windows provider starts PowerShell.
+        long nextGpuSample = 0;
         async Task RefreshGraphics()
         {
-            if (gpuSamplingBusy)
-            {
-                gpuResamplePending = true;
+            if (gpuSamplingBusy || Environment.TickCount64 < nextGpuSample)
                 return;
-            }
             gpuSamplingBusy = true;
+            nextGpuSample = Environment.TickCount64 + 5000;
             try
             {
-                do
+                if (store.Config.Settings.ContinuousStatsSampling)
                 {
-                    gpuResamplePending = false;
-                    if (store.Config.Settings.ContinuousStatsSampling)
-                    {
-                        var adapters = await ReadStatsGpuAdapters();
-                        if (
-                            (page != "stats" && !store.Config.Settings.ContinuousStatsSampling)
-                            || statsTimer != ownerTimer
-                        )
-                            return;
-                        cachedStatsGpuAdapters = adapters;
-                        ShowGraphics(adapters, true);
-                    }
-                    else if (gpuCharts.Count == 0)
-                    {
-                        gpuModels.Text = Ui("Continuous sampling off");
-                    }
-                } while (gpuResamplePending);
+                    var adapters = await ReadStatsGpuAdapters();
+                    if (
+                        (page != "stats" && !store.Config.Settings.ContinuousStatsSampling)
+                        || statsTimer != ownerTimer
+                    )
+                        return;
+                    cachedStatsGpuAdapters = adapters;
+                    ShowGraphics(adapters, true);
+                }
+                else if (gpuCharts.Count == 0)
+                {
+                    gpuModels.Text = Ui("Continuous sampling off");
+                }
             }
             catch (OperationCanceledException)
             {
@@ -466,53 +463,7 @@ public sealed partial class MainWindow
         percentage.VerticalAlignment = VerticalAlignment.Top;
         percentage.Margin = new Thickness(0, 4, 8, 0);
         var frame = new Grid { Children = { canvas, percentage } };
-        var color = Brush(PrimaryColor);
-        void Draw()
-        {
-            canvas.Children.Clear();
-            var width = canvas.ActualWidth;
-            if (width <= 0)
-                return;
-            foreach (var y in new[] { 0d, 45d, 90d })
-                canvas.Children.Add(
-                    new Microsoft.UI.Xaml.Shapes.Line
-                    {
-                        X1 = 0,
-                        X2 = width,
-                        Y1 = y,
-                        Y2 = y,
-                        Stroke = color,
-                        Opacity = 0.15,
-                        StrokeThickness = 1,
-                    }
-                );
-            var line = new Microsoft.UI.Xaml.Shapes.Polyline
-            {
-                Stroke = color,
-                StrokeThickness = 2,
-            };
-            var fill = new Microsoft.UI.Xaml.Shapes.Polygon { Fill = color, Opacity = 0.12 };
-            var values = samples.ToArray();
-            for (var i = 0; i < values.Length; i++)
-            {
-                var point = new Windows.Foundation.Point(
-                    width * (60 - values.Length + i) / 59,
-                    90 * (1 - values[i] / 100)
-                );
-                line.Points.Add(point);
-                fill.Points.Add(point);
-            }
-            if (values.Length > 0)
-            {
-                fill.Points.Add(new Windows.Foundation.Point(width, 90));
-                fill.Points.Add(
-                    new Windows.Foundation.Point(width * (60 - values.Length) / 59, 90)
-                );
-            }
-            canvas.Children.Add(fill);
-            canvas.Children.Add(line);
-        }
-        canvas.SizeChanged += (_, _) => Draw();
+        var draw = StatsChart(canvas, samples, autoScale: false);
         ToolTipService.SetToolTip(frame, Ui("Recent 60 samples · 0–100%"));
         return (
             frame,
@@ -522,9 +473,63 @@ public sealed partial class MainWindow
                 samples.Enqueue(Math.Clamp(value, 0, 100));
                 while (samples.Count > 60)
                     samples.Dequeue();
-                Draw();
+                draw();
             }
         );
+    }
+
+    // 保留图表控件，每次采样只更新曲线和填充区域的数据点。
+    // Keep chart controls in place and update only the line and fill points on sampling.
+    Action StatsChart(Canvas canvas, Queue<double> samples, bool autoScale)
+    {
+        var color = Brush(PrimaryColor);
+        var guides = new List<Microsoft.UI.Xaml.Shapes.Line>();
+        foreach (var y in new[] { 0d, 45d, 90d })
+        {
+            var guide = new Microsoft.UI.Xaml.Shapes.Line
+            {
+                Y1 = y, Y2 = y, Stroke = color, Opacity = 0.15, StrokeThickness = 1,
+            };
+            guides.Add(guide);
+            canvas.Children.Add(guide);
+        }
+        var fill = new Microsoft.UI.Xaml.Shapes.Polygon { Fill = color, Opacity = 0.12 };
+        var line = new Microsoft.UI.Xaml.Shapes.Polyline { Stroke = color, StrokeThickness = 2 };
+        canvas.Children.Add(fill);
+        canvas.Children.Add(line);
+        void Draw()
+        {
+            var width = canvas.ActualWidth;
+            if (width <= 0)
+                return;
+            var scale = autoScale && samples.Count > 0 ? samples.Max() : 100;
+            var start = 60 - samples.Count;
+            var index = start;
+            var stroke = new PointCollection();
+            var area = new PointCollection();
+            foreach (var value in samples)
+            {
+                var point = new Windows.Foundation.Point(
+                    width * index++ / 59, 90 * (1 - (scale > 0 ? value / scale : 0))
+                );
+                stroke.Add(point);
+                area.Add(point);
+            }
+            if (samples.Count > 0)
+            {
+                area.Add(new Windows.Foundation.Point(width, 90));
+                area.Add(new Windows.Foundation.Point(width * start / 59, 90));
+            }
+            line.Points = stroke;
+            fill.Points = area;
+        }
+        canvas.SizeChanged += (_, args) =>
+        {
+            foreach (var guide in guides)
+                guide.X2 = args.NewSize.Width;
+            Draw();
+        };
+        return Draw;
     }
 
     StackPanel StatRow(string label, TextBlock value)
@@ -546,53 +551,7 @@ public sealed partial class MainWindow
         current.VerticalAlignment = VerticalAlignment.Top;
         current.Margin = new Thickness(0, 4, 8, 0);
         var frame = new Grid { Children = { canvas, current } };
-        var color = Brush(PrimaryColor);
-        void Draw()
-        {
-            canvas.Children.Clear();
-            var width = canvas.ActualWidth;
-            if (width <= 0)
-                return;
-            var peak = samples.Count > 0 ? samples.Max() : 0;
-            foreach (var y in new[] { 0d, 45d, 90d })
-                canvas.Children.Add(
-                    new Microsoft.UI.Xaml.Shapes.Line
-                    {
-                        X1 = 0,
-                        X2 = width,
-                        Y1 = y,
-                        Y2 = y,
-                        Stroke = color,
-                        Opacity = 0.15,
-                        StrokeThickness = 1,
-                    }
-                );
-            var line = new Microsoft.UI.Xaml.Shapes.Polyline
-            {
-                Stroke = color,
-                StrokeThickness = 2,
-            };
-            var fill = new Microsoft.UI.Xaml.Shapes.Polygon { Fill = color, Opacity = 0.12 };
-            var values = samples.ToArray();
-            for (var i = 0; i < values.Length; i++)
-            {
-                var ratio = peak > 0 ? values[i] / peak : 0;
-                var point = new Windows.Foundation.Point(
-                    width * (60 - values.Length + i) / 59,
-                    90 * (1 - ratio)
-                );
-                line.Points.Add(point);
-                fill.Points.Add(point);
-            }
-            if (values.Length > 0)
-            {
-                fill.Points.Add(new Windows.Foundation.Point(width, 90));
-                fill.Points.Add(new Windows.Foundation.Point(width * (60 - values.Length) / 59, 90));
-            }
-            canvas.Children.Add(fill);
-            canvas.Children.Add(line);
-        }
-        canvas.SizeChanged += (_, _) => Draw();
+        var draw = StatsChart(canvas, samples, autoScale: true);
         ToolTipService.SetToolTip(frame, "近期 60 次采样 · 自适应速率");
         return (
             frame,
@@ -602,7 +561,7 @@ public sealed partial class MainWindow
                 if (samples.Count > 60)
                     samples.Dequeue();
                 current.Text = StatsFormatRate(value);
-                Draw();
+                draw();
             }
         );
     }

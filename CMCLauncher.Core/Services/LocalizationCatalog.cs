@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 本地化目录：加载并合并程序集内嵌与外部的语言包，
 // 提供词条翻译与占位符格式化能力。
 // Localization catalog: loads and merges assembly-embedded and external
@@ -38,6 +38,8 @@ public sealed class LocalizationCatalog
     // dynamic keys (e.g. strings with IDs).
     sealed class Rule
     {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Regex Matcher { get; set; } = null!;
         public string Pattern { get; set; } = "";
         public string Replacement { get; set; } = "";
         public Dictionary<string, string>? Replacements { get; set; }
@@ -101,6 +103,9 @@ public sealed class LocalizationCatalog
     public void Reload()
     {
         var next = new Dictionary<string, Pack>(StringComparer.OrdinalIgnoreCase);
+        // 仅在本次重载期间保留内嵌文本，用于识别内容相同的自带副本。
+        // Keep embedded text during this reload to identify identical packaged copies.
+        var embeddedJson = new Dictionary<string, string>(StringComparer.Ordinal);
         var assembly = typeof(LocalizationCatalog).Assembly;
         foreach (
             var resource in assembly
@@ -112,7 +117,10 @@ public sealed class LocalizationCatalog
         )
         {
             using var stream = assembly.GetManifestResourceStream(resource)!;
-            var pack = Parse(new StreamReader(stream).ReadToEnd());
+            using var reader = new StreamReader(stream);
+            var json = reader.ReadToEnd();
+            var pack = Parse(json);
+            embeddedJson[pack.Code] = json;
             next[pack.Code] = pack;
         }
         // Keep pristine English templates for recovery from invalid external formatting.
@@ -124,7 +132,7 @@ public sealed class LocalizationCatalog
             // Default/ 中的自带语言包先合并，外层的用户语言包再覆盖其中的词条。
             // Bundled packs in Default/ are merged first, then outer user packs
             // override their strings.
-            foreach (var (path, _) in BundledResources.JsonFiles(directory))
+            foreach (var (path, isDefault) in BundledResources.JsonFiles(directory))
                 {
                     try
                     {
@@ -133,7 +141,10 @@ public sealed class LocalizationCatalog
                             continue;
                         if (new FileInfo(path).Length > 4_000_000)
                             throw new IOException("Language pack exceeds 4 MB.");
-                        var external = Parse(File.ReadAllText(path));
+                        var json = File.ReadAllText(path);
+                        if (isDefault && embeddedJson.TryGetValue(code, out var original) && original == json)
+                            continue;
+                        var external = Parse(json);
                         if (external.Code != code)
                             throw new IOException("Language code does not match the filename.");
                         if (next.TryGetValue(code, out var bundled))
@@ -190,7 +201,9 @@ public sealed class LocalizationCatalog
         {
             if (string.IsNullOrEmpty(rule.Pattern) || rule.Replacement == null)
                 throw new JsonException("Invalid translation rule.");
-            _ = new Regex(
+            // 加载时校验并保留匹配器，避免每次翻译都重新构造正则。
+            // Validate and retain the matcher at load time for reuse during translation.
+            rule.Matcher = new Regex(
                 rule.Pattern,
                 RegexOptions.CultureInvariant,
                 TimeSpan.FromMilliseconds(100)
@@ -220,11 +233,7 @@ public sealed class LocalizationCatalog
             {
                 try
                 {
-                    var regex = new Regex(
-                        rule.Pattern,
-                        RegexOptions.CultureInvariant,
-                        TimeSpan.FromMilliseconds(100)
-                    );
+                    var regex = rule.Matcher;
                     if (!regex.IsMatch(key))
                         continue;
                     var translated = regex.Replace(

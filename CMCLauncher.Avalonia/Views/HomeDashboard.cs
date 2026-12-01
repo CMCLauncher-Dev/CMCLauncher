@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -751,59 +750,96 @@ public sealed partial class MainWindow
         else if (placement.Id == "performance")
         {
             body.Children.Add(T("Performance monitor", 18, true));
-            var app = T("", 12);
+            var memoryDetails = new Grid { ColumnSpacing = 12, RowSpacing = 4 };
+            memoryDetails.ColumnDefinitions.Add(new ColumnDefinition());
+            memoryDetails.ColumnDefinitions.Add(new ColumnDefinition());
+            memoryDetails.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            memoryDetails.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            TextBlock MemoryLabel(int row, int column)
+            {
+                var label = T("", 12);
+                label.TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis;
+                Grid.SetRow(label, row);
+                Grid.SetColumn(label, column);
+                memoryDetails.Children.Add(label);
+                return label;
+            }
+            void SetMemoryLabel(TextBlock label, string value)
+            {
+                label.Text = value;
+                ToolTip.SetTip(label, value);
+            }
+            var totalLabel = MemoryLabel(0, 0);
+            var usedLabel = MemoryLabel(1, 0);
+            var launcherLabel = MemoryLabel(0, 1);
+            var budgetLabel = MemoryLabel(1, 1);
             var cpu = T("", 12);
-            var memory = T("", 12);
-            var cpuBar = new ProgressBar
-            {
-                Minimum = 0,
-                Maximum = 100,
-                Height = 5,
-                Foreground = Accent,
-            };
-            var memoryBar = new ProgressBar
-            {
-                Minimum = 0,
-                Maximum = 100,
-                Height = 5,
-                Foreground = Accent,
-            };
-            body.Children.Add(app);
+            var memoryBar = new Grid { Height = 5, Background = borderBrush };
+            for (var i = 0; i < 3; i++)
+                memoryBar.ColumnDefinitions.Add(new ColumnDefinition());
+            var launcherSegment = new Border { Background = Accent };
+            var gameSegment = new Border { Background = Accent, Opacity = 0.5 };
+            Grid.SetColumn(gameSegment, 1);
+            memoryBar.Children.Add(launcherSegment);
+            memoryBar.Children.Add(gameSegment);
+            var cpuBar = new ProgressBar { Maximum = 100, Height = 5, MinHeight = 5, Foreground = Accent };
+            body.Children.Add(memoryDetails);
+            body.Children.Add(memoryBar);
             body.Children.Add(cpu);
             body.Children.Add(cpuBar);
-            body.Children.Add(memory);
-            body.Children.Add(memoryBar);
-            var metrics = new SystemStatusState();
+            var metrics = new SystemStatusState(detailed: false);
             void Update()
             {
-                using var process = Process.GetCurrentProcess();
-                app.Text = Ui("Launcher memory") + $": {process.WorkingSet64 / 1048576d:N0} MB";
-                cpu.Text =
-                    Ui("CPU 占用")
-                    + ": "
-                    + (metrics.Cpu is double value ? $"{value:N1}%" : Ui("Unavailable"));
+                var physical = metrics.PhysicalMemory;
+                var total = physical?.TotalMb ?? 0;
+                var launcher = Environment.WorkingSet / 1048576d;
+                var budget = GameMemory.Resolve(session.Store.Config.Settings, physical);
+                var unavailable = Ui("Unavailable");
+                var totalValue = total > 0 ? $"{total:N0} MiB" : unavailable;
+                var usedValue = physical is { TotalMb: > 0 } memory
+                    ? $"{Math.Clamp(memory.TotalMb - memory.AvailableMb, 0, total):N0} MiB"
+                    : unavailable;
+                SetMemoryLabel(totalLabel, $"{Ui("System memory")}: {totalValue}");
+                SetMemoryLabel(usedLabel, $"{Ui("Used system memory")}: {usedValue}");
+                SetMemoryLabel(launcherLabel, $"{Ui("Launcher memory")}: {launcher:N0} MiB");
+                SetMemoryLabel(budgetLabel, $"{Ui("Game memory budget")}: {budget:N0} MiB");
+
+                // 总内存是整条的容量，启动器实际占用与游戏预算依次填充。
+                // The full track represents physical memory, with segments for launcher usage and game budget.
+                var launcherShare = total > 0 ? Math.Clamp(launcher / total, 0, 1) : 0;
+                var gameShare = total > 0 ? Math.Clamp((double)budget / total, 0, 1 - launcherShare) : 0;
+                memoryBar.ColumnDefinitions[0].Width = new GridLength(launcherShare, GridUnitType.Star);
+                memoryBar.ColumnDefinitions[1].Width = new GridLength(gameShare, GridUnitType.Star);
+                memoryBar.ColumnDefinitions[2].Width = new GridLength(1 - launcherShare - gameShare, GridUnitType.Star);
                 cpuBar.Value = metrics.Cpu ?? 0;
-                var physical = LauncherPlatform.Current.PhysicalMemory();
-                var load = physical is { TotalMb: > 0 } pair
-                    ? 100d * (pair.TotalMb - pair.AvailableMb) / pair.TotalMb
-                    : 0;
-                memory.Text =
-                    Ui("设备内存") + ": " + (physical != null ? $"{load:N0}%" : Ui("Unavailable"));
-                memoryBar.IsVisible = physical != null;
-                memoryBar.Value = load;
+                cpu.Text = metrics.Cpu is double usage
+                    ? $"{Ui("CPU usage")}: {usage:N1}%"
+                    : $"{Ui("CPU usage")}: {Ui("Unavailable")}";
+            }
+            // 卡片不可见时暂停采样，恢复显示后再启动。
+            // Pause sampling while the window is hidden or minimized and resume when it returns.
+            void UpdateSampling()
+            {
+                if (IsVisible && WindowState != WindowState.Minimized)
+                    metrics.Start(action => Dispatcher.UIThread.Post(action), string.Empty, Verifying);
+                else
+                    metrics.Stop();
+            }
+            void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+            {
+                if (args.Property == IsVisibleProperty || args.Property == WindowStateProperty)
+                    UpdateSampling();
             }
             body.AttachedToVisualTree += (_, _) =>
             {
                 metrics.Updated += Update;
-                metrics.Start(
-                    action => Dispatcher.UIThread.Post(action),
-                    Path.Combine(session.Store.Root, "cache", "gpu-adapters.json"),
-                    Verifying
-                );
+                PropertyChanged += VisibilityChanged;
+                UpdateSampling();
                 Update();
             };
             body.DetachedFromVisualTree += (_, _) =>
             {
+                PropertyChanged -= VisibilityChanged;
                 metrics.Updated -= Update;
                 metrics.Dispose();
             };

@@ -59,12 +59,25 @@ public sealed class CmsCache(string root, long capacity = 128L * 1024 * 1024)
             try
             {
                 var file = FileFor(key);
-                if (!File.Exists(file) || new FileInfo(file).Length > 8 * 1024 * 1024)
+                if (!File.Exists(file))
                     return null;
-                var bytes = File.ReadAllBytes(file);
-                var header = bytes.Length >= 12 && bytes.AsSpan(0, 4).SequenceEqual("CMS1"u8);
+                using var stream = File.OpenRead(file);
+                var length = stream.Length;
+                if (length > 8 * 1024 * 1024)
+                    return null;
+                // CMS1 文件跳过头部，旧格式从头读取，两者都直接读入返回数组。
+                // Skip the CMS1 header or rewind for legacy entries, then read directly into the result.
+                Span<byte> header = stackalloc byte[12];
+                if (length >= header.Length)
+                {
+                    stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: true);
+                    if (!header[..4].SequenceEqual("CMS1"u8))
+                        stream.Position = 0;
+                }
+                var data = new byte[(int)(length - stream.Position)];
+                stream.ReadAtLeast(data, data.Length, throwOnEndOfStream: true);
                 return (
-                    header ? bytes[12..] : bytes,
+                    data,
                     DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < ttl
                 );
             }
@@ -139,11 +152,14 @@ public sealed class CmsCache(string root, long capacity = 128L * 1024 * 1024)
     void CleanLocked(bool expired = false)
     {
         var files = Directory
-            .GetFiles(root, "*.cache")
+            .EnumerateFiles(root, "*.cache")
             .Select(f => new FileInfo(f))
             .OrderBy(f => f.LastWriteTimeUtc)
             .ToArray();
         var total = files.Sum(f => f.Length);
+        // 清理时复用同一块头部缓冲区。
+        // Reuse one header buffer for the cleanup pass.
+        Span<byte> header = stackalloc byte[12];
         foreach (var file in files)
         {
             var age = DateTime.UtcNow - file.LastWriteTimeUtc;
@@ -151,8 +167,8 @@ public sealed class CmsCache(string root, long capacity = 128L * 1024 * 1024)
             if (expired)
             {
                 using var input = file.OpenRead();
-                var header = new byte[12];
-                if (input.Read(header) == 12 && header.AsSpan(0, 4).SequenceEqual("CMS1"u8))
+                if (input.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+                    && header[..4].SequenceEqual("CMS1"u8))
                 {
                     var ticks = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(
                         header[4..]

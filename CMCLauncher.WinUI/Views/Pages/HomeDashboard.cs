@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
@@ -22,6 +20,20 @@ public sealed partial class MainWindow
         perfSysLastKernel,
         perfSysLastUser;
     bool perfSysFirst;
+
+    // 首页性能卡可见时才采样，隐藏或最小化时暂停。
+    // Sample the home performance card only while the window is visible and restored or maximized.
+    void UpdateHomePerformanceTimer()
+    {
+        if (homePerformanceTimer == null)
+            return;
+        var visible = AppWindow.IsVisible
+            && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        if (visible && !homePerformanceTimer.IsEnabled)
+            homePerformanceTimer.Start();
+        else if (!visible && homePerformanceTimer.IsEnabled)
+            homePerformanceTimer.Stop();
+    }
 
     void Home() => HomeDashboard();
 
@@ -49,14 +61,6 @@ public sealed partial class MainWindow
         perfSysLastKernel = kernel;
         perfSysLastUser = user;
         return total > 0 ? 100.0 * busy / total : 0;
-    }
-
-    // 系统总体内存占用率（%）。
-    double GetSystemMemoryLoad()
-    {
-        var ms = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
-        GlobalMemoryStatusEx(ref ms);
-        return ms.TotalPhys > 0 ? 100.0 * (ms.TotalPhys - ms.AvailPhys) / ms.TotalPhys : 0;
     }
 
     void HomeCustomize_Click(object sender, RoutedEventArgs e)
@@ -381,43 +385,6 @@ public sealed partial class MainWindow
             label.Foreground = Brush(lightTheme ? "#73786F" : "#AAAAB7");
             return label;
         }
-        Grid MiniProgress()
-        {
-            // 用双列 Grid 模拟细条进度：填充列用强调色，比例由列宽控制。
-            // 相比 ProgressBar 在 0 值时的"不确定动画"和刷新闪烁，Grid 更稳定。
-            var track = new Grid { Height = 5, CornerRadius = new CornerRadius(2.5) };
-            track.ColumnDefinitions.Add(new ColumnDefinition());
-            track.ColumnDefinitions.Add(new ColumnDefinition());
-            var fill = new Border
-            {
-                Background = Brush(PrimaryColor),
-                CornerRadius = new CornerRadius(2.5),
-            };
-            var rest = new Border
-            {
-                Background = Brush(lightTheme ? "#E4E3ED" : "#3A3B4B"),
-                CornerRadius = new CornerRadius(2.5),
-            };
-            Grid.SetColumn(fill, 0);
-            Grid.SetColumn(rest, 1);
-            track.Children.Add(fill);
-            track.Children.Add(rest);
-            SetProgress(track, 0);
-            return track;
-        }
-        void SetProgress(Grid track, double fraction)
-        {
-            fraction = Math.Clamp(fraction, 0, 1);
-            track.ColumnDefinitions[0].Width = new GridLength(fraction, GridUnitType.Star);
-            track.ColumnDefinitions[1].Width = new GridLength(1 - fraction, GridUnitType.Star);
-        }
-        double MemoryFraction(GCMemoryInfo info, Process proc)
-        {
-            var total = info.TotalAvailableMemoryBytes;
-            if (total <= 0)
-                return 0;
-            return Math.Clamp((double)proc.WorkingSet64 / total, 0, 1);
-        }
         var stack = new StackPanel { Spacing = 10 };
         if (placement.Id == "account")
         {
@@ -641,46 +608,79 @@ public sealed partial class MainWindow
         else if (placement.Id == "performance")
         {
             homePerformanceTimer?.Stop();
-            stack.Children.Add(Text("性能监视器", 18, true));
-            var process = Process.GetCurrentProcess();
-            var memory = GC.GetGCMemoryInfo();
-            var smoothCpu = 0.0;
-            var smoothMemory = 0.0;
+            stack.Children.Add(Text("Performance monitor", 18, true));
             perfSysFirst = true;
-            var processMemory = Muted(
-                $"{Ui("Launcher memory")}: {process.WorkingSet64 / 1024 / 1024:N0} MB"
-            );
-            var processMemoryBar = MiniProgress();
-            var processCpu = Muted($"{Ui("CPU usage")}: 0.0%");
-            var processCpuBar = MiniProgress();
-            var systemMemory = Muted($"{Ui("System memory")}: {GetSystemMemoryLoad():N0}%");
-            stack.Children.Add(processMemory);
-            stack.Children.Add(processMemoryBar);
-            stack.Children.Add(processCpu);
-            stack.Children.Add(processCpuBar);
-            stack.Children.Add(systemMemory);
-            homePerformanceTimer = new DispatcherTimer
+            var memoryDetails = new Grid { ColumnSpacing = 12, RowSpacing = 4 };
+            memoryDetails.ColumnDefinitions.Add(new ColumnDefinition());
+            memoryDetails.ColumnDefinitions.Add(new ColumnDefinition());
+            memoryDetails.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            memoryDetails.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            TextBlock MemoryLabel(int row, int column)
             {
-                Interval = TimeSpan.FromMilliseconds(500),
-            };
-            homePerformanceTimer.Tick += (_, _) =>
+                var label = Muted("");
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                Grid.SetRow(label, row);
+                Grid.SetColumn(label, column);
+                memoryDetails.Children.Add(label);
+                return label;
+            }
+            void SetMemoryLabel(TextBlock label, string value)
             {
-                process.Refresh();
-                var latest = GC.GetGCMemoryInfo();
+                label.Text = value;
+                ToolTipService.SetToolTip(label, value);
+            }
+            var totalLabel = MemoryLabel(0, 0);
+            var usedLabel = MemoryLabel(1, 0);
+            var launcherLabel = MemoryLabel(0, 1);
+            var budgetLabel = MemoryLabel(1, 1);
+            var cpu = Muted("");
+            var memoryBar = new Grid { Height = 5, Background = Brush(lightTheme ? "#E4E3ED" : "#3A3B4B") };
+            for (var i = 0; i < 3; i++)
+                memoryBar.ColumnDefinitions.Add(new ColumnDefinition());
+            var launcherSegment = new Border { Background = Brush(PrimaryColor) };
+            var gameSegment = new Border { Background = Brush(PrimaryColor), Opacity = 0.5 };
+            Grid.SetColumn(gameSegment, 1);
+            memoryBar.Children.Add(launcherSegment);
+            memoryBar.Children.Add(gameSegment);
+            var cpuBar = new ProgressBar { Maximum = 100, Height = 5, MinHeight = 5, Foreground = Brush(PrimaryColor) };
+            stack.Children.Add(memoryDetails);
+            stack.Children.Add(memoryBar);
+            stack.Children.Add(cpu);
+            stack.Children.Add(cpuBar);
+            void Update()
+            {
+                var physical = LauncherPlatform.Current.PhysicalMemory();
+                var total = physical?.TotalMb ?? 0;
+                var launcher = Environment.WorkingSet / 1048576d;
+                var budget = GameMemory.Resolve(store.Config.Settings, physical);
+                var unavailable = Ui("Unavailable");
+                var totalValue = total > 0 ? $"{total:N0} MiB" : unavailable;
+                var usedValue = physical is { TotalMb: > 0 } memory
+                    ? $"{Math.Clamp(memory.TotalMb - memory.AvailableMb, 0, total):N0} MiB"
+                    : unavailable;
+                SetMemoryLabel(totalLabel, $"{Ui("System memory")}: {totalValue}");
+                SetMemoryLabel(usedLabel, $"{Ui("Used system memory")}: {usedValue}");
+                SetMemoryLabel(launcherLabel, $"{Ui("Launcher memory")}: {launcher:N0} MiB");
+                SetMemoryLabel(budgetLabel, $"{Ui("Game memory budget")}: {budget:N0} MiB");
+
+                // 总内存是整条的容量，启动器实际占用与游戏预算依次填充。
+                // The full track represents physical memory, with segments for launcher usage and game budget.
+                var launcherShare = total > 0 ? Math.Clamp(launcher / total, 0, 1) : 0;
+                var gameShare = total > 0 ? Math.Clamp((double)budget / total, 0, 1 - launcherShare) : 0;
+                memoryBar.ColumnDefinitions[0].Width = new GridLength(launcherShare, GridUnitType.Star);
+                memoryBar.ColumnDefinitions[1].Width = new GridLength(gameShare, GridUnitType.Star);
+                memoryBar.ColumnDefinitions[2].Width = new GridLength(1 - launcherShare - gameShare, GridUnitType.Star);
                 var usage = GetSystemCpuLoad();
-                if (usage < 0)
-                    usage = 0;
-                // 指数移动平均平滑：过滤采样瞬时 0 值和跳变，使数值与条形自然过渡。
-                smoothCpu = smoothCpu * 0.7 + Math.Min(usage, 100) * 0.3;
-                smoothMemory = smoothMemory * 0.7 + GetSystemMemoryLoad() * 0.3;
-                processMemory.Text =
-                    $"{Ui("Launcher memory")}: {process.WorkingSet64 / 1024 / 1024:N0} MB";
-                SetProgress(processMemoryBar, MemoryFraction(latest, process));
-                processCpu.Text = $"{Ui("CPU usage")}: {smoothCpu:N1}%";
-                SetProgress(processCpuBar, smoothCpu / 100.0);
-                systemMemory.Text = $"{Ui("System memory")}: {smoothMemory:N0}%";
-            };
-            homePerformanceTimer.Start();
+                cpuBar.Value = Math.Max(0, usage);
+                cpu.Text = usage >= 0
+                    ? $"{Ui("CPU usage")}: {usage:N1}%"
+                    : $"{Ui("CPU usage")}: {Ui("Unavailable")}";
+            }
+
+            Update();
+            homePerformanceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            homePerformanceTimer.Tick += (_, _) => Update();
+            UpdateHomePerformanceTimer();
         }
         else if (placement.Id == "note")
         {

@@ -331,6 +331,10 @@ public sealed partial class MainWindow
         }
         else
             backgroundWork.Add(backgroundKey, (work, cancellation));
+        // 前台或后台任务存在时才定时刷新进度。
+        // Poll progress only while foreground or background work is active.
+        if (!taskViewTimer.IsRunning)
+            taskViewTimer.Start();
 
         try
         {
@@ -399,6 +403,8 @@ public sealed partial class MainWindow
             }
             else
                 backgroundWork.Remove(backgroundKey);
+            if (activeWork == null && backgroundWork.Count == 0)
+                taskViewTimer.Stop();
             UpdateFrpcStatus();
             RefreshTaskMetrics();
             if (TaskDrawer.IsPaneOpen)

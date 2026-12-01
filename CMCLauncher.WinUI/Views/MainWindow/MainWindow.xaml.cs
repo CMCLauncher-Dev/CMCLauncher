@@ -359,7 +359,7 @@ public sealed partial class MainWindow : Window
         // and the live log view, keeping the UI thread responsive.
         runtimeLogTimer.Interval = TimeSpan.FromMilliseconds(150);
         runtimeLogTimer.Tick += (_, _) => FlushRuntimeLogs();
-        runtimeLogTimer.Start();
+        runtimeLogTimer.IsRepeating = false;
         RuntimeLog.Written += RuntimeLogWritten;
 
         // --- Drag-and-drop modpack import handlers ---
@@ -516,7 +516,6 @@ public sealed partial class MainWindow : Window
         taskViewTimer = DispatcherQueue.CreateTimer();
         taskViewTimer.Interval = TimeSpan.FromMilliseconds(200);
         taskViewTimer.Tick += (_, _) => RefreshTaskMetrics();
-        taskViewTimer.Start();
 
         // --- Download progress with stale-result guard ---
         // Capture the task/work/phase at callback time; if the task has ended or
@@ -571,6 +570,7 @@ public sealed partial class MainWindow : Window
             debugWindow = null;
             updateLifetime.Cancel();
             statsTimer?.Stop();
+            homePerformanceTimer?.Stop();
             RuntimeLog.Written -= RuntimeLogWritten;
             runtimeLogTimer.Stop();
             core.DebugLog -= RuntimeLog.Debug;
@@ -647,10 +647,15 @@ public sealed partial class MainWindow : Window
     {
         lock (runtimeLogGate)
         {
+            // 首条待处理日志触发一次延迟刷新，后续日志合并到同一批。
+            // The first pending line schedules a delayed flush for the whole batch.
+            var scheduleFlush = pendingRuntimeLogs.Count == 0;
             // The file keeps every line; only the live view drops old lines during a flood.
             pendingRuntimeLogs.Enqueue(line.Length > 16_000 ? line[^16_000..] : line);
             while (pendingRuntimeLogs.Count > 500)
                 pendingRuntimeLogs.Dequeue();
+            if (scheduleFlush)
+                DispatcherQueue.TryEnqueue(() => runtimeLogTimer.Start());
         }
     }
 
@@ -816,6 +821,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += (sender, args) =>
         {
             var state = (sender.Presenter as OverlappedPresenter)?.State;
+            UpdateHomePerformanceTimer();
             if (
                 !args.DidSizeChange && !args.DidPositionChange && !args.DidPresenterChange
                 && state == observedWindowState

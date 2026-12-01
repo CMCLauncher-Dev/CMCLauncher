@@ -106,7 +106,15 @@ public static class GameMemory
     {
         if (!settings.AutoMemory)
             return Math.Clamp(settings.MemoryMb, 512, 65536);
-        var memory = LauncherPlatform.Current.PhysicalMemory();
+        return Resolve(settings, LauncherPlatform.Current.PhysicalMemory());
+    }
+
+    // 复用调用方的内存采样，保持预览与启动时使用同一套分配规则。
+    // Reuse the caller's memory sample while applying the same budget rules as game launch.
+    public static int Resolve(Settings settings, (long TotalMb, long AvailableMb)? memory)
+    {
+        if (!settings.AutoMemory)
+            return Math.Clamp(settings.MemoryMb, 512, 65536);
         return memory is { } value
             ? Calculate(value.TotalMb, value.AvailableMb, Environment.Is64BitOperatingSystem)
             : 2048;

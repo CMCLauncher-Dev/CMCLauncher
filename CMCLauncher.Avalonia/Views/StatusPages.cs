@@ -67,11 +67,10 @@ public sealed partial class MainWindow
                 line
             );
         }
-        void Draw(global::Avalonia.Controls.Shapes.Polyline line, IEnumerable<double> samples)
+        void Draw(global::Avalonia.Controls.Shapes.Polyline line, Queue<double> samples)
         {
-            var points = samples.TakeLast(60).ToArray();
             line.Points = new Points(
-                points.Select(
+                samples.Select(
                     (value, index) => new Point(index * 600d / 59, 100 - Math.Clamp(value, 0, 100))
                 )
             );
@@ -98,19 +97,33 @@ public sealed partial class MainWindow
         var networkDown = T(Ui("Unavailable"));
         var networkUp = T(Ui("Unavailable"));
         var graphicsHistory = new Dictionary<string, Queue<double>>(StringComparer.Ordinal);
+        // 复用显卡行和图表，避免每次采样都重建控件。
+        // Reuse GPU rows and charts across samples to avoid rebuilding controls.
+        var gpuRows = new List<(TextBlock Name, TextBlock Usage, Control Chart, global::Avalonia.Controls.Shapes.Polyline Line)>();
+        var noGraphics = T("GPU telemetry is unavailable on this host.");
+        graphics.Children.Add(noGraphics);
         void Update()
         {
             cpu.Text = telemetry.Cpu is double load ? $"{load:N1}%" : Ui("Unavailable");
             memory.Text = telemetry.Memory.Length > 0 ? telemetry.Memory : Ui("Unavailable");
             Draw(cpuTrend.Line, telemetry.History);
             Draw(memoryTrend.Line, telemetry.MemoryHistory);
-            graphics.Children.Clear();
-            foreach (var gpu in telemetry.Graphics)
+            noGraphics.IsVisible = telemetry.Graphics.Count == 0;
+            for (var i = 0; i < telemetry.Graphics.Count; i++)
             {
-                var panel = Stack(
-                    T(gpu.Name, 15, true),
-                    T(gpu.Usage >= 0 ? $"{gpu.Usage:N1}%" : Ui("Unavailable"))
-                );
+                var gpu = telemetry.Graphics[i];
+                if (i == gpuRows.Count)
+                {
+                    var trend = Trend();
+                    var name = T("", 15, true);
+                    var usage = T("");
+                    graphics.Children.Add(Stack(name, usage, trend.View));
+                    gpuRows.Add((name, usage, trend.View, trend.Line));
+                }
+                var row = gpuRows[i];
+                row.Name.Text = gpu.Name;
+                row.Usage.Text = gpu.Usage >= 0 ? $"{gpu.Usage:N1}%" : Ui("Unavailable");
+                row.Chart.IsVisible = gpu.Usage >= 0;
                 if (gpu.Usage >= 0)
                 {
                     if (!graphicsHistory.TryGetValue(gpu.Name, out var history))
@@ -118,14 +131,14 @@ public sealed partial class MainWindow
                     history.Enqueue(gpu.Usage);
                     while (history.Count > 60)
                         history.Dequeue();
-                    var trend = Trend();
-                    Draw(trend.Line, history);
-                    panel.Children.Add(trend.View);
+                    Draw(row.Line, history);
                 }
-                graphics.Children.Add(panel);
             }
-            if (telemetry.Graphics.Count == 0)
-                graphics.Children.Add(T("GPU telemetry is unavailable on this host."));
+            while (gpuRows.Count > telemetry.Graphics.Count)
+            {
+                graphics.Children.RemoveAt(graphics.Children.Count - 1);
+                gpuRows.RemoveAt(gpuRows.Count - 1);
+            }
             Draw(diskTrend.Line, telemetry.DiskHistory);
             if (telemetry.Network is { } network)
             {

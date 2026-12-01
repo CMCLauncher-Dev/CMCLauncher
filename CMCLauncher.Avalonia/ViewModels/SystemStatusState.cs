@@ -19,7 +19,7 @@ namespace CMCLauncher.Avalonia.ViewModels;
 /// Lifecycle: call <see cref="Start"/> to begin sampling; call <see cref="Stop"/> or <see cref="Dispose"/> to stop.
 /// Repeatedly calling <see cref="Start"/> will not start a second sampling loop.
 /// </remarks>
-public sealed class SystemStatusState : IDisposable
+public sealed class SystemStatusState(bool detailed = true) : IDisposable
 {
     /// <summary>采样循环的取消源（null 表示未启动）。</summary>
     /// <summary>Cancellation source for the sampling loop (null means not started).</summary>
@@ -56,6 +56,8 @@ public sealed class SystemStatusState : IDisposable
     /// <summary>采样数据更新事件（每次采样完成后触发，UI 订阅以刷新显示）。</summary>
     /// <summary>Sampling data updated event (fired after each sampling completes; the UI subscribes to refresh its display).</summary>
     public event Action? Updated;
+
+    public (long TotalMb, long AvailableMb)? PhysicalMemory { get; private set; }
 
     /// <summary>
     /// 启动系统状态采样循环（每秒采样一次）。
@@ -122,7 +124,9 @@ public sealed class SystemStatusState : IDisposable
                 // GPU 采样（验证模式下跳过，减少干扰）
                 // GPU sampling (skipped in verification mode to reduce interference).
                 IReadOnlyList<GraphicsUsage>? graphics = null;
-                if (!verification)
+                // 首页只需要 CPU 和内存，完整统计页才查询 GPU。
+                // The home card needs CPU and memory only. GPU probing belongs to the full dashboard.
+                if (detailed && !verification)
                     try
                     {
                         graphics = await LauncherPlatform.Current.Graphics(cachePath, ct);
@@ -139,6 +143,12 @@ public sealed class SystemStatusState : IDisposable
                     // 更新 CPU 使用率并记录历史（最多保留 60 个采样点）
                     // Updates CPU usage and records history (retains at most 60 sample points).
                     Cpu = cpu;
+                    PhysicalMemory = memory;
+                    if (!detailed)
+                    {
+                        Updated?.Invoke();
+                        return;
+                    }
                     if (cpu.HasValue)
                         History.Enqueue(cpu.Value);
                     while (History.Count > 60)

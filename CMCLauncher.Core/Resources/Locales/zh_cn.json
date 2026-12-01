@@ -2285,6 +2285,7 @@
     "Device code copied automatically. Paste it in your browser to continue.": "设备代码已自动复制，请在浏览器中粘贴并提交。",
     "Available system memory": "设备可用内存",
     "System memory": "设备总内存",
+    "Used system memory": "设备已用内存",
     "Settings": "设置",
     "Set folder": "设置文件夹",
     "Detection failed: ": "识别失败：",
