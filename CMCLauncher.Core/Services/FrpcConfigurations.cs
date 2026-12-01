@@ -1,22 +1,39 @@
+// ============================================================================
+// frpc 配置管理：保存、列出、导入、新建与保存 frpc 的 INI/TOML 配置文件。
+// 所有配置都存放在受管根目录下，导入采用暂存目录 + 原子移动，避免损坏。
+//
+// frpc configuration management: saving, listing, importing, creating, and
+// persisting frpc INI/TOML configuration files. All configurations live under
+// a managed root directory; imports use a staging directory plus an atomic
+// move to avoid corruption.
+// ============================================================================
+
 using System.Text;
 
 namespace CMCLauncher;
 
 // 一个已保存的 frpc 配置：相对名称（用于显示）与完整路径。
+// A saved frpc configuration: relative name (for display) and full path.
 public sealed record FrpcConfiguration(string Name, string Path)
 {
     public override string ToString() => Name;
 }
 
 // 每次导入使用独立目录；目录导入同时保留 includes、证书等相对引用。
+// Each import uses its own directory; directory imports also preserve relative
+// references such as includes and certificates.
 public sealed class FrpcConfigurations(string root)
 {
+    // 受管配置根目录（完整路径）。
+    // Managed configuration root directory (full path).
     public string Root { get; } = System.IO.Path.GetFullPath(root);
 
     // 单个配置文件的最大字节数（2 MB）。
+    // Maximum byte size of a single configuration file (2 MB).
     const int MaxConfigBytes = 2 * 1024 * 1024;
 
     // 是否为受支持的配置文件扩展名（.ini / .toml）。
+    // Whether the path has a supported configuration file extension (.ini / .toml).
     static bool Supported(string path) =>
         new[] { ".ini", ".toml" }.Contains(
             System.IO.Path.GetExtension(path),
@@ -24,6 +41,8 @@ public sealed class FrpcConfigurations(string root)
         );
 
     // 递归列出根目录下所有受支持的配置文件（跳过符号链接与 .import- 暂存目录）。
+    // Recursively lists all supported configuration files under the root
+    // (skipping symbolic links and .import- staging directories).
     public List<FrpcConfiguration> List()
     {
         if (!Directory.Exists(Root))
@@ -50,6 +69,8 @@ public sealed class FrpcConfigurations(string root)
     }
 
     // 校验路径位于受管根目录内且为受支持的配置文件，返回完整路径。
+    // Validates that the path is inside the managed root and is a supported
+    // configuration file, returning the full path.
     public string Owned(string path)
     {
         var full = Store.SafePath(
@@ -62,6 +83,7 @@ public sealed class FrpcConfigurations(string root)
     }
 
     // 判断路径是否位于受管根目录内。
+    // Whether the path is inside the managed root directory.
     public bool Contains(string path) =>
         System
             .IO.Path.GetFullPath(path)
@@ -71,6 +93,7 @@ public sealed class FrpcConfigurations(string root)
             );
 
     // 读取配置文件文本（限制 2 MB）。
+    // Reads the configuration file text (limited to 2 MB).
     public async Task<string> Read(string path)
     {
         path = Owned(path);
@@ -80,6 +103,8 @@ public sealed class FrpcConfigurations(string root)
     }
 
     // 生成不冲突的目录名：重名时追加 " (2)"、" (3)" 等序号。
+    // Generates a non-conflicting directory name: appends " (2)", " (3)", etc.
+    // when the name already exists.
     string UniqueDirectory(string name)
     {
         if (
@@ -102,6 +127,10 @@ public sealed class FrpcConfigurations(string root)
 
     // 导入单个配置文件或整个配置目录：先复制到 .import- 暂存目录，成功后原子移动；
     // 保留 includes、证书等相对引用，限制 64 MB / 2000 文件。
+    // Imports a single configuration file or an entire configuration directory:
+    // copies into a .import- staging directory first, then moves atomically on
+    // success; preserves relative references such as includes and certificates,
+    // limited to 64 MB / 2000 files.
     public async Task<List<FrpcConfiguration>> Import(string source, CancellationToken ct)
     {
         source = System.IO.Path.GetFullPath(source);
@@ -195,6 +224,8 @@ public sealed class FrpcConfigurations(string root)
     }
 
     // 新建一个配置：在独立目录下写入 frpc.ini / frpc.toml。
+    // Creates a new configuration: writes frpc.ini / frpc.toml into its own
+    // directory.
     public async Task<FrpcConfiguration> Create(
         string name,
         string format,
@@ -223,6 +254,7 @@ public sealed class FrpcConfigurations(string root)
     }
 
     // 校验配置文本非空且不超过 2 MB。
+    // Validates that the configuration text is non-empty and at most 2 MB.
     static void ValidateText(string text)
     {
         if (string.IsNullOrWhiteSpace(text) || Encoding.UTF8.GetByteCount(text) > MaxConfigBytes)
@@ -230,10 +262,14 @@ public sealed class FrpcConfigurations(string root)
     }
 
     // WinUI TextBox 会返回单独的 CR；落盘时补齐 CRLF，不改动字符串里的字面量 \\r / \\n。
+    // WinUI TextBox returns lone CR characters; normalizes to CRLF before
+    // writing to disk without touching literal \\r / \\n sequences in the text.
     static string EditorLineEndings(string text) =>
         text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
 
     // 保存配置：先写临时文件再原子替换，避免写一半损坏原文件。
+    // Saves the configuration: writes a temporary file first, then replaces the
+    // original atomically to avoid corruption from a partial write.
     public async Task Save(string path, string text, CancellationToken ct)
     {
         path = Owned(path);

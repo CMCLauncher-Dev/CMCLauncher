@@ -1,7 +1,14 @@
+// ============================================================================
+// 首页卡片布局：管理卡片（account/game/performance/note/news）的排序。
+//
+// Home card layout: manages the ordering of cards
+// (account/game/performance/note/news).
+// ============================================================================
+
 namespace CMCLauncher;
 
-// Home card layout: manages the ordering of cards (account/game/performance/note/news).
 // 首页卡片布局：管理卡片（account/game/performance/note/news）的排序。
+// Home card layout: manages the ordering of cards (account/game/performance/note/news).
 public static class HomeCardLayout
 {
     /// <summary>

@@ -1,3 +1,14 @@
+// ============================================================================
+// frpc（frp 客户端）管理器：负责 frp 客户端的下载、安装、校验、启动与停止。
+// 发布元数据优先走 GitHub API，失败时回退到官方 releases 网页，再回退到本地缓存；
+// 所有操作经 gate 串行化以避免并发冲突。
+//
+// frpc (frp client) manager: downloads, installs, verifies, starts, and stops
+// the frp client. Release metadata prefers the GitHub API, falls back to the
+// official releases web page, then to the local cache; all operations are
+// serialized through a gate to avoid concurrency conflicts.
+// ============================================================================
+
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -8,10 +19,16 @@ namespace CMCLauncher;
 
 // 一个 frp 客户端发行版的元数据：版本号、官方下载地址、SHA-256 校验和与文件大小。
 // 下载前用 Url/Sha256/Size 三重校验，防止篡改或不完整的包。
+// Metadata for one frp client release: version, official download URL,
+// SHA-256 checksum, and file size. The Url/Sha256/Size triple is validated
+// before download to prevent tampered or incomplete packages.
 public sealed record FrpcRelease(string Version, string Url, string Sha256, long Size);
 
 // 一页 frp 客户端版本列表。Source 标记数据来源（"api" 走 GitHub API，"web" 走
 // 官方 releases 网页解析），IsCached 表示该页来自本地缓存而非实时请求。
+// One page of frp client versions. Source marks the data origin ("api" via the
+// GitHub API, "web" via parsing the official releases page); IsCached indicates
+// the page came from the local cache rather than a live request.
 public sealed record FrpcReleasePage(
     string[] Versions,
     bool HasMore,
@@ -21,6 +38,11 @@ public sealed record FrpcReleasePage(
 
 // frpc 的配置解析交给官方客户端；工作目录保持为配置所在目录，兼容 includes 和证书相对路径。
 // 负责 frp 客户端的下载、安装、校验、启动与停止，所有操作经 gate 串行化以避免并发冲突。
+// frpc configuration parsing is delegated to the official client; the working
+// directory stays as the configuration's directory for compatibility with
+// relative includes and certificate paths. Responsible for downloading,
+// installing, verifying, starting, and stopping the frp client; all operations
+// are serialized through a gate to avoid concurrency conflicts.
 public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
 {
     readonly SemaphoreSlim gate = new(1, 1);
@@ -30,7 +52,10 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     bool disposed;
     public event Action<string>? Output;
     public event Action? Changed;
+
     // frpc 客户端安装根目录（非 Windows x64 时按平台/架构分子目录）。
+    // frpc client installation root (subdivided by platform/architecture on
+    // non-Windows x64).
     public string Root =>
         Store.SafePath(
             store.Root,
@@ -42,7 +67,9 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
                         : "/" + MinecraftPlatform.OsName + "-" + MinecraftPlatform.Architecture
                 )
         );
+
     // frpc 进程是否正在运行。
+    // Whether the frpc process is currently running.
     public bool Running
     {
         get
@@ -57,26 +84,36 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
             }
         }
     }
+
     // 最近一次进程退出码。
+    // The most recent process exit code.
     public int? ExitCode { get; private set; }
+
     // 当前运行使用的配置文件路径。
+    // Path of the configuration file used by the current run.
     public string? ActiveConfig { get; private set; }
+
     // 当前运行使用的客户端版本号。
+    // Client version used by the current run.
     public string? ActiveVersion { get; private set; }
 
     // 合法版本号格式（允许前导 v）。
+    // Valid version number format (leading v allowed).
     static readonly Regex VersionPattern = new(@"^v?\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
 
     // 规范化版本号（去掉前导 v），非法则抛异常。
+    // Normalizes a version number (strips the leading v); throws if invalid.
     public static string Version(string value) =>
         VersionPattern.IsMatch(value)
             ? value.TrimStart('v')
             : throw new IOException("Invalid Frp Client version (example: 0.71.1).");
 
     // 当前平台的 frpc 可执行文件名。
+    // frpc executable file name for the current platform.
     static string ClientName => MinecraftPlatform.OsName == "windows" ? "frpc.exe" : "frpc";
 
     // 构造当前平台对应的 GitHub 发布资产文件名。
+    // Builds the GitHub release asset file name for the current platform.
     static string AssetName(string version)
     {
         var os = MinecraftPlatform.OsName switch
@@ -96,10 +133,12 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 指定版本 frpc 可执行文件的完整路径。
+    // Full path of the frpc executable for the given version.
     public string Executable(string version) =>
         Store.SafePath(Root, Version(version) + "/" + ClientName);
 
     // 列出已安装的客户端版本（按版本号降序）。
+    // Lists installed client versions (descending by version number).
     public string[] Installed() =>
         Directory.Exists(Root)
             ? Directory
@@ -112,6 +151,7 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
             : [];
 
     // 删除指定版本的客户端（运行中时禁止删除）。
+    // Removes the client of the given version (deletion is forbidden while running).
     public async Task Remove(string version, CancellationToken ct = default)
     {
         await gate.WaitAsync(ct);
@@ -124,6 +164,7 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
             var target = Store.SafePath(Root, Version(version));
             if (!Directory.Exists(target))
                 return;
+            // 递归删除前校验每个条目（包括目录联接），防止越界删除。
             // Validate every entry before recursive removal, including directory junctions.
             void Validate(string directory)
             {
@@ -146,6 +187,9 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
 
     // 查找指定版本（或 latest）的发布元数据；
     // 优先 GitHub API，失败时回退到官方 releases 网页，再失败时读本地缓存。
+    // Finds release metadata for the given version (or latest);
+    // prefers the GitHub API, falls back to the official releases web page,
+    // then reads the local cache.
     public async Task<FrpcRelease> FindRelease(string version, CancellationToken ct)
     {
         _ = AssetName("0.0.0");
@@ -220,6 +264,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 通过 GitHub API 获取发布元数据（含 SHA-256 校验和与文件大小）。
+    // Fetches release metadata via the GitHub API (including SHA-256 checksum
+    // and file size).
     async Task<FrpcRelease> FindApiRelease(string version, CancellationToken ct)
     {
         var endpoint =
@@ -261,6 +307,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 分页获取可用版本列表；优先 API，回退到网页解析，再回退到缓存。
+    // Fetches the available version list by page; prefers the API, falls back
+    // to web page parsing, then to the cache.
     public async Task<FrpcReleasePage> Releases(int page, CancellationToken ct)
     {
         _ = AssetName("0.0.0");
@@ -301,6 +349,9 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 通过 GitHub API 分页获取版本列表（过滤 draft/prerelease，仅保留含当前平台资产的版本）。
+    // Fetches the version list by page via the GitHub API (filters out
+    // draft/prerelease, keeping only versions with assets for the current
+    // platform).
     async Task<FrpcReleasePage> ApiReleases(int page, CancellationToken ct)
     {
         var items =
@@ -338,9 +389,12 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // GitHub API 限流后的重试时间。
+    // Retry time after GitHub API rate limiting.
     DateTimeOffset apiRetryAfter;
 
     // 请求 GitHub API，处理 403/429 限流并记录重试时间。
+    // Requests the GitHub API, handling 403/429 rate limiting and recording
+    // the retry time.
     async Task<string> Api(string url, CancellationToken ct)
     {
         if (DateTimeOffset.UtcNow < apiRetryAfter)
@@ -385,6 +439,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 判断异常是否可触发回退逻辑（非取消且为网络/解析类异常）。
+    // Whether the exception can trigger fallback logic (not cancellation and
+    // is a network/parsing-type exception).
     static bool CanFallback(Exception ex, CancellationToken ct) =>
         !ct.IsCancellationRequested
         && ex
@@ -395,6 +451,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
                 or InvalidOperationException;
 
     // 解析官方 releases 网页获取版本列表（API 不可用时的回退方案）。
+    // Parses the official releases web page to get the version list (fallback
+    // when the API is unavailable).
     async Task<FrpcReleasePage> WebReleases(int page, CancellationToken ct)
     {
         var html = await core.Http.GetStringAsync(
@@ -413,9 +471,12 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 缓存文件路径。
+    // Cache file path.
     string CachePath(string key) => Store.SafePath(Root, "cache/" + key + ".json");
 
     // 将值写入本地缓存（失败仅记录日志，不中断主流程）。
+    // Writes a value to the local cache (failures are only logged and do not
+    // interrupt the main flow).
     async Task Cache<T>(string key, T value, CancellationToken ct)
     {
         try
@@ -432,6 +493,7 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 从本地缓存读取值；不存在或损坏时返回 null。
+    // Reads a value from the local cache; returns null if missing or corrupt.
     T? ReadCache<T>(string key)
         where T : class
     {
@@ -449,6 +511,7 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 校验 URL 是否为 GitHub 官方 frp 发布下载地址。
+    // Validates whether the URL is an official GitHub frp release download URL.
     static bool OfficialAsset(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri)
         && uri.Scheme == "https"
@@ -459,6 +522,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
         );
 
     // 下载并安装指定版本的 frpc 客户端（校验 SHA-256 与文件大小，原子移动到位）。
+    // Downloads and installs the frpc client of the given version (validates
+    // SHA-256 and file size, then moves into place atomically).
     public async Task Install(FrpcRelease release, CancellationToken ct)
     {
         _ = AssetName("0.0.0");
@@ -505,6 +570,9 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
         }
     }
 
+    // 将提取好的客户端目录原子发布到目标位置；失败时回滚旧版本。
+    // Atomically publishes the extracted client directory to the target
+    // location; rolls back to the old version on failure.
     void PublishClient(string client, string target)
     {
         string? incomplete = null;
@@ -527,6 +595,9 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
 
     // 从发布包中提取 frpc 可执行文件到目标目录；
     // Windows 只提取白名单文件（frpc.exe + LICENSE），非 Windows 校验 ELF/Mach-O 魔数。
+    // Extracts the frpc executable from the release archive into the target
+    // directory; on Windows only whitelisted files (frpc.exe + LICENSE) are
+    // extracted, on non-Windows the ELF/Mach-O magic bytes are validated.
     public static async Task ExtractClient(string zip, string destination, CancellationToken ct)
     {
         if (MinecraftPlatform.OsName != "windows")
@@ -582,6 +653,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
         if (executables.Length != 1 || executables[0].Length is < 2 or > 150_000_000)
             throw new IOException("Invalid Frp Client executable in archive.");
         // 不按归档路径解压，只提取白名单文件到固定位置，忽略 frps 和其他内容。
+        // Does not extract by archive path; only whitelisted files are written
+        // to fixed locations, ignoring frps and other content.
         Directory.CreateDirectory(destination);
         foreach (
             var entry in archive.Entries.Where(e =>
@@ -609,6 +682,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 校验配置文件路径（.ini/.toml 且存在），返回完整路径。
+    // Validates the configuration file path (.ini/.toml and existing),
+    // returning the full path.
     public static string Config(string path)
     {
         var full = Path.GetFullPath(path);
@@ -623,6 +698,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 构造 frpc 进程启动信息（工作目录为配置所在目录，verify 时加 verify 参数）。
+    // Builds the frpc process start info (working directory is the
+    // configuration's directory; adds the verify argument when verifying).
     public ProcessStartInfo StartInfo(string version, string config, bool verify = false)
     {
         _ = AssetName("0.0.0");
@@ -646,6 +723,7 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 验证配置文件是否合法（15 秒超时）。
+    // Verifies whether the configuration file is valid (15-second timeout).
     public async Task Verify(string version, string config, CancellationToken ct)
     {
         await gate.WaitAsync(ct);
@@ -662,6 +740,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 执行 frpc verify 子命令，非零退出码视为验证失败。
+    // Runs the frpc verify subcommand; a non-zero exit code is treated as
+    // verification failure.
     async Task VerifyCore(string version, string config, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
@@ -692,6 +772,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 启动 frpc 进程（先验证配置，再启动并观察输出）。
+    // Starts the frpc process (verifies the configuration first, then starts
+    // and observes the output).
     public async Task Start(string version, string config, CancellationToken ct)
     {
         await gate.WaitAsync(ct);
@@ -723,6 +805,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 观察子进程：读取 stdout/stderr 并等待退出，更新退出码。
+    // Observes the child process: reads stdout/stderr and waits for exit,
+    // updating the exit code.
     async Task Observe(Process child)
     {
         using var output = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -747,6 +831,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 逐行读取流并触发 Output 事件（单行截断 4096 字符）。
+    // Reads the stream line by line and raises the Output event (each line is
+    // truncated to 4096 characters).
     async Task Pump(StreamReader reader, CancellationToken ct)
     {
         while (await reader.ReadLineAsync().WaitAsync(ct) is { } line)
@@ -754,6 +840,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
     }
 
     // 脱敏输出：将 token/secret_key/password 等敏感值替换为 [REDACTED]。
+    // Redacts output: replaces sensitive values such as token/secret_key/
+    // password with [REDACTED].
     public static string CleanOutput(string line) =>
         Regex.Replace(
             line,
@@ -762,9 +850,11 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
         );
 
     // 触发 Output 事件（自动脱敏）。
+    // Raises the Output event (automatically redacted).
     void Emit(string line) => Output?.Invoke(CleanOutput(line));
 
     // 停止 frpc 进程并等待其退出。
+    // Stops the frpc process and waits for it to exit.
     public async Task Stop()
     {
         await gate.WaitAsync();
@@ -795,6 +885,8 @@ public sealed class FrpcManager(Store store, LauncherCore core) : IDisposable
         }
         catch (InvalidOperationException) { }
         // 保持 Process 句柄到异步输出读取结束；不影响窗口关闭。
+        // Keeps the Process handle until asynchronous output reading finishes;
+        // does not block window closing.
         _ = completion.ContinueWith(_ => process?.Dispose(), TaskScheduler.Default);
     }
 }
