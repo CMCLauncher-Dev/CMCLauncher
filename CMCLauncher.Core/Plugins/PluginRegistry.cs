@@ -1,21 +1,59 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 插件注册表客户端：从官方/自定义索引（GitHub raw）读取插件目录，
+// 支持 ETag 缓存与离线回退、HTTPS 强制校验、图标/Logo 资源加载
+// （Logo 校验为 32x32 PNG）、直连索引（DirectIndex）解析与
+// 插件元数据完整性校验。
+//
+// Plugin registry client: reads the plugin catalog from the official/
+// custom index (GitHub raw), with ETag caching and offline fallback,
+// enforced HTTPS validation, icon/logo asset loading (logos are
+// validated as 32x32 PNGs), direct index (DirectIndex) parsing, and
+// plugin metadata integrity validation.
+// ============================================================================
+
 using System.Net;
 using System.Text.Json;
 
 namespace CMCLauncher.Plugins;
 
+// 插件注册表客户端：负责索引读取、缓存、资源加载与校验。
+// Plugin registry client: responsible for index reading, caching, asset
+// loading, and validation.
 public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? index = null)
 {
+    // 官方插件索引地址。/ The official plugin index URL.
     public static readonly Uri OfficialIndex = new("https://raw.githubusercontent.com/CMCLauncher-Dev/CMCLauncher-Plugins/main/plugins/index.json");
+    // 旧版索引地址（兼容）。/ The legacy index URL (for compatibility).
     internal static readonly Uri LegacyIndex = new("https://raw.githubusercontent.com/CMCLauncher-Dev/CMCLauncher-Plugins/main/registry/index.json");
+    // 官方仓库 main 分支提交查询地址（用于固定快照版本）。
+    // The official repository main-branch commit query URL (used to pin
+    // the snapshot version).
     internal static readonly Uri OfficialRevision = new("https://api.github.com/repos/CMCLauncher-Dev/CMCLauncher-Plugins/commits/main");
+    // Git 提交 SHA 记录。/ The Git commit SHA record.
     private sealed record GitRevision(string Sha);
+    // 官方插件仓库地址。/ The official plugin repository URL.
     public static readonly Uri OfficialRepository = new("https://github.com/CMCLauncher-Dev/CMCLauncher-Plugins");
+    // JSON 序列化选项（Web 默认：camelCase）。
+    // JSON serialization options (Web defaults: camelCase).
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // 实际使用的索引地址（默认官方索引）。
+    // The index URL actually used (defaults to the official index).
     private readonly Uri source = index ?? OfficialIndex;
+    // 图标缓存（按路径去重，惰性加载）。
+    // Icon cache (deduplicated by path, lazily loaded).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<byte[]?>>> icons = new();
+    // 缓存条目：ETag 与响应体。/ Cache entry: the ETag and response body.
     private sealed record Cached(string? ETag, string Body);
+    // 目录快照：插件详情数组与是否离线（使用缓存）。
+    // Catalog snapshot: the plugin details array and whether it is
+    // offline (served from cache).
     public record Snapshot(PluginDetails[] Plugins, bool Offline);
 
+    // 将相对路径解析为索引下的资源 URI，并强制 HTTPS。
+    // Resolves a relative path to an asset URI under the index, enforcing
+    // HTTPS.
     public Uri AssetUri(string path)
     {
         var uri = new Uri(source, PluginFiles.Relative(path));
@@ -23,11 +61,19 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         return uri;
     }
 
+    // 读取插件图标（按路径缓存，惰性加载）。
+    // Reads a plugin icon (cached by path, lazily loaded).
     public Task<byte[]?> ReadIconAsync(string path) =>
         icons.GetOrAdd(path, key => new Lazy<Task<byte[]?>>(() => LoadIconAsync(key))).Value;
 
+    // Logo 缓存（按 URI 去重，惰性加载）。
+    // Logo cache (deduplicated by URI, lazily loaded).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Uri, Lazy<Task<byte[]?>>> logos = new();
 
+    // 读取插件 Logo：仅接受 32x32 的 PNG（校验 PNG 魔数、
+    // IHDR 块与宽高），否则返回 null。
+    // Reads a plugin logo: only accepts 32x32 PNGs (validates the PNG
+    // magic number, IHDR chunk, and dimensions), otherwise returns null.
     public Task<byte[]?> ReadLogoAsync(Uri uri) =>
         logos.GetOrAdd(uri, key => new Lazy<Task<byte[]?>>(async () =>
         {
@@ -42,9 +88,14 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             return bytes;
         })).Value;
 
+    // 加载图标资源。/ Loads an icon asset.
     private async Task<byte[]?> LoadIconAsync(string path)
         => await ReadAssetAsync(AssetUri(path), CancellationToken.None).ConfigureAwait(false);
 
+    // 读取资源：5 秒超时、强制 HTTPS、限制 512KB；
+    // 网络/IO 错误返回 null（资源加载失败不致命）。
+    // Reads an asset: 5-second timeout, enforced HTTPS, 512KB limit;
+    // network/IO errors return null (asset load failures are not fatal).
     private async Task<byte[]?> ReadAssetAsync(Uri uri, CancellationToken token)
     {
         try
@@ -66,6 +117,13 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         }
     }
 
+    // 读取插件目录快照：直连索引走 ReadDirectAsync；
+    // 常规索引先读索引再逐个读取插件详情，
+    // 已安装但不在索引中的插件标记为 Delisted。
+    // Reads the plugin catalog snapshot: the direct index goes through
+    // ReadDirectAsync; the regular index reads the index first, then each
+    // plugin detail; installed plugins missing from the index are marked
+    // as Delisted.
     public async Task<Snapshot> ReadAsync(CancellationToken cancellationToken, IEnumerable<string>? installedIds = null)
     {
         if (source.AbsolutePath.EndsWith("/plugins/index.json", StringComparison.Ordinal))
@@ -100,12 +158,21 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             }
             catch (IOException)
             {
-                // Historical detail may have disappeared from this Registry entirely.
+                // 历史详情可能已从该注册表完全消失。
+                // Historical detail may have disappeared from this Registry
+                // entirely.
             }
         }
         return new(details.ToArray(), offline);
     }
 
+    // 读取直连索引：官方索引先查询 main 分支最新提交 SHA
+    // 以固定快照版本，然后解析 DirectIndex 并逐个校验
+    // 插件元数据（info.json），组装 PluginDetails。
+    // Reads the direct index: for the official index, first queries the
+    // latest main-branch commit SHA to pin the snapshot version, then
+    // parses the DirectIndex and validates each plugin's metadata
+    // (info.json), assembling PluginDetails.
     private async Task<Snapshot> ReadDirectAsync(CancellationToken token)
     {
         var snapshotSource = source;
@@ -175,6 +242,14 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         return new(details.ToArray(), offline || cachedIndex);
     }
 
+    // 校验插件详情与索引条目的一致性：
+    // 模式版本、ID、名称/作者/描述/分类/图标/弃用标记、许可证、
+    // 发布版本（SemVer 合法、渠道合法、包与依赖完整、HTTPS、
+    // SHA-256 合法）。
+    // Validates the consistency between a plugin detail and its index
+    // entry: schema version, ID, name/author/description/category/icon/
+    // deprecated flag, license, and releases (valid SemVer, valid channel,
+    // complete packages and dependencies, HTTPS, valid SHA-256).
     private static void Validate(string id, PluginSummary? entry, PluginDetails item)
     {
         if (item.SchemaVersion != 1 || item.Id != id ||
@@ -214,12 +289,22 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         }
     }
 
+    // 强制 HTTPS：URI 必须为绝对 HTTPS 地址且不含用户信息。
+    // Enforces HTTPS: the URI must be an absolute HTTPS address without
+    // user information.
     internal static void RequireHttps(Uri? uri)
     {
         if (uri is not { IsAbsoluteUri: true, Scheme: "https" } || uri.UserInfo.Length != 0)
             throw new InvalidDataException("Plugin sources require HTTPS");
     }
 
+    // 带缓存的 JSON 读取：先尝试本地缓存（按 URI 的 SHA-256 命名），
+    // 再发起网络请求（12 秒超时、ETag 协商、4 大小限制）；
+    // 网络失败时回退到缓存（标记离线），无缓存则抛出 IOException。
+    // Cached JSON read: first tries the local cache (named by the URI's
+    // SHA-256), then makes a network request (12-second timeout, ETag
+    // negotiation, 4MB limit); on network failure falls back to the
+    // cache (marked offline), or throws IOException when no cache exists.
     private async Task<(T Data, bool Offline)> GetAsync<T>(Uri uri, Action<T> validate, CancellationToken token)
     {
         RequireHttps(uri);
@@ -227,6 +312,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         var file = Path.Combine(cacheDirectory, key + ".json");
         Cached? cache = null;
         T? cachedValue = default;
+        // 解析并校验响应体。/ Parses and validates the response body.
         T Parse(string body)
         {
             var value = JsonSerializer.Deserialize<T>(body, Json) ?? throw new InvalidDataException("Empty Registry response");
@@ -248,6 +334,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         }
 
         Exception? failure = null;
+        // 最多尝试 2 次网络请求。/ Up to 2 network request attempts.
         for (var attempt = 0; attempt < 2; attempt++)
         {
             try

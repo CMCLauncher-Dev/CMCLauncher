@@ -1,12 +1,35 @@
+// ============================================================================
+// 旗帜设计模型：染料、图案与图层，并生成 /give 命令。
+//
+// Banner design model: dyes, patterns and layers, plus generation of the
+// /give command for the resulting banner item.
+// ============================================================================
+
 namespace CMCLauncher;
 
+// 旗帜设计：维护底色与图案图层，支持撤销，并可导出为 /give 命令。
+// Banner design: maintains the base dye and pattern layers, supports undo,
+// and can be exported as a /give command.
 public sealed class BannerDesign
 {
+    // 染料条目：标识、显示名、颜色值与旧版数字 ID。
+    // Dye entry: id, display label, color value, and legacy numeric id.
     public sealed record Dye(string Id, string Label, string Color, int LegacyId);
+
+    // 图案条目：标识、显示名、旧版短 ID 与 SVG 几何路径。
+    // Pattern entry: id, display label, legacy short id, and SVG geometry path.
     public sealed record Pattern(string Id, string Label, string LegacyId, string Geometry);
+
+    // 图层：一个图案叠加一种染料。
+    // Layer: one pattern painted with one dye.
     public sealed record Layer(Pattern Pattern, Dye Dye);
+
+    // 旗帜最多可叠加的图案层数。
+    // Maximum number of pattern layers a banner can hold.
     public const int MaxLayers = 6;
 
+    // 全部可用染料（与游戏内染料颜色一致）。
+    // All available dyes (matching the in-game dye colors).
     public static IReadOnlyList<Dye> Dyes { get; } = Array.AsReadOnly(new Dye[]
     {
         new("white", "White", "#F1F1EA", 0), new("orange", "Orange", "#F9801D", 1),
@@ -19,6 +42,7 @@ public sealed class BannerDesign
         new("red", "Red", "#B02E26", 14), new("black", "Black", "#1D1D21", 15),
     });
 
+    // 原始图示几何，使用 100 × 200 视口，独立于游戏贴图。
     // Original diagram geometry in a 100 × 200 viewport, independent of game textures.
     public static IReadOnlyList<Pattern> Patterns { get; } = Array.AsReadOnly(new Pattern[]
     {
@@ -54,13 +78,32 @@ public sealed class BannerDesign
         new("border", "Border", "bo", "F0 M0,0 H100 V200 H0 Z M10,14 H90 V186 H10 Z"),
     });
 
+    // 当前图案图层列表（内部可变列表）。
+    // The current pattern layers (internal mutable list).
     readonly List<Layer> layers = new();
+
+    // 撤销历史栈：每次修改前压入（底色, 图层快照）。
+    // Undo history stack: each mutation pushes (base dye, layer snapshot).
     readonly Stack<(Dye Base, Layer[] Layers)> history = new();
+
+    // 创建空的旗帜设计（白色底色，无图案）。
+    // Creates an empty banner design (white base, no patterns).
     public BannerDesign() => Layers = layers.AsReadOnly();
+
+    // 旗帜底色染料。
+    // The base dye of the banner.
     public Dye Base { get; private set; } = Dyes[0];
+
+    // 当前图案图层（只读视图）。
+    // The current pattern layers (read-only view).
     public IReadOnlyList<Layer> Layers { get; }
+
+    // 是否可撤销。
+    // Whether an undo is available.
     public bool CanUndo => history.Count > 0;
 
+    // 设置底色染料（相同则忽略）。
+    /// <param name="dye">目标底色染料。/ The target base dye.</param>
     public void SetBase(Dye dye)
     {
         if (Base == dye)
@@ -69,6 +112,9 @@ public sealed class BannerDesign
         Base = dye;
     }
 
+    // 追加一个图案图层（达到上限则忽略）。
+    /// <param name="pattern">图案。/ The pattern to add.</param>
+    /// <param name="dye">染料。/ The dye to paint it with.</param>
     public void Add(Pattern pattern, Dye dye)
     {
         if (layers.Count >= MaxLayers)
@@ -77,6 +123,8 @@ public sealed class BannerDesign
         layers.Add(new(pattern, dye));
     }
 
+    // 移除指定索引的图层（索引越界则忽略）。
+    /// <param name="index">图层索引。/ The layer index to remove.</param>
     public void RemoveAt(int index)
     {
         if (index < 0 || index >= layers.Count)
@@ -85,6 +133,8 @@ public sealed class BannerDesign
         layers.RemoveAt(index);
     }
 
+    // 撤销上一次修改（无历史则忽略）。
+    // Undoes the last mutation (no-op when history is empty).
     public void Undo()
     {
         if (!history.TryPop(out var previous))
@@ -94,10 +144,17 @@ public sealed class BannerDesign
         layers.AddRange(previous.Layers);
     }
 
+    // 将当前状态压入撤销历史。
+    // Pushes the current state onto the undo history.
     void Remember() => history.Push((Base, layers.ToArray()));
 
+    // 生成 /give 命令。
+    // Generates the /give command for this banner.
+    /// <param name="legacy">true 使用旧版 NBT 格式，false 使用组件格式。/ true for the legacy NBT format, false for the component format.</param>
     public string GiveCommand(bool legacy) => $"/give @s minecraft:{Base.Id}_banner{ItemData(legacy)} 1";
 
+    // 生成旗帜图案数据片段（无图案时返回空字符串）。
+    // Builds the banner pattern data fragment (empty string when no layers).
     string ItemData(bool legacy)
     {
         if (layers.Count == 0)

@@ -1,12 +1,23 @@
+// ============================================================================
+// 致谢数据：贡献者与所依赖的开源项目列表。
+//
+// Acknowledgement data: lists of contributors and the open-source projects
+// this launcher depends on.
+// ============================================================================
+
 namespace CMCLauncher;
 
 // 致谢条目：名称、链接、图标文件名。
+// Acknowledgement entry: display name, URL, and icon file name.
 public sealed record Acknowledgement(string Name, string Url, string Image);
 
 // “关于”页面的致谢数据：贡献者与所依赖的开源项目。
+// Acknowledgement data for the "About" page: contributors and the
+// open-source projects this launcher depends on.
 public static class AboutAcknowledgements
 {
     // 项目贡献者列表。
+    // List of project contributors.
     public static IReadOnlyList<Acknowledgement> Contributors { get; } =
     [
         new("Ctoy", "https://github.com/com-in", "ctoy.png"),
@@ -14,6 +25,7 @@ public static class AboutAcknowledgements
     ];
 
     // 依赖的开源项目列表。
+    // List of open-source projects this launcher depends on.
     public static IReadOnlyList<Acknowledgement> Projects { get; } =
     [
         new(".NET", "https://github.com/dotnet/runtime", "dotnet.png"),
