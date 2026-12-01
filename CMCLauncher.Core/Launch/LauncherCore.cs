@@ -1,3 +1,12 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器网络与下载核心 — HTTP 客户端、代理探测、并发下载、版本解析
+//
+// Launcher network and download core — HTTP client, proxy probing,
+// concurrent downloads, and version resolution.
+// ============================================================================
+
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -10,13 +19,21 @@ using System.Xml.Linq;
 
 namespace CMCLauncher;
 
-// 启动器网络与下载核心 — HTTP 客户端、代理探测、并发下载、版本解析
+/// <summary>
+/// 启动器网络与下载核心 — HTTP 客户端、代理探测、并发下载、版本解析
+/// </summary>
+/// <summary>
+/// Launcher network and download core — HTTP client, proxy probing,
+/// concurrent downloads, and version resolution.
+/// </summary>
 public sealed partial class LauncherCore : IDisposable
 {
     readonly Store store;
     HttpClient http = new();
 
     // 事件：状态变更 / 原始日志 / 下载进度百分比 / 瞬时下载字节数
+    // Events: status change / raw log / download progress percentage /
+    // instantaneous download bytes
     public event Action<string>? Status;
     public event Action<string>? Log;
     public event Action<string>? DebugLog;
@@ -29,10 +46,27 @@ public sealed partial class LauncherCore : IDisposable
         .Select(_ => new SemaphoreSlim(1, 1))
         .ToArray();
 
+    /// <summary>
+    /// 获取下载并发数（限制在 1-256 之间）。
+    /// </summary>
+    /// <summary>
+    /// Gets the download concurrency (clamped between 1 and 256).
+    /// </summary>
+    /// <param name="settings">启动器设置。/ Launcher settings.</param>
+    /// <returns>并发数。/ The concurrency count.</returns>
     public static int DownloadConcurrency(Settings settings) =>
         Math.Clamp(settings.DownloadThreads, 1, 256);
 
-    // 并行下载 — 使用 Parallel.ForEachAsync 控制并发数
+    /// <summary>
+    /// 并行下载 — 使用 Parallel.ForEachAsync 控制并发数
+    /// </summary>
+    /// <summary>
+    /// Parallel download — uses Parallel.ForEachAsync to control concurrency.
+    /// </summary>
+    /// <param name="items">要下载的项目集合。/ The collection of items to download.</param>
+    /// <param name="download">下载回调。/ The download callback.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>完成所有下载的 Task。/ The Task that completes when all downloads finish.</returns>
     public Task DownloadMany<T>(
         IEnumerable<T> items,
         Func<T, CancellationToken, Task> download,
@@ -61,6 +95,15 @@ public sealed partial class LauncherCore : IDisposable
         );
     }
 
+    /// <summary>
+    /// 初始化启动器核心，配置网络或注入自定义 HTTP Handler。
+    /// </summary>
+    /// <summary>
+    /// Initializes the launcher core, configuring the network or injecting a
+    /// custom HTTP handler.
+    /// </summary>
+    /// <param name="store">存储实例。/ The store instance.</param>
+    /// <param name="handler">自定义 HTTP Handler（null 表示自动配置）。/ Custom HTTP handler (null for auto-configuration).</param>
     public LauncherCore(Store store, HttpMessageHandler? handler = null)
     {
         this.store = store;
@@ -74,7 +117,13 @@ public sealed partial class LauncherCore : IDisposable
         }
     }
 
-    // 根据用户代理设置重新配置 HTTP 客户端（代理地址、SSL 验证、User-Agent）
+    /// <summary>
+    /// 根据用户代理设置重新配置 HTTP 客户端（代理地址、SSL 验证、User-Agent）
+    /// </summary>
+    /// <summary>
+    /// Reconfigures the HTTP client based on user proxy settings (proxy
+    /// address, SSL verification, User-Agent).
+    /// </summary>
     public void ConfigureNetwork()
     {
         var selectedProxy = NetworkProxy.Create(store.Config.Settings) ?? new WebProxy();
@@ -104,9 +153,23 @@ public sealed partial class LauncherCore : IDisposable
         );
     }
 
+    /// <summary>
+    /// 获取底层 HTTP 客户端实例。
+    /// </summary>
+    /// <summary>
+    /// Gets the underlying HTTP client instance.
+    /// </summary>
     public HttpClient Http => http;
 
-    // 将 Mojang 官方游戏资源 URL 映射到 BMCLAPI 国内镜像地址。
+    /// <summary>
+    /// 将 Mojang 官方游戏资源 URL 映射到 BMCLAPI 国内镜像地址。
+    /// </summary>
+    /// <summary>
+    /// Maps Mojang official game resource URLs to BMCLAPI domestic mirror
+    /// addresses.
+    /// </summary>
+    /// <param name="uri">原始 URL。/ The original URL.</param>
+    /// <returns>映射后的 URL（非官方域名原样返回）。/ The mapped URL (non-official domains returned as-is).</returns>
     public static Uri BmclUrl(Uri uri)
     {
         if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
@@ -127,7 +190,13 @@ public sealed partial class LauncherCore : IDisposable
             : new Uri("https://bmclapi2.bangbang93.com" + prefix + uri.PathAndQuery);
     }
 
-    // BMCLAPI 镜像回退 Handler — 根据下载源策略在官方与镜像之间自动切换。
+    /// <summary>
+    /// BMCLAPI 镜像回退 Handler — 根据下载源策略在官方与镜像之间自动切换。
+    /// </summary>
+    /// <summary>
+    /// BMCLAPI mirror fallback handler — automatically switches between
+    /// official and mirror sources based on the download source policy.
+    /// </summary>
     sealed class BmclHandler(LauncherCore owner, HttpMessageHandler inner)
         : DelegatingHandler(inner)
     {
@@ -183,7 +252,13 @@ public sealed partial class LauncherCore : IDisposable
         }
     }
 
-    // 诊断日志 Handler — 记录每个 HTTP 请求的耗时、状态码和异常（仅调试模式启用）。
+    /// <summary>
+    /// 诊断日志 Handler — 记录每个 HTTP 请求的耗时、状态码和异常（仅调试模式启用）。
+    /// </summary>
+    /// <summary>
+    /// Diagnostic log handler — records the duration, status code, and
+    /// exceptions of each HTTP request (enabled only in debug mode).
+    /// </summary>
     sealed class DiagnosticHandler(LauncherCore owner, HttpMessageHandler inner)
         : DelegatingHandler(new BmclHandler(owner, inner))
     {
@@ -217,7 +292,13 @@ public sealed partial class LauncherCore : IDisposable
         }
     }
 
-    // 代理可达性感知的 HTTP Handler — 先用 TCP 探测代理是否可达，不可达时走直连
+    /// <summary>
+    /// 代理可达性感知的 HTTP Handler — 先用 TCP 探测代理是否可达，不可达时走直连
+    /// </summary>
+    /// <summary>
+    /// Proxy reachability-aware HTTP handler — first probes whether the proxy
+    /// is reachable via TCP; falls back to direct connection when unreachable.
+    /// </summary>
     sealed class ReachableProxyHandler(
         IWebProxy proxy,
         bool ignoreSslErrors,
@@ -322,7 +403,18 @@ public sealed partial class LauncherCore : IDisposable
         }
     }
 
-    // 创建底层传输 Handler — 配置连接池、SSL 证书验证、代理
+    /// <summary>
+    /// 创建底层传输 Handler — 配置连接池、SSL 证书验证、代理
+    /// </summary>
+    /// <summary>
+    /// Creates the underlying transport handler — configures connection pool,
+    /// SSL certificate validation, and proxy.
+    /// </summary>
+    /// <param name="proxy">代理实例。/ The proxy instance.</param>
+    /// <param name="useProxy">是否使用代理。/ Whether to use the proxy.</param>
+    /// <param name="ignoreSslErrors">是否忽略 SSL 错误。/ Whether to ignore SSL errors.</param>
+    /// <param name="blocked">证书被阻止时的回调。/ Callback when a certificate is blocked.</param>
+    /// <returns>配置好的 SocketsHttpHandler。/ The configured SocketsHttpHandler.</returns>
     static SocketsHttpHandler CreateTransportHandler(
         IWebProxy? proxy,
         bool useProxy,
@@ -342,7 +434,15 @@ public sealed partial class LauncherCore : IDisposable
         return handler;
     }
 
-    // 安全的 HTTPS GET 并解析 JSON — 强制 HTTPS、检查状态码
+    /// <summary>
+    /// 安全的 HTTPS GET 并解析 JSON — 强制 HTTPS、检查状态码
+    /// </summary>
+    /// <summary>
+    /// Safe HTTPS GET and parse JSON — enforces HTTPS and checks status code.
+    /// </summary>
+    /// <param name="url">HTTPS URL。/ The HTTPS URL.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>解析后的 JSON 节点。/ The parsed JSON node.</returns>
     public async Task<JsonNode> Json(string url, CancellationToken ct = default)
     {
         if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
@@ -353,7 +453,20 @@ public sealed partial class LauncherCore : IDisposable
             ?? throw new Exception("服务器返回空数据");
     }
 
-    // 文件下载 — 分块流式下载 + 哈希校验 + 进度事件 + .part 临时文件
+    /// <summary>
+    /// 文件下载 — 分块流式下载 + 哈希校验 + 进度事件 + .part 临时文件
+    /// </summary>
+    /// <summary>
+    /// File download — chunked streaming download + hash verification +
+    /// progress events + .part temporary file.
+    /// </summary>
+    /// <param name="url">下载 URL。/ The download URL.</param>
+    /// <param name="target">目标文件路径。/ The target file path.</param>
+    /// <param name="hash">期望的哈希值（null 表示不校验）。/ The expected hash (null for no verification).</param>
+    /// <param name="algorithm">哈希算法（默认 sha1）。/ The hash algorithm (default sha1).</param>
+    /// <param name="size">预期文件大小（null 表示未知）。/ The expected file size (null for unknown).</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>下载完成的 Task。/ The Task that completes when the download finishes.</returns>
     public Task Download(
         string url,
         string target,
@@ -389,11 +502,25 @@ public sealed partial class LauncherCore : IDisposable
         }
     }
 
-    // 获取 Minecraft 正式版 ID 列表
+    /// <summary>
+    /// 获取 Minecraft 正式版 ID 列表
+    /// </summary>
+    /// <summary>
+    /// Gets the list of Minecraft release version IDs.
+    /// </summary>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>正式版 ID 列表。/ The list of release version IDs.</returns>
     public async Task<List<string>> Versions(CancellationToken ct = default) =>
         (await VersionCatalog(ct)).Where(v => v.Category == "正式版").Select(v => v.Id).ToList();
 
-    // 获取完整的 Minecraft 版本目录（含快照）
+    /// <summary>
+    /// 获取完整的 Minecraft 版本目录（含快照）
+    /// </summary>
+    /// <summary>
+    /// Gets the complete Minecraft version catalog (including snapshots).
+    /// </summary>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>版本目录列表。/ The version catalog list.</returns>
     public async Task<List<GameRelease>> VersionCatalog(CancellationToken ct = default)
     {
         var manifest = await Json(
@@ -445,7 +572,17 @@ public sealed partial class LauncherCore : IDisposable
 
     static bool IsAssetIndex(JsonObject index) => index["objects"] is JsonObject;
 
-    // 获取 vanilla 版本 JSON（首次从 Mojang 下载并缓存）
+    /// <summary>
+    /// 获取 vanilla 版本 JSON（首次从 Mojang 下载并缓存）
+    /// </summary>
+    /// <summary>
+    /// Gets the vanilla version JSON (downloads from Mojang on first access
+    /// and caches it).
+    /// </summary>
+    /// <param name="id">版本 ID。/ The version ID.</param>
+    /// <param name="storage">存储目录。/ The storage directory.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>版本 JSON 节点。/ The version JSON node.</returns>
     async Task<JsonNode> Vanilla(string id, string storage, CancellationToken ct)
     {
         var file = Store.SafePath(storage, $"versions/{id}/{id}.json");
@@ -461,7 +598,16 @@ public sealed partial class LauncherCore : IDisposable
         return await DownloadMetadata(entry.S("url"), file, ct, entry.S("sha1"));
     }
 
-    // 合并父子版本 JSON — 用于加载器继承 vanilla 基版本的 libraries 和 arguments
+    /// <summary>
+    /// 合并父子版本 JSON — 用于加载器继承 vanilla 基版本的 libraries 和 arguments
+    /// </summary>
+    /// <summary>
+    /// Merges parent and child version JSON — used for loaders inheriting
+    /// the vanilla base version's libraries and arguments.
+    /// </summary>
+    /// <param name="parent">父版本 JSON。/ The parent version JSON.</param>
+    /// <param name="child">子版本 JSON。/ The child version JSON.</param>
+    /// <returns>合并后的 JSON 节点。/ The merged JSON node.</returns>
     public static JsonNode Merge(JsonNode parent, JsonNode child)
     {
         var merged = parent.DeepClone();
@@ -514,7 +660,18 @@ public sealed partial class LauncherCore : IDisposable
         return merged;
     }
 
-    // 递归解析版本继承链 — 沿 inheritsFrom 向上合并，防止循环
+    /// <summary>
+    /// 递归解析版本继承链 — 沿 inheritsFrom 向上合并，防止循环
+    /// </summary>
+    /// <summary>
+    /// Recursively resolves the version inheritance chain — merges upward
+    /// along inheritsFrom, preventing cycles.
+    /// </summary>
+    /// <param name="id">版本 ID。/ The version ID.</param>
+    /// <param name="storage">存储目录。/ The storage directory.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <param name="seen">已访问的版本 ID 集合（防止循环）。/ The set of visited version IDs (prevents cycles).</param>
+    /// <returns>解析后的完整版本 JSON。/ The resolved complete version JSON.</returns>
     public async Task<JsonNode> Resolve(
         string id,
         string storage,
@@ -531,7 +688,17 @@ public sealed partial class LauncherCore : IDisposable
             : version;
     }
 
-    // Entry points and loader arguments outrank incidental compatibility libraries.
+    /// <summary>
+    /// 识别版本档案中的加载器类型和版本。
+    /// 入口点和加载器参数优先于偶然的兼容性库。
+    /// </summary>
+    /// <summary>
+    /// Identifies the loader type and version in a version profile.
+    /// Entry points and loader arguments outrank incidental compatibility
+    /// libraries.
+    /// </summary>
+    /// <param name="profile">版本档案 JSON。/ The version profile JSON.</param>
+    /// <returns>加载器类型和版本（无法识别返回 null）。/ The loader type and version (null if unidentifiable).</returns>
     public static (string Loader, string? Version)? IdentifyLoader(JsonNode profile)
     {
         var main = profile.S("mainClass");
@@ -606,7 +773,14 @@ public sealed partial class LauncherCore : IDisposable
         return changed;
     }
 
-    // Recheck imported records locally; missing parents must never trigger network downloads at startup.
+    /// <summary>
+    /// 在本地重新检查导入的记录；缺失的父版本绝不应在启动时触发网络下载。
+    /// </summary>
+    /// <summary>
+    /// Rechecks imported records locally; missing parents must never trigger
+    /// network downloads at startup.
+    /// </summary>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
     public async Task RefreshImportedMetadata(CancellationToken ct = default)
     {
         var changed = false;
@@ -649,9 +823,26 @@ public sealed partial class LauncherCore : IDisposable
             await store.Save();
     }
 
-    // 导入实例解析本地继承链；新建 Fabric 实例则把加载器配置叠到原版配置上。
+    /// <summary>
+    /// 导入实例解析本地继承链；新建 Fabric 实例则把加载器配置叠到原版配置上。
+    /// </summary>
+    /// <summary>
+    /// Imported instances resolve the local inheritance chain; new Fabric
+    /// instances overlay the loader configuration onto the vanilla
+    /// configuration.
+    /// </summary>
     readonly SemaphoreSlim transferredLoaderGate = new(1, 1);
 
+    /// <summary>
+    /// 获取实例的完整版本档案（解析继承链、处理加载器配置）。
+    /// </summary>
+    /// <summary>
+    /// Gets the complete version profile for an instance (resolves the
+    /// inheritance chain and handles loader configuration).
+    /// </summary>
+    /// <param name="instance">游戏实例。/ The game instance.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>完整版本档案 JSON。/ The complete version profile JSON.</returns>
     public async Task<JsonNode> VersionFor(Instance instance, CancellationToken ct)
     {
         if (instance.HasTransferredRuntime)
@@ -768,7 +959,17 @@ public sealed partial class LauncherCore : IDisposable
         return Merge(version, profile);
     }
 
-    // 查询指定游戏版本的可用加载器构建列表（Fabric / Forge / NeoForge）。
+    /// <summary>
+    /// 查询指定游戏版本的可用加载器构建列表（Fabric / Forge / NeoForge）。
+    /// </summary>
+    /// <summary>
+    /// Queries the available loader build list for a specified game version
+    /// (Fabric / Forge / NeoForge).
+    /// </summary>
+    /// <param name="gameVersion">游戏版本号。/ The game version number.</param>
+    /// <param name="loader">加载器类型。/ The loader type.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>可用构建版本列表。/ The list of available build versions.</returns>
     public async Task<List<string>> LoaderBuilds(
         string gameVersion,
         string loader,
@@ -813,7 +1014,16 @@ public sealed partial class LauncherCore : IDisposable
             .ToList();
     }
 
-    // 根据加载器类型生成构建版本前缀，用于过滤 Maven 仓库中的版本列表。
+    /// <summary>
+    /// 根据加载器类型生成构建版本前缀，用于过滤 Maven 仓库中的版本列表。
+    /// </summary>
+    /// <summary>
+    /// Generates a build version prefix based on the loader type, used to
+    /// filter the version list in the Maven repository.
+    /// </summary>
+    /// <param name="gameVersion">游戏版本号。/ The game version number.</param>
+    /// <param name="loader">加载器类型。/ The loader type.</param>
+    /// <returns>版本前缀。/ The version prefix.</returns>
     public static string LoaderBuildPrefix(string gameVersion, string loader)
     {
         if (loader == "forge")
@@ -862,7 +1072,17 @@ public sealed partial class LauncherCore : IDisposable
             && !File.Exists(Path.Combine(directory, Path.GetFileName(directory) + ".json"));
     }
 
-    // 下载并运行 Forge/NeoForge 安装器，安装完成后更新实例的 VersionId 和 LoaderVersion。
+    /// <summary>
+    /// 下载并运行 Forge/NeoForge 安装器，安装完成后更新实例的 VersionId 和 LoaderVersion。
+    /// </summary>
+    /// <summary>
+    /// Downloads and runs the Forge/NeoForge installer; after installation,
+    /// updates the instance's VersionId and LoaderVersion.
+    /// </summary>
+    /// <param name="instance">游戏实例。/ The game instance.</param>
+    /// <param name="build">加载器构建版本。/ The loader build version.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>更新后的实例。/ The updated instance.</returns>
     public async Task<Instance> InstallLoader(Instance instance, string build, CancellationToken ct)
     {
         instance.StorageRoot ??= store.MinecraftRoot;
@@ -1027,7 +1247,19 @@ public sealed partial class LauncherCore : IDisposable
         );
     }
 
-    // 在本地 versions 目录中查找匹配指定加载器和构建的版本档案 ID。
+    /// <summary>
+    /// 在本地 versions 目录中查找匹配指定加载器和构建的版本档案 ID。
+    /// </summary>
+    /// <summary>
+    /// Finds the version profile ID matching the specified loader and build
+    /// in the local versions directory.
+    /// </summary>
+    /// <param name="storage">存储目录。/ The storage directory.</param>
+    /// <param name="loader">加载器类型。/ The loader type.</param>
+    /// <param name="gameVersion">游戏版本号。/ The game version number.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <param name="build">构建版本（null 表示不限制）。/ The build version (null for no restriction).</param>
+    /// <returns>版本档案 ID（未找到返回 null）。/ The version profile ID (null if not found).</returns>
     public static async Task<string?> FindLoaderProfile(
         string storage,
         string loader,
@@ -1104,8 +1336,19 @@ public sealed partial class LauncherCore : IDisposable
         return null;
     }
 
-    // 全新安装游戏：创建隔离实例 → 安装加载器（如需要）→ 下载游戏文件，失败时回滚清理。
-    // Only fresh installations own their destination; repairs and imported instances must never roll it back.
+    /// <summary>
+    /// 全新安装游戏：创建隔离实例 → 安装加载器（如需要）→ 下载游戏文件，失败时回滚清理。
+    /// 仅全新安装拥有其目标目录；修复和导入实例绝不应回滚。
+    /// </summary>
+    /// <summary>
+    /// Fresh game installation: creates an isolated instance → installs the
+    /// loader (if needed) → downloads game files, rolling back on failure.
+    /// Only fresh installations own their destination; repairs and imported
+    /// instances must never roll it back.
+    /// </summary>
+    /// <param name="instance">游戏实例。/ The game instance.</param>
+    /// <param name="build">加载器构建版本。/ The loader build version.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
     public async Task InstallNewGame(Instance instance, string build, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -1183,7 +1426,15 @@ public sealed partial class LauncherCore : IDisposable
         }
     }
 
-    // 下载游戏客户端 JAR、依赖库和资源文件到实例存储目录。
+    /// <summary>
+    /// 下载游戏客户端 JAR、依赖库和资源文件到实例存储目录。
+    /// </summary>
+    /// <summary>
+    /// Downloads the game client JAR, dependency libraries, and resource
+    /// files to the instance storage directory.
+    /// </summary>
+    /// <param name="instance">游戏实例。/ The game instance.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
     public async Task DownloadGame(Instance instance, CancellationToken ct)
     {
         var version = await VersionFor(instance, ct);
@@ -1291,7 +1542,16 @@ public sealed partial class LauncherCore : IDisposable
         }
     }
 
-    // 将合并后的完整版本档案写入实例目录，供后续启动时直接读取（无需再次解析继承链）。
+    /// <summary>
+    /// 将合并后的完整版本档案写入实例目录，供后续启动时直接读取（无需再次解析继承链）。
+    /// </summary>
+    /// <summary>
+    /// Writes the merged complete version profile to the instance directory
+    /// for direct reading on subsequent launches (no need to re-resolve the
+    /// inheritance chain).
+    /// </summary>
+    /// <param name="instance">游戏实例。/ The game instance.</param>
+    /// <param name="version">完整版本档案 JSON。/ The complete version profile JSON.</param>
     public async Task WriteIsolatedProfile(Instance instance, JsonNode version)
     {
         if (instance.ImportRoot != null)
@@ -1323,7 +1583,15 @@ public sealed partial class LauncherCore : IDisposable
         return profile;
     }
 
-    // 按清单顺序应用匹配规则，后面的规则可以覆盖前面的结果。
+    /// <summary>
+    /// 按清单顺序应用匹配规则，后面的规则可以覆盖前面的结果。
+    /// </summary>
+    /// <summary>
+    /// Applies matching rules in manifest order; later rules can override
+    /// earlier results.
+    /// </summary>
+    /// <param name="rules">规则 JSON 节点。/ The rules JSON node.</param>
+    /// <returns>是否允许。/ Whether it is allowed.</returns>
     public static bool Allowed(JsonNode? rules)
     {
         if (!rules.Items().Any())
@@ -1362,7 +1630,20 @@ public sealed partial class LauncherCore : IDisposable
         return $"{p[0].Replace('.', '/')}/{p[1]}/{p[2]}/{p[1]}-{p[2]}{(p.Length > 3 ? "-" + p[3] : "")}.{(format.Length > 1 ? format[1] : "jar")}";
     }
 
-    // 解压前检查条目类型和展开大小，目标路径仍统一交给 SafePath 校验。
+    /// <summary>
+    /// 解压前检查条目类型和展开大小，目标路径仍统一交给 SafePath 校验。
+    /// </summary>
+    /// <summary>
+    /// Checks entry types and extraction sizes before extracting; target
+    /// paths are still uniformly validated by SafePath.
+    /// </summary>
+    /// <param name="zip">ZIP 归档。/ The ZIP archive.</param>
+    /// <param name="target">目标目录。/ The target directory.</param>
+    /// <param name="prefix">路径前缀过滤。/ The path prefix filter.</param>
+    /// <param name="exclusions">排除的路径前缀。/ The excluded path prefixes.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <param name="enforceSizeLimits">是否强制大小限制。/ Whether to enforce size limits.</param>
+    /// <param name="include">包含过滤器。/ The include filter.</param>
     public static async Task Extract(
         ZipArchive zip,
         string target,
@@ -1409,6 +1690,20 @@ public sealed partial class LauncherCore : IDisposable
         }
     }
 
+    /// <summary>
+    /// 启动游戏：校验版本、匹配 Java、下载客户端/依赖/资源、构建启动参数、创建进程。
+    /// </summary>
+    /// <summary>
+    /// Launches the game: validates the version, matches Java, downloads
+    /// client/dependencies/resources, builds launch arguments, and creates
+    /// the process.
+    /// </summary>
+    /// <param name="instance">游戏实例。/ The game instance.</param>
+    /// <param name="account">游戏账户。/ The game account.</param>
+    /// <param name="credentials">认证凭据。/ The authentication credentials.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <param name="progress">进度报告。/ The progress reporter.</param>
+    /// <returns>游戏进程。/ The game process.</returns>
     public async Task<Process> Launch(
         Instance instance,
         Account account,
@@ -1724,7 +2019,15 @@ public sealed partial class LauncherCore : IDisposable
         return process;
     }
 
-    // 把用户配置的进程优先级应用到已启动的游戏进程；异常时忽略，不阻断启动。
+    /// <summary>
+    /// 把用户配置的进程优先级应用到已启动的游戏进程；异常时忽略，不阻断启动。
+    /// </summary>
+    /// <summary>
+    /// Applies the user-configured process priority to the launched game
+    /// process; exceptions are ignored and do not block the launch.
+    /// </summary>
+    /// <param name="process">游戏进程。/ The game process.</param>
+    /// <param name="setting">优先级设置。/ The priority setting.</param>
     static void ApplyPlayerPriority(Process process, string setting)
     {
         ProcessPriorityClass priority;
@@ -1768,7 +2071,26 @@ public sealed partial class LauncherCore : IDisposable
             : value;
     }
 
-    // 兼容新版 arguments 和旧版 minecraftArguments；未知占位符直接报错，避免传给游戏。
+    /// <summary>
+    /// 兼容新版 arguments 和旧版 minecraftArguments；未知占位符直接报错，避免传给游戏。
+    /// </summary>
+    /// <summary>
+    /// Compatible with both the new arguments format and the legacy
+    /// minecraftArguments; unknown placeholders throw an error to avoid
+    /// passing them to the game.
+    /// </summary>
+    /// <param name="version">版本档案 JSON。/ The version profile JSON.</param>
+    /// <param name="storage">存储目录。/ The storage directory.</param>
+    /// <param name="game">游戏目录。/ The game directory.</param>
+    /// <param name="natives">本地库目录。/ The natives directory.</param>
+    /// <param name="classpath">类路径列表。/ The classpath list.</param>
+    /// <param name="account">游戏账户。/ The game account.</param>
+    /// <param name="credentials">认证凭据。/ The authentication credentials.</param>
+    /// <param name="settings">启动器设置。/ Launcher settings.</param>
+    /// <param name="clientId">Microsoft 客户端 ID。/ The Microsoft client ID.</param>
+    /// <param name="clientJar">客户端 JAR 路径。/ The client JAR path.</param>
+    /// <param name="authenticationArguments">外部认证参数。/ The external authentication arguments.</param>
+    /// <returns>完整的启动参数列表。/ The complete launch argument list.</returns>
     public static List<string> BuildArguments(
         JsonNode version,
         string storage,
@@ -1929,7 +2251,15 @@ public sealed partial class LauncherCore : IDisposable
         return result;
     }
 
-    // 把用户输入的自定义 JVM 参数按空白拆分，尊重引号包裹的含空格项。
+    /// <summary>
+    /// 把用户输入的自定义 JVM 参数按空白拆分，尊重引号包裹的含空格项。
+    /// </summary>
+    /// <summary>
+    /// Splits user-input custom JVM arguments by whitespace, respecting
+    /// quote-wrapped items containing spaces.
+    /// </summary>
+    /// <param name="input">原始参数字符串。/ The raw argument string.</param>
+    /// <returns>拆分后的参数列表。/ The split argument list.</returns>
     public static List<string> SplitJvmArgs(string input)
     {
         var tokens = new List<string>();
@@ -1966,6 +2296,15 @@ public sealed partial class LauncherCore : IDisposable
         return tokens;
     }
 
+    /// <summary>
+    /// 运行 java -version 并解析主版本号。
+    /// </summary>
+    /// <summary>
+    /// Runs java -version and parses the major version number.
+    /// </summary>
+    /// <param name="executable">Java 可执行文件路径。/ The Java executable path.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>Java 主版本号。/ The Java major version number.</returns>
     public static async Task<int> InspectJava(string executable, CancellationToken ct)
     {
         var start = new ProcessStartInfo(executable, "-version")
