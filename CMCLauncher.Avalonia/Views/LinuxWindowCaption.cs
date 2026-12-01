@@ -12,6 +12,20 @@ public sealed partial class MainWindow
 {
     static readonly Uri LinuxLauncherIconUri = new("avares://CMCLauncher.Avalonia/assets/linux/cmclauncher.png");
     Control? linuxCaption;
+    readonly Border marketCaptionScrim = new()
+    {
+        Background = new SolidColorBrush(Color.FromArgb(153, 0, 0, 0)), IsVisible = false, IsHitTestVisible = false
+    };
+    readonly Border marketCaptionSurface = new()
+    {
+        IsVisible = false, IsHitTestVisible = false
+    };
+
+    private void SetMarketCaption(bool visible)
+    {
+        marketCaptionScrim.IsVisible = marketCaptionSurface.IsVisible = visible;
+        marketCaptionSurface.Background = drawerSurfaceBrush;
+    }
 
     void ApplyLinuxTitleBar()
     {
@@ -26,6 +40,10 @@ public sealed partial class MainWindow
     Control LinuxWindowCaption()
     {
         var caption = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto") };
+        Grid.SetColumnSpan(marketCaptionScrim, 4);
+        Grid.SetColumnSpan(marketCaptionSurface, 4);
+        caption.Children.Add(marketCaptionScrim);
+        caption.Children.Add(marketCaptionSurface);
         using var iconStream = AssetLoader.Open(LinuxLauncherIconUri);
         var logo = new Bitmap(iconStream);
         Closed += (_, _) => logo.Dispose();

@@ -45,6 +45,7 @@
     />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../CMCLauncher.Plugin.Abstractions/CMCLauncher.Plugin.Abstractions.csproj" />
     <ProjectReference
       Include="../CMCLauncher.Platform/Abstractions/CMCLauncher.Platform.Abstractions.csproj"
     />

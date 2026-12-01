@@ -7,7 +7,7 @@ namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
-    async Task VerifyToolboxFilters(Action<bool, string> check, bool canOptimize)
+    async Task VerifyToolboxFilters(Action<bool, string> check, bool canOptimize, string? captureDirectory = null)
     {
         var search = Descendants(PageBody).OfType<TextBox>().Single(box => Equals(box.Tag, "toolbox-search"));
         var category = Descendants(PageBody).OfType<ComboBox>().Single(box => Equals(box.Tag, "toolbox-category"));
@@ -27,6 +27,36 @@ public sealed partial class MainWindow
         search.Text = "";
         category.SelectedIndex = 0;
         check(VisibleTools() == initialCount, "clearing toolbox filters restores all cards");
+        check(marketAnchor?.Parent == search.Parent && Grid.GetColumn(marketAnchor) == 1,
+            "plugin market button shares the toolbox search row");
+        ToggleMarket(loadCatalog: false);
+        TaskDrawerContent.UpdateLayout();
+        check(marketLayer?.Children.LastOrDefault() is Border marketPanel
+            && ReferenceEquals(CustomTitleBar.Background, marketPanel.Background)
+            && TitleBrandBackground.Visibility == Visibility.Collapsed,
+            "the full title bar uses the market drawer brush");
+        if (captureDirectory is not null)
+        {
+            await Task.Delay(180);
+            await Capture(Path.Combine(captureDirectory, "plugin-market-titlebar.png"));
+        }
+        var marketSearch = Descendants(marketLayer!).OfType<TextBox>()
+            .Single(box => Equals(box.Tag, "plugin-market-search"));
+        var updates = Descendants(marketLayer!).OfType<RadioButton>()
+            .Single(tab => Equals(tab.Tag, "plugin-tab:2"));
+        marketSearch.Text = "fixture";
+        updates.IsChecked = true;
+        ToggleMarket(loadCatalog: false);
+        check(marketLayer is null, "plugin market drawer closes");
+        ToggleMarket(loadCatalog: false);
+        check(marketLayer is not null && Market.Tab == 2 && Market.Query == "fixture",
+            "plugin market preserves its active tab and search query");
+        CloseMarket(false);
+        check(ReferenceEquals(CustomTitleBar.Background, normalCaptionBackground)
+            && TitleBrandBackground.Visibility == Visibility.Visible,
+            "closing the market restores the title bar background");
+        Market.Tab = 0;
+        Market.Query = "";
     }
 
     async Task VerifyToolboxUi(Action<bool, string> check, string directory)

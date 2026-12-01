@@ -405,6 +405,7 @@ public sealed partial class MainWindow : Window
         // The page body may be set before the frame is ready; it is cached in
         // pendingPageBody and navigated to once PageFrame fires Loaded.
         var startupUpdateChecked = false;
+        PageFrame.Loaded += (_, _) => _ = InitializePluginsAsync();
         PageFrame.Loaded += async (_, _) =>
         {
             pageFrameReady = true;
@@ -689,6 +690,7 @@ public sealed partial class MainWindow : Window
     {
         localization.Reload();
         store.Config.Settings.LauncherLanguage = lang;
+        pluginPage?.AppearanceChanged();
         await store.Save();
         LocalizeStaticChrome();
         // Tear down all navigation visuals and rebuild from scratch.

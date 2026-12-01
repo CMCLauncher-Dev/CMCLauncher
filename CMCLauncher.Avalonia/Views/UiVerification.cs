@@ -87,6 +87,31 @@ public sealed partial class MainWindow
             gameCatalog = [new("1.21.1", "release")];
             session.Store.Config.Settings.LauncherLanguage = "en_us";
             BuildNavigation();
+            await Navigate("toolbox");
+            if (marketAnchor?.Parent is not Grid toolbar ||
+                !toolbar.Children.OfType<TextBox>().Any(box => Equals(box.Tag, "toolbox-search")) ||
+                Grid.GetColumn(marketAnchor) != 1)
+                throw new IOException("The plugin market button must share the toolbox search row.");
+            ToggleMarket(loadCatalog: false);
+            await Task.Delay(50);
+            var openMarket = marketLayer ?? throw new IOException("The plugin market did not open.");
+            var marketSearch = openMarket.GetVisualDescendants().OfType<TextBox>()
+                .Single(box => Equals(box.Tag, "plugin-market-search"));
+            var updateTab = openMarket.GetVisualDescendants().OfType<RadioButton>()
+                .Single(tab => Equals(tab.Tag, "plugin-tab:2"));
+            marketSearch.Text = "fixture";
+            updateTab.IsChecked = true;
+            await Task.Yield();
+            ToggleMarket(loadCatalog: false);
+            if (marketLayer is not null)
+                throw new IOException("The plugin market did not close.");
+            ToggleMarket(loadCatalog: false);
+            if (Market.Query != "fixture" || Market.Tab != 2 || marketLayer is null)
+                throw new IOException("The plugin market must preserve its search query and active tab.");
+            CloseMarket(false);
+            Market.Query = "";
+            Market.Tab = 0;
+            checks.Add("PASS plugin market search row, drawer toggle, tabs and retained query");
             await Navigate("instance-transfer");
             if (pageBack.Child is not Button transferBack
                 || transferBack.Content is not TextBlock { Text: "\uE72B" }

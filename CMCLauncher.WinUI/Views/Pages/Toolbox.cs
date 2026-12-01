@@ -65,8 +65,12 @@ public sealed partial class MainWindow
         var toolbar = new Grid { ColumnSpacing = 10 };
         toolbar.ColumnDefinitions.Add(new ColumnDefinition());
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(category, 1);
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(category, 2);
         toolbar.Children.Add(search);
+        var marketButton = CreateMarketButton();
+        Grid.SetColumn(marketButton, 1);
+        toolbar.Children.Add(marketButton);
         toolbar.Children.Add(category);
         var empty = Text("No tools match your search.", 13);
         var entries = new List<(Border Card, int Category, string Keywords)>();
@@ -82,6 +86,10 @@ public sealed partial class MainWindow
             ("Banner designer", "Design and preview Minecraft banners.", "banner-designer", "\uE7C1"),
             ("Command generator", "Build Minecraft Java Edition commands with a live preview.", "command-generator", "\uE756"),
         })
+            AddTool(title, description, route, glyph);
+
+        var pluginCards = new List<Border>();
+        Border AddTool(string title, string description, string route, string glyph)
         {
             var content = new Grid { ColumnSpacing = 12 };
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -118,6 +126,7 @@ public sealed partial class MainWindow
             var card = CreateCard(open, new Thickness(0), 8);
             cards.Children.Add(card);
             entries.Add((card, ToolboxFilter.Category(route), $"{title} {description} {Ui(title)} {Ui(description)} {route}"));
+            return card;
         }
 
         void ArrangeCards(double width)
@@ -153,7 +162,22 @@ public sealed partial class MainWindow
         };
         search.TextChanged += (_, _) => ArrangeCards(availableWidth);
         category.SelectionChanged += (_, _) => ArrangeCards(availableWidth);
-        ArrangeCards(availableWidth);
+        refreshPluginCards = () =>
+        {
+            foreach (var card in pluginCards)
+            {
+                cards.Children.Remove(card);
+                entries.RemoveAll(entry => ReferenceEquals(entry.Card, card));
+            }
+            pluginCards.Clear();
+            foreach (var plugin in Market.Tools)
+            {
+                var manifest = plugin.Manifest;
+                pluginCards.Add(AddTool(Market.NameFor(plugin, MarketLocale), Market.DescriptionFor(plugin, MarketLocale), "plugin:" + manifest.Id, "\uE74C"));
+            }
+            ArrangeCards(availableWidth);
+        };
+        refreshPluginCards();
         PageBody.Children.Add(toolbar);
         PageBody.Children.Add(cards);
         PageBody.Children.Add(empty);

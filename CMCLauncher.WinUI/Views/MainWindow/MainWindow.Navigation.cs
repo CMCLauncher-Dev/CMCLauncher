@@ -834,6 +834,13 @@ public sealed partial class MainWindow
         if (!preserveDirectoryDrawer)
             ClearCommunityFilterDrawer();
         var generation = ++renderVersion;
+        CloseMarket(false);
+        refreshPluginCards = null;
+        pluginNavigation?.Cancel();
+        pluginNavigation?.Dispose();
+        pluginNavigation = new CancellationTokenSource();
+        var pluginToken = pluginNavigation.Token;
+        await LeavePluginPageAsync();
         await importedMetadataLoad;
         if (generation != renderVersion)
             return;
@@ -973,7 +980,16 @@ public sealed partial class MainWindow
                     new LogsPage(this).Build();
                     break;
                 default:
-                    new SettingsPage(this).Build();
+                    if (page.StartsWith("plugin:", StringComparison.Ordinal))
+                    {
+                        var pluginId = page[7..];
+                        Header(Market.Store.Installed.FirstOrDefault(p => p.Manifest.Id == pluginId)?.Manifest.Name ?? "Plugin", "");
+                        var control = await CreatePluginPageAsync(pluginId, pluginToken);
+                        if (generation == renderVersion)
+                            nextBody.Children.Add(control);
+                    }
+                    else
+                        new SettingsPage(this).Build();
                     break;
                 case "modpack-export":
                     await ModpackExportPage();
@@ -986,6 +1002,8 @@ public sealed partial class MainWindow
             {
                 Report(ex.Message);
                 PageBody.Children.Add(Text(ex.Message));
+                if (page.StartsWith("plugin:", StringComparison.Ordinal))
+                    PageBody.Children.Add(MarketButton("Retry", Render));
             }
         }
         if (generation == renderVersion)

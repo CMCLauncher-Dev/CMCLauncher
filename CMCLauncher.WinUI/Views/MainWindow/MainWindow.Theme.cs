@@ -69,6 +69,7 @@ public sealed partial class MainWindow
         if (Content is FrameworkElement themedRoot)
             themedRoot.RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark;
         RefreshPaletteBrushes();
+        pluginPage?.AppearanceChanged();
         RefreshComboPalette();
         RefreshToastPalette();
         RefreshVersionDeletePalette();
@@ -133,8 +134,8 @@ public sealed partial class MainWindow
         if (Content is FrameworkElement root)
             root.RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark;
         SyncNavigation();
-        TaskDrawer.PaneBackground = Brush(sidebar);
-        CommunityFilterDrawer.PaneBackground = Brush(bg);
+        TaskDrawer.PaneBackground = DrawerBackground(sidebar);
+        CommunityFilterDrawer.PaneBackground = DrawerBackground(bg);
         CommunityFilterDrawerTitle.Foreground = Brush(text);
         CommunityFilterDrawerHint.Foreground = Brush(muted);
         CommunityFilterDrawerFooter.BorderBrush = Brush(
@@ -147,7 +148,8 @@ public sealed partial class MainWindow
         TaskCountText.Foreground = new SolidColorBrush(Colors.White);
         var titleSurface = ContentBackdrop(Brush(bg).Color);
         titleSurface.A = Math.Max(titleSurface.A, (byte)12);
-        CustomTitleBar.Background = new SolidColorBrush(titleSurface);
+        normalCaptionBackground = new SolidColorBrush(titleSurface);
+        SetMarketCaption();
         TitleBrandBackground.Background = new SolidColorBrush(
             ContentBackdrop(Brush(sidebar).Color)
         );
@@ -328,6 +330,12 @@ public sealed partial class MainWindow
             button.Resources["ButtonBorderBrush" + state] = versionDeleteText;
         }
         return button;
+    }
+
+    private SolidColorBrush DrawerBackground(string token)
+    {
+        var color = PaletteColor(token);
+        return new SolidColorBrush(Color.FromArgb(255, color.R, color.G, color.B)) { Opacity = 0.9 };
     }
 
     // 创建并登记可刷新配色的 SolidColorBrush，hex 为 #RRGGBB 基础色值，优先使用 ThemeTokens。

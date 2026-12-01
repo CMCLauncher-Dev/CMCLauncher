@@ -1,0 +1,428 @@
+using System.IO.Compression;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace CMCLauncher.Plugins;
+
+public record InstalledPlugin(PluginManifest Manifest, string Folder, bool Enabled)
+{
+    public string? DirectoryName { get; init; }
+    public bool Archived { get; init; }
+    public string? Error { get; init; }
+    public bool RemoveOnRestart { get; init; }
+    public InstalledPlugin? Previous { get; init; }
+}
+
+public sealed class PluginStore
+{
+    private const long MaxArchive = 256L * 1024 * 1024;
+    private const long MaxExpanded = 512L * 1024 * 1024;
+    private readonly HttpClient http;
+    private readonly string root;
+    private readonly string legacyRoot;
+    private readonly string data;
+    private readonly string statePath;
+    private readonly SemaphoreSlim gate = new(1);
+    private InstalledPlugin[] installed = Array.Empty<InstalledPlugin>();
+    private sealed record LocalIndex(int SchemaVersion, InstalledPlugin[] Plugins);
+
+    public PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry = null)
+    {
+        this.http = http;
+        Environment = environment;
+        root = Path.Combine(launcherRoot, "plugins");
+        legacyRoot = Path.Combine(launcherRoot, "Plugins");
+        data = Path.Combine(launcherRoot, "PluginData");
+        statePath = Path.Combine(root, "index.json");
+        Registry = new(http, Path.Combine(root, "registry-cache"), registry);
+        try
+        {
+            var existingState = File.Exists(statePath) ? statePath : Path.Combine(legacyRoot, "installed.json");
+            if (File.Exists(existingState))
+            {
+                using var index = JsonDocument.Parse(File.ReadAllText(existingState));
+                var document = index.RootElement;
+                var localIndex = document.ValueKind == JsonValueKind.Array
+                    ? new LocalIndex(1, document.Deserialize<InstalledPlugin[]>(PluginRegistry.Json)!)
+                    : document.Deserialize<LocalIndex>(PluginRegistry.Json);
+                if (localIndex is not { SchemaVersion: 1, Plugins: not null })
+                    throw new InvalidDataException("Invalid plugin installation index");
+                installed = localIndex.Plugins;
+                foreach (var plugin in installed)
+                    ValidateRecord(plugin);
+                if (installed.Select(p => p.Manifest.Id).Distinct().Count() != installed.Length)
+                    throw new InvalidDataException("Duplicate installed plugin");
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or JsonException or ArgumentException or FormatException or UnauthorizedAccessException)
+        {
+            ReadError = error.Message;
+            installed = Array.Empty<InstalledPlugin>();
+        }
+    }
+
+    public string? ReadError { get; }
+    public PluginEnvironment Environment { get; }
+    public PluginRegistry Registry { get; }
+    public IReadOnlyList<InstalledPlugin> Installed => installed;
+    public bool SafeMode => System.Environment.GetCommandLineArgs().Contains("--disable-plugins", StringComparer.Ordinal)
+        || System.Environment.GetEnvironmentVariable("CMCLAUNCHER_DISABLE_PLUGINS") == "1";
+    public string DataDirectory(string id) => Path.Combine(data, PluginFiles.Id(id));
+    public string InstallDirectory(InstalledPlugin plugin)
+    {
+        if (plugin.DirectoryName is not { } name)
+            return Path.Combine(legacyRoot, PluginFiles.Id(plugin.Manifest.Id), PluginFiles.Id(plugin.Folder));
+        if (PluginFiles.Relative(name).Contains('/') || name.StartsWith('.') ||
+            name.Equals("registry-cache", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("index.json", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Invalid plugin installation directory");
+        return plugin.Archived ? Path.Combine(root, ".rollback", PluginFiles.Id(plugin.Folder)) : Path.Combine(root, name);
+    }
+
+    private void ValidateRecord(InstalledPlugin plugin)
+    {
+        if (plugin?.Manifest is null || !Guid.TryParseExact(plugin.Folder, "N", out _) ||
+            plugin.Manifest.EntryPoints is not { Length: > 0 } ||
+            plugin.Manifest.EntryPoints.Any(entry => entry?.Platforms is null || entry.Architectures is null))
+            throw new InvalidDataException("Invalid plugin installation record");
+        _ = new SemVersion(plugin.Manifest.Version);
+        _ = new SemVersion(plugin.Manifest.MinLauncherVersion);
+        if (plugin.Manifest.MaxLauncherVersion is { } maximum)
+            _ = new SemVersion(maximum);
+        _ = InstallDirectory(plugin);
+        if (plugin.Previous is { } previous)
+        {
+            if (previous.Previous is not null || previous.Manifest?.Id != plugin.Manifest.Id)
+                throw new InvalidDataException("Invalid plugin rollback record");
+            ValidateRecord(previous);
+        }
+    }
+
+    private async Task SaveAsync(string id, InstalledPlugin? value, CancellationToken token)
+    {
+        if (ReadError is not null)
+            throw new InvalidDataException($"Plugin installation record requires recovery: {ReadError}");
+        var next = installed.Where(p => p.Manifest.Id != id).ToList();
+        if (value is not null)
+            next.Add(value);
+        await PluginFiles.WriteAsync(statePath, new LocalIndex(1, next.ToArray()), token).ConfigureAwait(false);
+        installed = next.ToArray();
+    }
+
+    public async Task InstallAsync(PluginDetails detail, PluginRelease release, IProgress<long>? progress,
+        CancellationToken token)
+    {
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        string? stage = null;
+        string? destination = null;
+        string? original = null;
+        string? backup = null;
+        try
+        {
+            if (ReadError is not null)
+                throw new InvalidDataException($"Plugin installation record requires recovery: {ReadError}");
+            PluginFiles.Id(detail.Id);
+            if (detail.Delisted || !detail.Versions.Contains(release))
+                throw new InvalidDataException("Plugin release is unavailable");
+            if (Environment.Incompatibility(release) is { } reason)
+                throw new InvalidDataException(reason);
+            foreach (var dependency in release.Dependencies)
+            {
+                var version = installed.FirstOrDefault(p => p.Manifest.Id == dependency.Id && p.Enabled && !p.RemoveOnRestart);
+                if (dependency.Id == detail.Id || version is null ||
+                    new SemVersion(version.Manifest.Version).CompareTo(new(dependency.MinVersion)) < 0 ||
+                    (dependency.MaxVersion is { } maximum && new SemVersion(version.Manifest.Version).CompareTo(new(maximum)) > 0))
+                    throw new InvalidDataException($"Missing compatible dependency: {dependency.Id}");
+            }
+            var package = release.Packages.First(p => Environment.Matches(p.UiFramework, p.Platforms, p.Architectures));
+            if (package.Size is <= 0 or > MaxArchive)
+                throw new InvalidDataException("Invalid plugin download size");
+            var folder = Guid.NewGuid().ToString("N");
+            stage = Path.Combine(root, ".staging", folder);
+            Directory.CreateDirectory(stage);
+            var content = Directory.CreateDirectory(Path.Combine(stage, "content")).FullName;
+            if (package.DirectInfo is { } info)
+            {
+                var assembly = PluginFiles.Relative(info.Download.Path);
+                if (assembly.Contains('/') || !assembly.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Invalid direct plugin DLL path");
+                await DownloadAsync(package, Path.Combine(content, assembly), progress, token).ConfigureAwait(false);
+                await PluginFiles.WriteAsync(Path.Combine(content, "info.json"), info, token).ConfigureAwait(false);
+            }
+            else
+            {
+                var archive = Path.Combine(stage, "download.zip");
+                await DownloadAsync(package, archive, progress, token).ConfigureAwait(false);
+                await ExtractAsync(archive, content, token).ConfigureAwait(false);
+            }
+            var manifest = await ReadManifestAsync(content, token).ConfigureAwait(false);
+            if (manifest.Id != detail.Id || manifest.Name != detail.Name || manifest.Author != detail.Author ||
+                manifest.License != detail.License || manifest.Version != release.Version || manifest.ApiVersion != release.ApiVersion ||
+                manifest.MinLauncherVersion != release.MinLauncherVersion || manifest.MaxLauncherVersion != release.MaxLauncherVersion ||
+                manifest.Preview != release.Preview ||
+                manifest.Dependencies.Length != release.Dependencies.Length ||
+                !manifest.Dependencies.ToHashSet().SetEquals(release.Dependencies))
+                throw new InvalidDataException("Plugin manifest disagrees with Registry");
+            var entry = GetEntry(manifest);
+            if (!entry.Platforms.ToHashSet().SetEquals(package.Platforms) ||
+                !entry.Architectures.ToHashSet().SetEquals(package.Architectures))
+                throw new InvalidDataException("Plugin package targets disagree with its entry point");
+            var old = installed.FirstOrDefault(p => p.Manifest.Id == detail.Id);
+            if (old?.Previous is not null || old?.RemoveOnRestart == true)
+                throw new InvalidOperationException("Restart to complete the pending operation");
+            var next = new InstalledPlugin(manifest, folder, old?.Enabled ?? true)
+            {
+                Previous = old,
+                DirectoryName = package.DirectInfo is null ? null :
+                    package.DirectoryName ?? throw new InvalidDataException("Missing direct plugin directory")
+            };
+            var target = InstallDirectory(next);
+            if (next.DirectoryName is not null && old?.DirectoryName is not null)
+            {
+                var archived = old with { Archived = true };
+                var oldPath = InstallDirectory(old);
+                var archivePath = InstallDirectory(archived);
+                Directory.CreateDirectory(Path.GetDirectoryName(archivePath)!);
+                Directory.Move(oldPath, archivePath);
+                original = oldPath;
+                backup = archivePath;
+                next = next with { Previous = archived };
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Directory.Move(content, target);
+            destination = target;
+            await SaveAsync(detail.Id, next, token).ConfigureAwait(false);
+            destination = null;
+            backup = null;
+        }
+        finally
+        {
+            try
+            {
+                TryDelete(destination);
+                if (backup is not null)
+                    Directory.Move(backup, original!);
+                TryDelete(stage);
+            }
+            finally { gate.Release(); }
+        }
+    }
+
+    private async Task DownloadAsync(PluginPackage package, string path, IProgress<long>? progress, CancellationToken token)
+    {
+        PluginRegistry.RequireHttps(package.Url);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        using var response = await http.GetAsync(package.Url, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        PluginRegistry.RequireHttps(response.RequestMessage?.RequestUri ?? package.Url);
+        response.EnsureSuccessStatusCode();
+        await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+        await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, useAsync: true);
+        var size = await PluginFiles.CopyAsync(input, output, package.Size, progress, timeout.Token).ConfigureAwait(false);
+        output.Position = 0;
+        using var sha256 = SHA256.Create();
+        var hash = await sha256.ComputeHashAsync(output, timeout.Token).ConfigureAwait(false);
+        if (size != package.Size || !Convert.ToHexString(hash).Equals(package.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Plugin size or SHA256 mismatch");
+    }
+
+    internal static async Task ExtractAsync(string archive, string directory, CancellationToken token)
+    {
+        using var zip = ZipFile.OpenRead(archive);
+        if (zip.Entries.Count > 4096)
+            throw new InvalidDataException("Too many plugin archive entries");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var remaining = MaxExpanded;
+        foreach (var entry in zip.Entries)
+        {
+            token.ThrowIfCancellationRequested();
+            var folder = entry.FullName.EndsWith('/');
+            var path = PluginFiles.Relative(folder ? entry.FullName[..^1] : entry.FullName);
+            if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Plugin archive contains an executable");
+            var unixType = (entry.ExternalAttributes >> 16) & 0xf000;
+            if (!seen.Add(path) || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0 ||
+                (unixType != 0 && unixType != (folder ? 0x4000 : 0x8000)) || entry.Length > remaining)
+                throw new InvalidDataException("Unsafe plugin archive entry");
+            var target = Path.Combine(directory, path);
+            if (folder)
+            {
+                Directory.CreateDirectory(target);
+                continue;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            await using var source = entry.Open();
+            await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            remaining -= await PluginFiles.CopyAsync(source, output, entry.Length, null, token).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<PluginManifest> ReadManifestAsync(string directory, CancellationToken token)
+    {
+        var infoPath = Path.Combine(directory, "info.json");
+        var direct = File.Exists(infoPath);
+        await using var stream = File.OpenRead(direct ? infoPath : Path.Combine(directory, "plugin.json"));
+        if (stream.Length > 1024 * 1024)
+            throw new InvalidDataException("Plugin manifest exceeds size limit");
+        var manifest = (direct
+            ? await JsonSerializer.DeserializeAsync<DirectPluginInfo>(stream, PluginRegistry.Json, token).ConfigureAwait(false)
+            : await JsonSerializer.DeserializeAsync<PluginManifest>(stream, PluginRegistry.Json, token).ConfigureAwait(false))
+            ?? throw new InvalidDataException("Empty plugin manifest");
+        if (manifest.SchemaVersion != 1 || (!direct && manifest.Preview) || manifest.Dependencies is null || manifest.EntryPoints is null ||
+            !Environment.Supports(manifest.ApiVersion, manifest.MinLauncherVersion, manifest.MaxLauncherVersion))
+            throw new InvalidDataException("Unsupported plugin manifest");
+        PluginFiles.Id(manifest.Id);
+        _ = new SemVersion(manifest.Version);
+        var icon = PluginFiles.Relative(manifest.Icon);
+        if (!direct && !File.Exists(Path.Combine(directory, icon)))
+            throw new InvalidDataException("Plugin icon is missing");
+        var entry = GetEntry(manifest);
+        var assembly = PluginFiles.Relative(entry.Assembly);
+        if (assembly.Contains('/') || !assembly.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(Path.Combine(directory, assembly)) || string.IsNullOrWhiteSpace(entry.Type))
+            throw new InvalidDataException("Invalid plugin entry assembly");
+        var assemblyPath = Path.Combine(directory, assembly);
+        if (manifest is DirectPluginInfo info)
+        {
+            await using var dll = File.OpenRead(assemblyPath);
+            using var sha256 = SHA256.Create();
+            if (info.Download.Kind != "dll" || info.Download.Path != assembly || dll.Length != info.Download.Size ||
+                !Convert.ToHexString(await sha256.ComputeHashAsync(dll, token).ConfigureAwait(false))
+                    .Equals(info.Download.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Direct plugin size or SHA256 mismatch");
+        }
+        ValidateEntryAssembly(assemblyPath, entry.Type);
+        ValidateProjectDependencies(directory, assemblyPath);
+        return manifest;
+    }
+
+    private static void ValidateProjectDependencies(string directory, string assemblyPath)
+    {
+        var depsPath = Path.ChangeExtension(assemblyPath, ".deps.json");
+        if (!File.Exists(depsPath))
+            return;
+        using var file = File.OpenRead(depsPath);
+        if (file.Length > 4 * 1024 * 1024)
+            throw new InvalidDataException("Plugin dependency manifest exceeds size limit");
+        using var document = JsonDocument.Parse(file);
+        var root = document.RootElement;
+        var targetName = root.GetProperty("runtimeTarget").GetProperty("name").GetString()
+            ?? throw new InvalidDataException("Missing plugin runtime target");
+        var target = root.GetProperty("targets").GetProperty(targetName);
+        foreach (var library in root.GetProperty("libraries").EnumerateObject())
+        {
+            if (library.Value.GetProperty("type").GetString() != "project" ||
+                !target.TryGetProperty(library.Name, out var assets) ||
+                !assets.TryGetProperty("runtime", out var files))
+                continue;
+            foreach (var runtime in files.EnumerateObject())
+            {
+                var name = Path.GetFileName(PluginFiles.Relative(runtime.Name));
+                if (name.Equals("CMCLauncher.Plugin.Abstractions.dll", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!File.Exists(Path.Combine(directory, name)) &&
+                    !File.Exists(Path.Combine(directory, "dependencies", name)))
+                    throw new InvalidDataException($"Missing plugin dependency assembly: {name}");
+            }
+        }
+    }
+
+    private static void ValidateEntryAssembly(string path, string entryType)
+    {
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        if (!pe.HasMetadata || pe.PEHeaders.CorHeader is not { EntryPointTokenOrRelativeVirtualAddress: 0 } header ||
+            !header.Flags.HasFlag(CorFlags.ILOnly) || header.Flags.HasFlag(CorFlags.Requires32Bit))
+            throw new InvalidDataException("Plugin entry must be a managed class library");
+        var metadata = pe.GetMetadataReader();
+        if (!metadata.IsAssembly || !metadata.TypeDefinitions.Any(handle =>
+        {
+            var type = metadata.GetTypeDefinition(handle);
+            return (type.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public &&
+                (type.Attributes & (TypeAttributes.Abstract | TypeAttributes.Interface)) == 0 &&
+                $"{metadata.GetString(type.Namespace)}.{metadata.GetString(type.Name)}" == entryType;
+        }))
+            throw new InvalidDataException("Plugin entry type is missing or is not a public class");
+        foreach (var handle in metadata.AssemblyReferences)
+        {
+            var reference = metadata.GetAssemblyReference(handle);
+            if (metadata.StringComparer.Equals(reference.Name, "System.Runtime") &&
+                reference.Version.Major > System.Environment.Version.Major)
+                throw new InvalidDataException("Plugin requires a newer .NET runtime");
+        }
+    }
+
+    public PluginEntry GetEntry(PluginManifest manifest) =>
+        manifest.EntryPoints.SingleOrDefault(e => Environment.Matches(e.UiFramework, e.Platforms, e.Architectures))
+        ?? throw new InvalidDataException("No compatible plugin entry point");
+
+    public async Task ChangeAsync(string id, Func<InstalledPlugin, InstalledPlugin?> change, CancellationToken token = default)
+    {
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var current = installed.Single(p => p.Manifest.Id == id);
+            var replacement = change(current);
+            if (replacement is null && current.DirectoryName is not null &&
+                Directory.Exists(InstallDirectory(current)))
+            {
+                var activeFolder = InstallDirectory(current);
+                var removedFolder = InstallDirectory(current with { Archived = true });
+                Directory.CreateDirectory(Path.GetDirectoryName(removedFolder)!);
+                token.ThrowIfCancellationRequested();
+                Directory.Move(activeFolder, removedFolder);
+                try
+                {
+                    await SaveAsync(id, null, token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    Directory.Move(removedFolder, activeFolder);
+                    throw;
+                }
+                TryDelete(removedFolder);
+                return;
+            }
+            if (replacement is not { Archived: true })
+            {
+                await SaveAsync(id, replacement, token).ConfigureAwait(false);
+                return;
+            }
+
+            var active = replacement with { Archived = false };
+            var candidate = InstallDirectory(current);
+            var candidateBackup = InstallDirectory(current with { Archived = true });
+            var previousBackup = InstallDirectory(replacement);
+            var previous = InstallDirectory(active);
+            Directory.Move(candidate, candidateBackup);
+            var restored = false;
+            try
+            {
+                Directory.Move(previousBackup, previous);
+                restored = true;
+                await SaveAsync(id, active, token).ConfigureAwait(false);
+            }
+            catch
+            {
+                if (restored)
+                    Directory.Move(previous, previousBackup);
+                Directory.Move(candidateBackup, candidate);
+                throw;
+            }
+            TryDelete(candidateBackup);
+        }
+        finally { gate.Release(); }
+    }
+
+    internal static void TryDelete(string? directory)
+    {
+        if (directory is null || !Directory.Exists(directory))
+            return;
+        try { Directory.Delete(directory, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}

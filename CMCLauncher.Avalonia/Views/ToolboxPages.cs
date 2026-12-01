@@ -16,9 +16,12 @@ public sealed partial class MainWindow
         global::Avalonia.Automation.AutomationProperties.SetName(search, Ui("Search tools"));
         var category = new ComboBox { ItemsSource = ToolboxFilter.Categories.Select(Ui).ToArray(), SelectedIndex = 0, Tag = "toolbox-category" };
         global::Avalonia.Automation.AutomationProperties.SetName(category, Ui("Category"));
-        var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        Grid.SetColumn(category, 1);
+        var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 10 };
+        Grid.SetColumn(category, 2);
         toolbar.Children.Add(search);
+        var marketButton = CreateMarketButton();
+        Grid.SetColumn(marketButton, 1);
+        toolbar.Children.Add(marketButton);
         toolbar.Children.Add(category);
         var empty = T("No tools match your search.", 13);
         var entries = new List<(Border Card, int Category, string Keywords)>();
@@ -34,6 +37,10 @@ public sealed partial class MainWindow
             ("Banner designer", "Design and preview Minecraft banners.", "banner-designer", "\uE7C1"),
             ("Command generator", "Build Minecraft Java Edition commands with a live preview.", "command-generator", "\uE756"),
         })
+            AddTool(title, description, target, glyph);
+
+        var pluginCards = new List<Border>();
+        Border AddTool(string title, string description, string target, string glyph)
         {
             var content = new Grid
             {
@@ -69,6 +76,7 @@ public sealed partial class MainWindow
             card.Padding = new Thickness(0);
             cards.Children.Add(card);
             entries.Add((card, ToolboxFilter.Category(target), $"{title} {description} {Ui(title)} {Ui(description)} {target}"));
+            return card;
         }
 
         void ArrangeCards(double width)
@@ -104,7 +112,22 @@ public sealed partial class MainWindow
         };
         search.TextChanged += (_, _) => ArrangeCards(availableWidth);
         category.SelectionChanged += (_, _) => ArrangeCards(availableWidth);
-        ArrangeCards(availableWidth);
+        refreshPluginCards = () =>
+        {
+            foreach (var card in pluginCards)
+            {
+                cards.Children.Remove(card);
+                entries.RemoveAll(entry => ReferenceEquals(entry.Card, card));
+            }
+            pluginCards.Clear();
+            foreach (var plugin in Market.Tools)
+            {
+                var manifest = plugin.Manifest;
+                pluginCards.Add(AddTool(Market.NameFor(plugin, MarketLocale), Market.DescriptionFor(plugin, MarketLocale), "plugin:" + manifest.Id, "\uE74C"));
+            }
+            ArrangeCards(availableWidth);
+        };
+        refreshPluginCards();
         var body = Stack(toolbar, cards, empty);
 
         if (!LauncherPlatform.Current.SupportsMemoryOptimization)

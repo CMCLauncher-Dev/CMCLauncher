@@ -15,6 +15,7 @@ try
         Console.WriteLine("PASS " + message);
     }
     OptionsBackupTests.Run(Path.Combine(root, "options-backups"));
+    await PluginTests.RunAsync(Path.Combine(root, "plugins"));
     GameRelease[] commandVersions =
     [
         new("1.21.5", "release"),

@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -24,6 +24,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CMCLauncher.Platform.Linux", "CMCLauncher.Platform\Linux\CMCLauncher.Platform.Linux.csproj", "{2ED1B3C7-BF40-425B-B37E-1D72F904D929}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CMCLauncher.Platform.MacOS", "CMCLauncher.Platform\MacOS\CMCLauncher.Platform.MacOS.csproj", "{C03B0D43-A015-4723-A456-756728F36993}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CMCLauncher.Plugin.Abstractions", "CMCLauncher.Plugin.Abstractions\CMCLauncher.Plugin.Abstractions.csproj", "{EF7C30CF-8B83-4FA4-AD8A-119C8B7EAACD}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -70,6 +72,10 @@ Global
 		{C03B0D43-A015-4723-A456-756728F36993}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C03B0D43-A015-4723-A456-756728F36993}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C03B0D43-A015-4723-A456-756728F36993}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EF7C30CF-8B83-4FA4-AD8A-119C8B7EAACD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EF7C30CF-8B83-4FA4-AD8A-119C8B7EAACD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EF7C30CF-8B83-4FA4-AD8A-119C8B7EAACD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EF7C30CF-8B83-4FA4-AD8A-119C8B7EAACD}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{7D203905-116C-4BDA-A156-C6A86A959DFC} = {EA27455A-5459-4293-9EDA-845344F1A95C}

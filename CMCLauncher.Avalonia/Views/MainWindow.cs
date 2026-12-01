@@ -27,8 +27,9 @@ public sealed partial class MainWindow : Window
     {
         DisplayMode = SplitViewDisplayMode.Overlay,
         PanePlacement = SplitViewPanePlacement.Right,
-        OpenPaneLength = 440,
+        OpenPaneLength = TaskDrawerWidth,
     };
+    const double TaskDrawerWidth = 440;
     readonly StackPanel navigation = new() { Spacing = 3 };
     readonly Border pageBack = new();
     readonly Grid pageHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -87,6 +88,7 @@ public sealed partial class MainWindow : Window
     readonly SolidColorBrush accentBrush = new(Color.Parse("#0078D4"));
     readonly SolidColorBrush cardSurfaceBrush = new();
     readonly SolidColorBrush surfaceBrush = new(Color.Parse("#FFFFFF"));
+    readonly SolidColorBrush drawerSurfaceBrush = new(Colors.White, 0.9);
     readonly SolidColorBrush borderBrush = new(Color.Parse("#E6E8F0"));
     bool applyingTheme;
     IBrush Accent => accentBrush;
@@ -206,8 +208,11 @@ public sealed partial class MainWindow : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         drawer.Content = scroll;
+        drawer.PaneBackground = drawerSurfaceBrush;
         Grid.SetRow(drawer, 1);
         body.Children.Add(drawer);
+        Grid.SetRow(marketHost, Grid.GetRow(drawer));
+        body.Children.Add(marketHost);
         Grid.SetColumn(body, 1);
         shell.Children.Add(body);
         shell.Children.Add(aeroHighlight);
@@ -297,6 +302,7 @@ public sealed partial class MainWindow : Window
         }
         Opened += async (_, _) =>
         {
+            _ = InitializePluginsAsync();
             try
             {
                 await session.Core.RefreshImportedMetadata();
@@ -404,7 +410,7 @@ public sealed partial class MainWindow : Window
     {
         if (target == "tasks")
         {
-            drawer.OpenPaneLength = 440;
+            drawer.OpenPaneLength = TaskDrawerWidth;
             var close = Btn(
                 "",
                 () =>
@@ -470,6 +476,11 @@ public sealed partial class MainWindow : Window
             drawer.IsPaneOpen = false;
         var token = navigationRequest.Token;
         var revision = ++generation;
+        CloseMarket(false);
+        refreshPluginCards = null;
+        await LeavePluginPageAsync();
+        if (revision != generation)
+            return;
         route = target;
         session.Terracotta.Active = target == "terracotta";
         SyncNavigation(expandForRoute: true);
@@ -478,6 +489,7 @@ public sealed partial class MainWindow : Window
         SetPageBack(target switch
         {
             "instances" => () => Navigate("home"),
+            _ when target.StartsWith("plugin:", StringComparison.Ordinal) => () => Navigate("toolbox"),
             "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" =>
                 () => Navigate("toolbox"),
             _ => null,
@@ -509,6 +521,8 @@ public sealed partial class MainWindow : Window
                 "banner-designer" => "Banner designer",
                 "command-generator" => "Command generator",
                 "toolbox" => "Toolbox",
+                _ when target.StartsWith("plugin:", StringComparison.Ordinal) =>
+                    Market.Store.Installed.FirstOrDefault(p => p.Manifest.Id == target[7..])?.Manifest.Name ?? "Plugin",
                 "terracotta" => "Terracotta",
                 "frpc" => "frpc",
                 "pfp" => "MinecraftPFP",
@@ -545,6 +559,7 @@ public sealed partial class MainWindow : Window
                 "banner-designer" => BannerDesignerPage(),
                 "command-generator" => CommandGeneratorPage(),
                 "toolbox" => ToolboxPage(),
+                _ when target.StartsWith("plugin:", StringComparison.Ordinal) => await CreatePluginPageAsync(target[7..], token),
                 "terracotta" => TerracottaPage(),
                 "frpc" => await FrpcPage(token),
                 "pfp" => PfpPage(),
@@ -578,10 +593,12 @@ public sealed partial class MainWindow : Window
                 : settings.Theme == "dark" ? ThemeVariant.Dark
                 : ThemeVariant.Default;
             accentBrush.Color = AccentColor(Light);
+            pluginPage?.AppearanceChanged();
             surfaceBrush.Color = Color.Parse(
                 Palette(Light ? "LightSurface" : "DarkSurface", Light ? "#FFFFFF" : "#242730")
             );
             cardSurfaceBrush.Color = surfaceBrush.Color;
+            drawerSurfaceBrush.Color = Color.FromRgb(surfaceBrush.Color.R, surfaceBrush.Color.G, surfaceBrush.Color.B);
             borderBrush.Color = Color.Parse(
                 Palette(Light ? "LightBorder" : "DarkBorder", Light ? "#E6E8F0" : "#3A3B4B")
             );

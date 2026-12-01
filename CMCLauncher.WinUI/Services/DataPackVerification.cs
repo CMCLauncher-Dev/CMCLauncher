@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         page = "toolbox";
         expandedNavigation = "more";
         await RenderAsync();
-        await VerifyToolboxFilters(Check, LauncherPlatform.Current.SupportsMemoryOptimization);
+        await VerifyToolboxFilters(Check, LauncherPlatform.Current.SupportsMemoryOptimization, directory);
         await VerifySeedMapUi(Check, directory);
         foreach (var theme in new[] { "light", "dark" })
         {

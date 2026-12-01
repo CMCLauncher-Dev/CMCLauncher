@@ -326,7 +326,7 @@ public sealed partial class MainWindow
 
     internal void Header(string title, string subtitle)
     {
-        PageBackButton.Visibility = page
+        PageBackButton.Visibility = page.StartsWith("plugin:", StringComparison.Ordinal) || page
             is "version-settings"
                 or "instances"
                 or "resource-detail"
@@ -368,7 +368,7 @@ public sealed partial class MainWindow
     {
         if (page is "resource-detail" or "blueprint-detail")
             page = resourceReturnPage;
-        else if (page is "frpc" or "terracotta" or "minecraft-pfp" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map")
+        else if (page.StartsWith("plugin:", StringComparison.Ordinal) || page is "frpc" or "terracotta" or "minecraft-pfp" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map")
             page = "toolbox";
         else if (page is "modpack-export")
             page = "version-settings";

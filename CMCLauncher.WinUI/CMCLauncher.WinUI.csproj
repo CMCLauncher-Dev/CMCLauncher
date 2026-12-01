@@ -71,6 +71,7 @@
   <ItemGroup Condition="'$(PublishTrimmed)' == 'true'">
     <TrimmerRootAssembly Include="$(AssemblyName)" />
     <TrimmerRootAssembly Include="CMCLauncher.Core" />
+    <TrimmerRootAssembly Include="CMCLauncher.Plugin.Abstractions" />
     <TrimmerRootAssembly Include="CMCLauncher.Platform.Windows" />
     <TrimmerRootAssembly Include="Microsoft.Windows.SDK.NET" />
     <TrimmerRootAssembly Include="Microsoft.WinUI" />

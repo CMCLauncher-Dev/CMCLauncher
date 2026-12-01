@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../CMCLauncher.Core/CMCLauncher.Core.csproj" />
+    <ProjectReference Include="../PluginFixture/CMCLauncher.PluginFixture.csproj" />
     <Compile
       Include="../Windows/CmsTests.cs"
       Link="CmsTests.cs"
