@@ -1,3 +1,19 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CMS（Creative Mechanic Server）蓝图服务：
+// 负责从 CMS 网站搜索、浏览、下载蓝图文件。
+// 单实例由窗口持有；静态信号量门控同时串行化多个消费者的请求。
+// 内置速率限制、429 冷却、CSRF 令牌管理与本地缓存。
+//
+// CMS (Creative Mechanic Server) blueprint service:
+// responsible for searching, browsing, and downloading blueprint files from
+// the CMS website. A single instance is held by the window; a static
+// semaphore gate also serializes requests from multiple consumers.
+// Built-in rate limiting, 429 cooldown, CSRF token management, and local
+// caching.
+// ============================================================================
+
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -8,10 +24,20 @@ using System.Text.RegularExpressions;
 
 namespace CMCLauncher;
 
-// CMS（Creative Mechanic Server）蓝图服务：
-// 负责从 CMS 网站搜索、浏览、下载蓝图文件。
-// 单实例由窗口持有；静态信号量门控同时串行化多个消费者的请求。
-// 内置速率限制、429 冷却、CSRF 令牌管理与本地缓存。
+/// <summary>
+/// CMS（Creative Mechanic Server）蓝图服务：
+/// 负责从 CMS 网站搜索、浏览、下载蓝图文件。
+/// 单实例由窗口持有；静态信号量门控同时串行化多个消费者的请求。
+/// 内置速率限制、429 冷却、CSRF 令牌管理与本地缓存。
+/// </summary>
+/// <summary>
+/// CMS (Creative Mechanic Server) blueprint service:
+/// responsible for searching, browsing, and downloading blueprint files from
+/// the CMS website. A single instance is held by the window; a static
+/// semaphore gate also serializes requests from multiple consumers.
+/// Built-in rate limiting, 429 cooldown, CSRF token management, and local
+/// caching.
+/// </summary>
 public sealed class CmsBlueprints : IDisposable
 {
     public const string Home = "https://www.creativemechanicserver.com/";
@@ -20,7 +46,13 @@ public sealed class CmsBlueprints : IDisposable
     static DateTimeOffset blockedUntil;
     static volatile bool accessDenied;
 
-    // 仅在用户显式操作后恢复访问；429 冷却期不会在此处清除。
+    /// <summary>
+    /// 仅在用户显式操作后恢复访问；429 冷却期不会在此处清除。
+    /// </summary>
+    /// <summary>
+    /// Restores access only after an explicit user action; the 429 cooldown
+    /// is not cleared here.
+    /// </summary>
     public void ResumeUserRequest() => accessDenied = false;
 
     readonly HttpClient http;
@@ -47,7 +79,15 @@ public sealed class CmsBlueprints : IDisposable
         interval = () => Math.Clamp(settings.CmsRequestIntervalMs, 1500, 60000);
     }
 
-    // 校验 URI 是否为 CMS 允许的 HTTPS 地址（仅限官方域名、443 端口、无用户信息）。
+    /// <summary>
+    /// 校验 URI 是否为 CMS 允许的 HTTPS 地址（仅限官方域名、443 端口、无用户信息）。
+    /// </summary>
+    /// <summary>
+    /// Validates whether a URI is a CMS-allowed HTTPS address (official
+    /// domains only, port 443, no user info).
+    /// </summary>
+    /// <param name="uri">要校验的 URI。/ The URI to validate.</param>
+    /// <returns>是否为允许的地址。/ Whether it is an allowed address.</returns>
     public static bool Allowed(Uri uri) =>
         uri.Scheme == "https"
         && uri.Port == 443
@@ -60,6 +100,13 @@ public sealed class CmsBlueprints : IDisposable
     // 串行化请求（信号量门控）、速率限制、429 冷却、重定向跟随（最多 4 次）、
     // 403/CSRF 检测、5xx 错误处理、HTML 挑战页检测。
     // 若指定 fileTarget，则直接将文件流写入目标路径（用于蓝图下载）。
+    //
+    // Core HTTP request method:
+    // serializes requests (semaphore gate), rate limiting, 429 cooldown,
+    // redirect following (up to 4), 403/CSRF detection, 5xx error handling,
+    // and HTML challenge page detection. If fileTarget is specified, the file
+    // stream is written directly to the target path (used for blueprint
+    // downloads).
     async Task<(byte[] Data, string Type)> Send(
         Func<HttpRequestMessage> create,
         int maximum,
@@ -186,6 +233,7 @@ public sealed class CmsBlueprints : IDisposable
     }
 
     // 读取 HTTP 响应内容，超过大小限制时抛出异常。
+    // Reads HTTP response content; throws if the size limit is exceeded.
     static async Task<byte[]> Read(HttpContent content, int maximum, CancellationToken ct)
     {
         if (content.Headers.ContentLength > maximum)
@@ -204,6 +252,7 @@ public sealed class CmsBlueprints : IDisposable
     }
 
     // 获取 CMS 页面 HTML 内容（最大 4MB）。
+    // Fetches CMS page HTML content (up to 4MB).
     async Task<string> Page(string path, CancellationToken ct)
     {
         var response = await Send(
@@ -224,9 +273,12 @@ public sealed class CmsBlueprints : IDisposable
     }
 
     // 从 CMS 首页提取 CSRF 令牌（搜索请求需要携带）。
+    // Extracts the CSRF token from the CMS home page (required for search requests).
     async Task Prime(CancellationToken ct) => csrf = CmsHtml.Csrf(await Page("/", ct));
 
     // 执行 CMS 搜索请求（POST 表单），CSRF 令牌失效时自动刷新重试一次。
+    // Performs a CMS search request (POST form); automatically refreshes and
+    // retries once when the CSRF token is invalid.
     async Task<string> SearchHtml(string query, string sort, int page, CancellationToken ct)
     {
         if (csrf == null)
@@ -288,6 +340,8 @@ public sealed class CmsBlueprints : IDisposable
     }
 
     // CMS CSRF 验证失败异常（内部使用，触发令牌刷新重试）。
+    // CMS CSRF verification failure exception (internal use; triggers a token
+    // refresh retry).
     sealed class CmsCsrfException : IOException
     {
         public CmsCsrfException()
@@ -300,6 +354,12 @@ public sealed class CmsBlueprints : IDisposable
     // 优先读取本地缓存（TTL 内直接返回），
     // 缓存未命中时通过 pending 字典去重并发请求，
     // 网络失败时回退到过期缓存（标记 Stale=true）。
+    //
+    // Generic cache layer:
+    // prefers reading the local cache (returns directly within TTL);
+    // on cache miss, deduplicates concurrent requests via the pending
+    // dictionary; falls back to stale cache on network failure
+    // (marked Stale=true).
     async Task<(T Data, bool Stale)> Cached<T>(
         string key,
         TimeSpan ttl,
@@ -361,8 +421,20 @@ public sealed class CmsBlueprints : IDisposable
         }
     }
 
-    // 搜索 CMS 蓝图列表：
-    // 支持按下载量或时间排序，空查询时首页仅返回前 12 条。
+    /// <summary>
+    /// 搜索 CMS 蓝图列表：
+    /// 支持按下载量或时间排序，空查询时首页仅返回前 12 条。
+    /// </summary>
+    /// <summary>
+    /// Searches the CMS blueprint list:
+    /// supports sorting by download count or time; an empty query on the first
+    /// page returns only the first 12 items.
+    /// </summary>
+    /// <param name="query">搜索关键词。/ Search keyword.</param>
+    /// <param name="sort">排序方式（download/time）。/ Sort mode (download/time).</param>
+    /// <param name="page">页码。/ Page number.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>解析后的列表页结果。/ The parsed list page result.</returns>
     public async Task<CmsPage> Search(string query, string sort, int page, CancellationToken ct)
     {
         if (query.Length > 200 || page < 1 || page > 10000 || sort is not ("download" or "time"))
@@ -390,7 +462,16 @@ public sealed class CmsBlueprints : IDisposable
         };
     }
 
-    // 获取蓝图详情页（解析 HTML 提取描述、文件列表等信息）。
+    /// <summary>
+    /// 获取蓝图详情页（解析 HTML 提取描述、文件列表等信息）。
+    /// </summary>
+    /// <summary>
+    /// Fetches the blueprint detail page (parses HTML to extract description,
+    /// file list, etc.).
+    /// </summary>
+    /// <param name="entry">蓝图入口条目。/ The blueprint entry.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>详情页解析结果与是否过期。/ The detail page parse result and whether it is stale.</returns>
     public async Task<(CmsDetail Detail, bool Stale)> Detail(Blueprint entry, CancellationToken ct)
     {
         if (!int.TryParse(entry.Id, out var id) || id <= 0)
@@ -409,7 +490,16 @@ public sealed class CmsBlueprints : IDisposable
         return (result.Data, result.Stale);
     }
 
-    // 下载蓝图封面图片（校验 URL 安全、MIME 类型与文件头魔数），24 小时本地缓存。
+    /// <summary>
+    /// 下载蓝图封面图片（校验 URL 安全、MIME 类型与文件头魔数），24 小时本地缓存。
+    /// </summary>
+    /// <summary>
+    /// Downloads the blueprint cover image (validates URL safety, MIME type,
+    /// and file header magic number), with a 24-hour local cache.
+    /// </summary>
+    /// <param name="url">封面图片 URL。/ Cover image URL.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>图片字节数据。/ The image byte data.</returns>
     public async Task<byte[]> Cover(string url, CancellationToken ct)
     {
         if (
@@ -491,8 +581,19 @@ public sealed class CmsBlueprints : IDisposable
         }
     }
 
-    // 下载蓝图文件：
-    // 先访问下载中转页获取真实文件链接，校验 URL 安全后下载到暂存目录。
+    /// <summary>
+    /// 下载蓝图文件：
+    /// 先访问下载中转页获取真实文件链接，校验 URL 安全后下载到暂存目录。
+    /// </summary>
+    /// <summary>
+    /// Downloads a blueprint file:
+    /// first visits the download relay page to get the real file link, then
+    /// validates URL safety and downloads to the staging directory.
+    /// </summary>
+    /// <param name="file">蓝图文件条目。/ The blueprint file entry.</param>
+    /// <param name="stage">暂存目录。/ Staging directory.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>下载后的文件路径。/ The downloaded file path.</returns>
     public async Task<string> Download(CmsFile file, string stage, CancellationToken ct)
     {
         if (!int.TryParse(file.Id, out var id) || id <= 0)
@@ -532,9 +633,19 @@ public sealed class CmsBlueprints : IDisposable
         }
     }
 
-    // 清理本地缓存。
+    /// <summary>
+    /// 清理本地缓存。
+    /// </summary>
+    /// <summary>
+    /// Cleans up the local cache.
+    /// </summary>
     public void CleanCache() => cache.Clean();
 
-    // 释放 HTTP 客户端资源。
+    /// <summary>
+    /// 释放 HTTP 客户端资源。
+    /// </summary>
+    /// <summary>
+    /// Releases the HTTP client resources.
+    /// </summary>
     public void Dispose() => http.Dispose();
 }

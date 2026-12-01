@@ -1,3 +1,14 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 整合包增量更新：对比新旧文件哈希，仅替换有变化的文件，支持回滚。
+// 通过文件索引（.cmc-modpack-files.json）追踪已安装文件，避免全量覆盖。
+//
+// Incremental modpack updates: compares old and new file hashes, replacing
+// only changed files with rollback support. Tracks installed files via a
+// file index (.cmc-modpack-files.json) to avoid full overwrites.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -6,10 +17,19 @@ using System.Text.Json.Nodes;
 
 namespace CMCLauncher;
 
+/// <summary>
+/// 整合包更新结果：新增、替换、移除和未变化的文件数量。
+/// </summary>
+/// <summary>
+/// Modpack update result: counts of added, replaced, removed, and unchanged
+/// files.
+/// </summary>
 public sealed record ModpackUpdateResult(int Added, int Replaced, int Removed, int Unchanged);
 
 public sealed partial class ModrinthService
 {
+    // 文件索引文件名，记录已安装文件的 SHA256 哈希。
+    // File index name, recording SHA256 hashes of installed files.
     const string PackFileIndex = ".cmc-modpack-files.json";
     static readonly SemaphoreSlim packUpdateGate = new(1, 1);
     static readonly HashSet<string> protectedPackRoots = new(StringComparer.OrdinalIgnoreCase)
@@ -19,6 +39,9 @@ public sealed partial class ModrinthService
         "libraries", "versions", "assets", "runtime", "PCL", "hmclversion.cfg",
     };
 
+    // 判断相对路径是否属于可更新的整合包文件（排除存档、日志、配置等受保护路径）。
+    // Determines whether a relative path belongs to an updatable modpack file
+    // (excluding protected paths like saves, logs, configs, etc.).
     static bool UpdatablePackPath(string relative)
     {
         var path = relative.Replace('\\', '/');
@@ -31,6 +54,9 @@ public sealed partial class ModrinthService
                 && !Path.GetExtension(root).Equals(".jar", StringComparison.OrdinalIgnoreCase));
     }
 
+    // 判断文件路径是否适用于当前游戏目录（存档路径需验证目录存在）。
+    // Determines whether a file path applies to the current game directory
+    // (save paths require directory existence verification).
     static bool ApplicablePackPath(string game, string relative)
     {
         if (!UpdatablePackPath(relative))
@@ -40,23 +66,34 @@ public sealed partial class ModrinthService
             || Directory.Exists(Store.SafePath(game, string.Join('/', parts.Take(2))));
     }
 
+    // 判断路径是否为 mods/ 目录下的顶层 JAR 文件。
+    // Determines whether the path is a top-level JAR file in the mods/
+    // directory.
     static bool IsModJar(string path) =>
         path.StartsWith("mods/", StringComparison.OrdinalIgnoreCase)
         && path.IndexOf('/', "mods/".Length) < 0
         && path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase);
 
+    // 提取 MOD 文件的身份标识（modid 列表），用于检测同名替换。
+    // Extracts the identity of a MOD file (list of modids), used to detect
+    // same-identity replacements.
     static string? ModIdentity(string path)
     {
         var ids = ContentManager.ModIds(path);
         return ids.Count == 0 ? null : string.Join("\n", ids.OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
     }
 
+    // 计算文件的哈希值（十六进制字符串）。
+    // Computes the hash of a file (hex string).
     static async Task<string> HashPackFile(string path, HashAlgorithm algorithm, CancellationToken ct)
     {
         await using var stream = File.OpenRead(path);
         return Convert.ToHexString(await StreamHash.ComputeAsync(algorithm, stream, ct));
     }
 
+    // 索引目录下所有可更新文件，返回相对路径 → SHA256 哈希的映射。
+    // Indexes all updatable files in a directory, returning a mapping of
+    // relative path → SHA256 hash.
     static async Task<Dictionary<string, string>> IndexPackFiles(string root, CancellationToken ct)
     {
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -71,6 +108,9 @@ public sealed partial class ModrinthService
         return files;
     }
 
+    // 验证已安装文件与清单中记录的哈希是否一致，一致则返回其 SHA256。
+    // Verifies that an installed file matches the hash recorded in the
+    // manifest; returns its SHA256 if consistent.
     static async Task<string?> ExistingPackFileHash(string existing, JsonNode file, CancellationToken ct)
     {
         var source = Store.SafePath(existing, file.S("path"));
@@ -93,6 +133,13 @@ public sealed partial class ModrinthService
         return Convert.ToHexString(await StreamHash.ComputeAsync(SHA256.Create(), input, ct));
     }
 
+    /// <summary>
+    /// 对整合包执行增量更新：对比文件哈希，仅替换有变化的文件，失败时自动回滚。
+    /// </summary>
+    /// <summary>
+    /// Performs an incremental update on a modpack: compares file hashes,
+    /// replaces only changed files, and automatically rolls back on failure.
+    /// </summary>
     public async Task<ModpackUpdateResult> UpdatePack(Instance instance, string file, CancellationToken ct)
     {
         await packUpdateGate.WaitAsync(ct);
@@ -164,7 +211,9 @@ public sealed partial class ModrinthService
                     removals.Add(relative);
                 }
             }
-            // A new JAR name can still represent the same mod, including on an instance without an update index.
+            // 新的 JAR 文件名可能仍代表同一个 MOD（即使实例没有更新索引）。
+            // A new JAR name can still represent the same mod, including on
+            // an instance without an update index.
             var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var relative in nextIndex.Keys.Where(IsModJar))
             {
@@ -243,7 +292,9 @@ public sealed partial class ModrinthService
                     instance.LoaderVersion = next.LoaderVersion;
                     instance.VersionId = next.VersionId;
                     instance.PendingTransferredLoaderSetup = false;
-                    // Resolve future launches from the new runtime while keeping the same game directory.
+                    // 后续启动使用新运行时，但保留同一游戏目录。
+                    // Resolve future launches from the new runtime while
+                    // keeping the same game directory.
                     instance.ImportRoot = null;
                     instance.StorageRoot = storage;
                     instance.Directory = game;

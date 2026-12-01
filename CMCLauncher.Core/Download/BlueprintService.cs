@@ -1,10 +1,27 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 蓝图（Schematic）下载服务：对接 Schematicraft 与 MCSchematic 两个来源，
+// 提供搜索、详情查询与文件下载（含重定向跟随与文件名安全校验）。
+//
+// Blueprint (Schematic) download service: integrates with the Schematicraft
+// and MCSchematic sources, providing search, detail lookup and file download
+// (with redirect following and file-name safety validation).
+// ============================================================================
+
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 
 namespace CMCLauncher;
 
-// 蓝图条目：Id、标题、描述、作者、来源网站、封面图、版本、下载量、适用版本与尺寸。
+/// <summary>
+/// 蓝图条目：Id、标题、描述、作者、来源网站、封面图、版本、下载量、适用版本与尺寸。
+/// </summary>
+/// <summary>
+/// A blueprint entry: Id, title, description, author, source website, cover
+/// image, version, download count, applicable versions and size.
+/// </summary>
 public sealed record Blueprint(
     string Id,
     string Title,
@@ -18,16 +35,33 @@ public sealed record Blueprint(
     string Size = ""
 );
 
-// 蓝图搜索结果页：条目列表、是否有下一页与总结果数。
+/// <summary>
+/// 蓝图搜索结果页：条目列表、是否有下一页与总结果数。
+/// </summary>
+/// <summary>
+/// A page of blueprint search results: the item list, whether a next page
+/// exists and the total result count.
+/// </summary>
 public sealed record BlueprintPage(IReadOnlyList<Blueprint> Items, bool HasNext, int? Total);
 
-// 蓝图（Schematic）下载服务：对接 Schematicraft 与 MCSchematic 两个来源，
-// 提供搜索、详情查询与文件下载（含重定向跟随与文件名安全校验）。
+/// <summary>
+/// 蓝图（Schematic）下载服务：对接 Schematicraft 与 MCSchematic 两个来源，
+/// 提供搜索、详情查询与文件下载（含重定向跟随与文件名安全校验）。
+/// </summary>
+/// <summary>
+/// Blueprint (Schematic) download service: integrates with the Schematicraft
+/// and MCSchematic sources, providing search, detail lookup and file download
+/// (with redirect following and file-name safety validation).
+/// </summary>
 public sealed class BlueprintService(HttpClient http)
 {
-    const string Api = "https://api.schematicraft.com";
+    // Schematicraft 官方 API 根地址。
+    // The Schematicraft official API root address.
+    const string Api = "https://api.schematiccraft.com";
 
     // 请求 JSON 接口并解析；响应超过 8MB 或为空时抛出异常。
+    // Requests a JSON endpoint and parses it; throws when the response
+    // exceeds 8MB or is empty.
     async Task<JsonNode> Json(string url, CancellationToken ct)
     {
         using var response = await http.GetAsync(url, ct);
@@ -38,13 +72,20 @@ public sealed class BlueprintService(HttpClient http)
         return JsonNode.Parse(text) ?? throw new IOException("Empty blueprint response.");
     }
 
-    // 按来源搜索蓝图：mcschematic 走其 REST API，schematicraft 走官方 API
-    // （无关键词时列出公开蓝图，有关键词时走搜索接口）。
+    /// <summary>
+    /// 按来源搜索蓝图：mcschematic 走其 REST API，schematicraft 走官方 API
+    /// （无关键词时列出公开蓝图，有关键词时走搜索接口）。
+    /// </summary>
+    /// <summary>
+    /// Searches blueprints by source: mcschematic uses its REST API, while
+    /// schematicraft uses the official API (listing public blueprints when
+    /// there is no keyword, otherwise using the search endpoint).
+    /// </summary>
     public async Task<BlueprintPage> Search(
         string query,
         int page,
         CancellationToken ct,
-        string source = "schematicraft"
+        string source = "schematiccraft"
     )
     {
         if (page < 1)
@@ -83,7 +124,7 @@ public sealed class BlueprintService(HttpClient http)
                 result.Int("totalCount")
             );
         }
-        if (source != "schematicraft")
+        if (source != "schematiccraft")
             throw new ArgumentException("Unknown blueprint source.");
         var url =
             query.Length == 0
@@ -108,8 +149,16 @@ public sealed class BlueprintService(HttpClient http)
         );
     }
 
-    // 查询蓝图详情：mcschematic 额外请求指定版本信息以获取原始文件名与格式，
-    // schematicraft 则从详情接口提取文件名与格式。
+    /// <summary>
+    /// 查询蓝图详情：mcschematic 额外请求指定版本信息以获取原始文件名与格式，
+    /// schematicraft 则从详情接口提取文件名与格式。
+    /// </summary>
+    /// <summary>
+    /// Queries blueprint details: mcschematic additionally requests the
+    /// specified version info to obtain the original file name and format,
+    /// while schematicraft extracts the file name and format from the detail
+    /// endpoint.
+    /// </summary>
     public async Task<CmsDetail> Details(Blueprint entry, string source, CancellationToken ct)
     {
         if (source == "mcschematic")
@@ -136,7 +185,7 @@ public sealed class BlueprintService(HttpClient http)
                 data.S("contentMarkdown")
             );
         }
-        if (source != "schematicraft")
+        if (source != "schematiccraft")
             throw new ArgumentException("Unknown blueprint source.");
         var detail = await Json(Api + "/schematics/" + Uri.EscapeDataString(entry.Id), ct);
         var name = detail.S(
@@ -153,14 +202,22 @@ public sealed class BlueprintService(HttpClient http)
         );
     }
 
-    // 下载蓝图文件到暂存目录并返回本地路径：
-    // schematicraft 需先 POST 初始化获取下载 token；
-    // 下载过程最多跟随 6 次重定向，并校验 URL 协议、文件名与扩展名安全性。
+    /// <summary>
+    /// 下载蓝图文件到暂存目录并返回本地路径：
+    /// schematicraft 需先 POST 初始化获取下载 token；
+    /// 下载过程最多跟随 6 次重定向，并校验 URL 协议、文件名与扩展名安全性。
+    /// </summary>
+    /// <summary>
+    /// Downloads a blueprint file into the staging directory and returns the
+    /// local path: schematicraft first requires a POST init call to obtain a
+    /// download token; the download follows at most 6 redirects and validates
+    /// the URL scheme, file name and extension for safety.
+    /// </summary>
     public async Task<string> Download(
         string id,
         string stage,
         CancellationToken ct,
-        string source = "schematicraft",
+        string source = "schematiccraft",
         int version = 1
     )
     {
@@ -172,7 +229,7 @@ public sealed class BlueprintService(HttpClient http)
             url =
                 $"https://mcschematic.top/api/v1/blueprints/{Uri.EscapeDataString(id)}/versions/{version}/download";
         }
-        else if (source == "schematicraft")
+        else if (source == "schematiccraft")
         {
             using var init = new HttpRequestMessage(
                 HttpMethod.Post,

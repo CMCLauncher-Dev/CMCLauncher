@@ -1,3 +1,15 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 实例传输：通过局域网（TLS + 配对码）在设备之间发送/接收 Minecraft 实例。
+// 支持单实例与批量传输、UDP 广播发现、热点模式、导入回执与进度回调。
+//
+// Instance transfer: sends/receives Minecraft instances between devices over
+// the local network (TLS + pairing code). Supports single-instance and batch
+// transfer, UDP broadcast discovery, hotspot mode, import receipts, and
+// progress callbacks.
+// ============================================================================
+
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
@@ -11,21 +23,60 @@ using System.Text.RegularExpressions;
 
 namespace CMCLauncher;
 
+/// <summary>
+/// 实例传输：通过局域网在设备之间发送/接收 Minecraft 实例。
+/// </summary>
+/// <summary>
+/// Instance transfer: sends/receives Minecraft instances between devices
+/// over the local network.
+/// </summary>
 public static class InstanceTransfer
 {
+    // 传输空闲超时：30 秒无数据则判定连接断开。
+    // Transfer idle timeout: a connection is considered broken if no data
+    // is received for 30 seconds.
     static readonly TimeSpan TransferIdleTimeout = TimeSpan.FromSeconds(30);
+    // UDP 广播发现端口。
+    // UDP broadcast discovery port.
     const int DiscoveryPort = 45837;
+    // 传输归档最大 64GB。
+    // Maximum transfer archive size: 64GB.
     const long MaxArchiveBytes = 64L * 1024 * 1024 * 1024;
+    // UDP 发现请求/响应魔数。
+    // UDP discovery request/response magic numbers.
     static readonly byte[] DiscoveryRequest = "CMCLauncher.InstanceTransfer.1?"u8.ToArray();
+    // 旧版连接请求魔数（无回执支持）。
+    // Legacy connection request magic (no receipt support).
     static readonly byte[] LegacyConnectionRequest = "CMC.PairRequest1"u8.ToArray();
+    // 新版连接请求魔数（支持回执）。
+    // New connection request magic (supports receipts).
     static readonly byte[] ConnectionRequest = "CMC.PairRequest2"u8.ToArray();
+    // 传输运行时目录名（归档内）。
+    // Transfer runtime directory name (inside the archive).
     internal const string RuntimeFolder = ".cmc-transfer-runtime";
+    // 单实例/批量清单文件名。
+    // Single-instance / batch manifest file names.
     const string Manifest = "instance.json";
     const string BatchManifest = "instances.json";
+    // 清单最大 1MB。
+    // Maximum manifest size: 1MB.
     const int MaxManifestBytes = 1024 * 1024;
 
+    /// <summary>
+    /// 传输选择：实例 + 要传输的内容路径列表。
+    /// </summary>
+    /// <summary>
+    /// Transfer selection: instance + list of content paths to transfer.
+    /// </summary>
     public sealed record Selection(Instance Instance, IReadOnlyCollection<string> Paths);
 
+    /// <summary>
+    /// 可传输的内容类别及其对应的游戏目录路径。
+    /// </summary>
+    /// <summary>
+    /// Transferable content categories and their corresponding game
+    /// directory paths.
+    /// </summary>
     public static IReadOnlyList<(string Label, string[] Paths)> Content { get; } =
     [
         ("Worlds", ["saves"]),
@@ -38,6 +89,8 @@ public static class InstanceTransfer
         ("Screenshots and schematics", ["screenshots", "schematics"]),
     ];
 
+    // 实例档案：传输时携带的元数据。
+    // Instance profile: metadata carried during transfer.
     sealed record Profile(
         string Name,
         string Description,
@@ -47,6 +100,24 @@ public static class InstanceTransfer
         bool HasRuntime = false
     );
 
+    /// <summary>
+    /// 发送实例：打包为 ZIP 归档，通过 TLS TCP 监听等待接收方连接。
+    /// 支持 UDP 广播发现、热点模式、配对码验证与导入回执。
+    /// </summary>
+    /// <summary>
+    /// Sends instances: packs them into a ZIP archive and listens over TLS
+    /// TCP for the receiver to connect. Supports UDP broadcast discovery,
+    /// hotspot mode, pairing code verification, and import receipts.
+    /// </summary>
+    /// <param name="store">存储实例。/ Store instance.</param>
+    /// <param name="selections">要传输的实例选择列表。/ List of instance selections to transfer.</param>
+    /// <param name="discoverable">是否通过 UDP 广播可被发现。/ Whether to be discoverable via UDP broadcast.</param>
+    /// <param name="ready">就绪回调（地址列表 + 配对码）。/ Ready callback (address list + pairing code).</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <param name="confirm">连接确认回调（可选）。/ Connection confirmation callback (optional).</param>
+    /// <param name="progress">进度回调（已传输/总字节）。/ Progress callback (transferred/total bytes).</param>
+    /// <param name="fullRuntime">完整运行时（可选，包含游戏运行时文件）。/ Full runtime (optional, includes game runtime files).</param>
+    /// <param name="startHotspot">启动热点回调（可选）。/ Start hotspot callback (optional).</param>
     public static async Task Send(
         Store store,
         IReadOnlyList<Selection> selections,
@@ -61,6 +132,9 @@ public static class InstanceTransfer
     {
         if (selections.Count == 0)
             throw new ArgumentException("Select at least one instance.", nameof(selections));
+        // 为每个选中的实例创建档案，校验名称合法性。
+        // Creates a profile for each selected instance, validating name
+        // legality.
         var profiles = selections
             .Select(selection =>
             {
@@ -71,15 +145,23 @@ public static class InstanceTransfer
             })
             .ToArray();
         var batch = profiles.Length > 1;
+        // 序列化清单（单实例用 instance.json，批量用 instances.json）。
+        // Serializes the manifest (instance.json for single, instances.json
+        // for batch).
         var manifestBytes = batch
             ? JsonSerializer.SerializeToUtf8Bytes(profiles)
             : JsonSerializer.SerializeToUtf8Bytes(profiles[0]);
         if (manifestBytes.Length > (batch ? MaxManifestBytes : 64 * 1024))
             throw new InvalidDataException("Instance metadata is too large.");
+        // 允许传输的内容路径白名单。
+        // Whitelist of allowed transfer content paths.
         var allowed = Content.SelectMany(x => x.Paths).ToHashSet(StringComparer.Ordinal);
         var file = Path.GetTempFileName();
         try
         {
+            // 创建 ZIP 归档：先写入清单，再逐个打包选中的内容。
+            // Creates the ZIP archive: writes the manifest first, then packs
+            // each selected content item.
             using var payload = File.Open(
                 file,
                 FileMode.Truncate,
@@ -95,7 +177,12 @@ public static class InstanceTransfer
                 {
                     var selection = selections[index];
                     var root = store.GameDirectory(selection.Instance);
+                    // 批量传输时每个实例有独立前缀目录。
+                    // In batch transfer, each instance has its own prefix
+                    // directory.
                     var prefix = batch ? EntryPrefix(index) : "";
+                    // 包含完整运行时文件（versions/assets/libraries）。
+                    // Includes full runtime files (versions/assets/libraries).
                     if (fullRuntime != null)
                     {
                         var runtime = await fullRuntime.PrepareTransferRuntime(selection.Instance, ct);
@@ -109,6 +196,8 @@ public static class InstanceTransfer
                         foreach (var path in runtime.Files)
                             remaining = await Pack(zip, runtime.Root, runtimePrefix, path, remaining, ct, required: true);
                     }
+                    // 打包用户选择的内容路径。
+                    // Packs the user-selected content paths.
                     foreach (var path in selection.Paths.Distinct(StringComparer.Ordinal))
                     {
                         if (!allowed.Contains(path))
@@ -120,6 +209,9 @@ public static class InstanceTransfer
             if (payload.Length > MaxArchiveBytes)
                 throw new IOException("Transfer archive is too large.");
 
+            // 热点模式：记录启动前的网络地址，启动后检测新增地址。
+            // Hotspot mode: records network addresses before startup, then
+            // detects new addresses after startup.
             var previousAddresses = startHotspot == null
                 ? null
                 : Addresses().Select(x => x.Address).ToHashSet();
@@ -127,6 +219,9 @@ public static class InstanceTransfer
             var hotspotAddresses = Array.Empty<IPAddress>();
             if (previousAddresses != null)
             {
+                // 最多等待 5 秒（20 次 × 250ms）检测热点新地址。
+                // Waits up to 5 seconds (20 × 250ms) to detect the hotspot's
+                // new address.
                 for (var attempt = 0; attempt < 20; attempt++)
                 {
                     hotspotAddresses = Addresses().Select(x => x.Address)
@@ -137,6 +232,9 @@ public static class InstanceTransfer
                 }
             }
             ct.ThrowIfCancellationRequested();
+            // 生成自签名 TLS 证书（有效期 1 小时）与 16 字节配对密钥。
+            // Generates a self-signed TLS certificate (1-hour validity) and a
+            // 16-byte pairing secret.
             using var key = RSA.Create(2048);
             var request = new CertificateRequest(
                 "CN=CMCLauncher Instance Transfer",
@@ -153,6 +251,9 @@ public static class InstanceTransfer
                 : null;
             var certificate = windowsCertificate ?? generated;
             var secret = RandomNumberGenerator.GetBytes(16);
+            // 配对码 = 证书哈希前 16 字节 + 密钥（共 64 个十六进制字符）。
+            // Pairing code = first 16 bytes of certificate hash + secret
+            // (64 hex characters total).
             var code =
                 Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256).AsSpan(0, 16))
                 + "-"
@@ -164,8 +265,14 @@ public static class InstanceTransfer
             try
             {
                 var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                // 启用 UDP 广播发现（如果请求了可发现或热点模式）。
+                // Enables UDP broadcast discovery (if discoverable or hotspot
+                // mode was requested).
                 if (discoverable || hotspot != null)
                     discovery = Advertise(port, lifetime.Token);
+                // 通知 UI 就绪：显示监听地址与配对码。
+                // Notifies the UI that it is ready: displays the listening
+                // address and pairing code.
                 ready(
                     string.Join(
                         "  ",
@@ -175,6 +282,9 @@ public static class InstanceTransfer
                     ),
                     code
                 );
+                // 主循环：接受连接 → TLS 握手 → 配对验证 → 传输归档 → 等待回执。
+                // Main loop: accept connection → TLS handshake → pairing
+                // verification → transfer archive → wait for receipt.
                 while (true)
                 {
                     using var client = await listener.AcceptTcpClientAsync().WaitAsync(ct);
@@ -188,9 +298,15 @@ public static class InstanceTransfer
                             new SslServerAuthenticationOptions { ServerCertificate = certificate },
                             handshake.Token
                         );
+                        // 读取接收方发送的配对数据（密钥或连接请求）。
+                        // Reads the pairing data sent by the receiver (secret
+                        // or connection request).
                         var supplied = new byte[secret.Length];
                         await ReadExactly(stream, supplied, handshake.Token);
                         var supportsReceipt = supplied.AsSpan().SequenceEqual(ConnectionRequest);
+                        // 新版协议：接收方发送连接请求 + 随机数，发送方确认。
+                        // New protocol: receiver sends connection request +
+                        // nonce, sender confirms.
                         if (
                             confirm != null
                             && (
@@ -205,6 +321,10 @@ public static class InstanceTransfer
                                 ct
                             );
                             approval.CancelAfter(TimeSpan.FromSeconds(60));
+                            // 计算连接验证值（证书哈希 + 随机数的 SHA256 前 6 字节）。
+                            // Computes the connection verification value
+                            // (SHA256 of certificate hash + nonce, first 6
+                            // bytes).
                             var verification = ConnectionVerification(
                                 certificate.GetCertHash(HashAlgorithmName.SHA256),
                                 nonce
@@ -222,8 +342,14 @@ public static class InstanceTransfer
                             if (!approved)
                                 continue;
                         }
+                        // 旧版协议：直接比较配对密钥。
+                        // Legacy protocol: directly compares the pairing
+                        // secret.
                         else if (!CryptographicOperations.FixedTimeEquals(supplied, secret))
                             continue;
+                        // 发送归档大小（8 字节大端），然后流式传输归档内容。
+                        // Sends the archive size (8 bytes big-endian), then
+                        // streams the archive content.
                         var size = new byte[sizeof(long)];
                         BinaryPrimitives.WriteInt64BigEndian(size, payload.Length);
                         await stream.WriteAsync(size, ct);
@@ -236,6 +362,9 @@ public static class InstanceTransfer
                             progress,
                             TransferIdleTimeout
                         );
+                        // 新版协议：等待接收方导入回执（成功/失败）。
+                        // New protocol: waits for the receiver's import
+                        // receipt (success/failure).
                         if (supportsReceipt)
                         {
                             awaitingReceipt = true;
@@ -273,7 +402,9 @@ public static class InstanceTransfer
                                     or OperationCanceledException
                         )
                     {
-                        // A failed connection leaves the offer available.
+                        // 连接失败不影响后续连接（继续监听）。
+                        // A failed connection does not affect subsequent
+                        // connections (keeps listening).
                     }
                 }
             }
@@ -290,7 +421,9 @@ public static class InstanceTransfer
         }
     }
 
-    // Schannel needs a key in the user key store. The imported certificate owns its lifetime.
+    // Windows Schannel 需要用户密钥库中的密钥，导入的证书拥有其生命周期。
+    // Windows Schannel requires a key in the user key store; the imported
+    // certificate owns its lifetime.
     static X509Certificate2 ImportServerCertificate(X509Certificate2 source)
     {
         var pfx = source.Export(X509ContentType.Pfx);
@@ -304,6 +437,8 @@ public static class InstanceTransfer
         }
     }
 
+    // 枚举所有活动的 IPv4 单播地址（排除回环）。
+    // Enumerates all active IPv4 unicast addresses (excluding loopback).
     static IEnumerable<UnicastIPAddressInformation> Addresses() =>
         NetworkInterface
             .GetAllNetworkInterfaces()
@@ -314,6 +449,9 @@ public static class InstanceTransfer
             .SelectMany(x => x.GetIPProperties().UnicastAddresses)
             .Where(x => x.Address.AddressFamily == AddressFamily.InterNetwork);
 
+    // UDP 广播广告：循环接收发现请求并响应监听端口。
+    // UDP broadcast advertisement: loops receiving discovery requests and
+    // responds with the listening port.
     static async Task Advertise(int port, CancellationToken ct)
     {
         try
@@ -333,16 +471,30 @@ public static class InstanceTransfer
             }
         }
         catch (SocketException)
-        { /* Direct connection remains available. */
+        {
+            // UDP 广播不可用时，直接连接仍然可用。
+            // When UDP broadcast is unavailable, direct connection remains
+            // available.
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
+    /// <summary>
+    /// 发现局域网中的发送方：向所有子网广播发现请求，收集响应地址。
+    /// </summary>
+    /// <summary>
+    /// Discovers senders on the local network: broadcasts discovery
+    /// requests to all subnets and collects responding addresses.
+    /// </summary>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>发现的发送方地址列表（IP:Port 格式）。/ List of discovered sender addresses (IP:Port format).</returns>
     public static async Task<string[]> Discover(CancellationToken ct)
     {
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0)) { EnableBroadcast = true };
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        // 收集所有子网广播地址。
+        // Collects all subnet broadcast addresses.
         var addresses = new HashSet<IPAddress> { IPAddress.Broadcast };
         foreach (var network in Addresses())
         {
@@ -352,6 +504,8 @@ public static class InstanceTransfer
                 ip[i] |= (byte)~mask[i];
             addresses.Add(new IPAddress(ip));
         }
+        // 向所有广播地址发送发现请求。
+        // Sends discovery requests to all broadcast addresses.
         foreach (var address in addresses)
         {
             try
@@ -360,6 +514,8 @@ public static class InstanceTransfer
             }
             catch (SocketException) { }
         }
+        // 收集响应（3 秒超时）。
+        // Collects responses (3-second timeout).
         var devices = new HashSet<string>();
         try
         {
@@ -384,17 +540,32 @@ public static class InstanceTransfer
         return devices.OrderBy(x => x).ToArray();
     }
 
+    // 解析 IPv4 端点地址（必须包含端口）。
+    // Parses an IPv4 endpoint address (must include a port).
     static bool TryParseEndpoint(string address, out IPEndPoint? endpoint) =>
         IPEndPoint.TryParse(address, out endpoint)
         && endpoint.AddressFamily == AddressFamily.InterNetwork
         && endpoint.Port != 0
         && address.Contains(':');
 
+    /// <summary>
+    /// 规范化配对码：去除空白与零宽字符，处理各种 Unicode 连字符变体。
+    /// </summary>
+    /// <summary>
+    /// Normalizes the pairing code: removes whitespace and zero-width
+    /// characters, handles various Unicode hyphen variants.
+    /// </summary>
+    /// <param name="code">原始配对码。/ Original pairing code.</param>
+    /// <param name="normalized">规范化后的配对码（64 个十六进制字符）。/ Normalized pairing code (64 hex characters).</param>
+    /// <returns>是否有效。/ Whether it is valid.</returns>
     public static bool TryNormalizePairingCode(string? code, out string normalized)
     {
         normalized = string.Concat(
             (code ?? "").Where(c => !char.IsWhiteSpace(c) && c != '\u200B' && c != '\uFEFF')
         );
+        // 处理 65 字符（含连字符）的情况：去除第 33 位的连字符。
+        // Handles the 65-character (with hyphen) case: removes the hyphen at
+        // position 33.
         if (
             normalized.Length == 65
             && normalized[32]
@@ -411,6 +582,19 @@ public static class InstanceTransfer
         return normalized.Length == 64 && normalized.All(Uri.IsHexDigit);
     }
 
+    /// <summary>
+    /// 接收实例（配对码模式）：连接发送方，验证配对码，下载并导入归档。
+    /// </summary>
+    /// <summary>
+    /// Receives instances (pairing code mode): connects to the sender,
+    /// verifies the pairing code, downloads and imports the archive.
+    /// </summary>
+    /// <param name="store">存储实例。/ Store instance.</param>
+    /// <param name="address">发送方地址（IP:Port）。/ Sender address (IP:Port).</param>
+    /// <param name="code">配对码。/ Pairing code.</param>
+    /// <param name="installing">安装回调。/ Installing callback.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>导入的实例列表。/ List of imported instances.</returns>
     public static Task<IReadOnlyList<Instance>> Receive(
         Store store,
         string address,
@@ -419,6 +603,21 @@ public static class InstanceTransfer
         CancellationToken ct
     ) => ReceiveCore(store, address, code, null, installing, ct, null);
 
+    /// <summary>
+    /// 请求接收实例（审批模式）：连接发送方，发送连接请求，等待审批后下载。
+    /// </summary>
+    /// <summary>
+    /// Requests to receive instances (approval mode): connects to the
+    /// sender, sends a connection request, waits for approval, then
+    /// downloads.
+    /// </summary>
+    /// <param name="store">存储实例。/ Store instance.</param>
+    /// <param name="address">发送方地址（IP:Port）。/ Sender address (IP:Port).</param>
+    /// <param name="awaitingApproval">等待审批回调（显示验证值）。/ Awaiting approval callback (displays verification value).</param>
+    /// <param name="installing">安装回调。/ Installing callback.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <param name="progress">进度回调（可选）。/ Progress callback (optional).</param>
+    /// <returns>导入的实例列表。/ List of imported instances.</returns>
     public static Task<IReadOnlyList<Instance>> RequestReceive(
         Store store,
         string address,
@@ -428,6 +627,9 @@ public static class InstanceTransfer
         Action<long, long>? progress = null
     ) => ReceiveCore(store, address, null, awaitingApproval, installing, ct, progress);
 
+    // 接收核心逻辑：连接 → TLS 握手 → 配对/审批 → 下载归档 → 解包导入。
+    // Receive core logic: connect → TLS handshake → pairing/approval →
+    // download archive → unpack and import.
     static async Task<IReadOnlyList<Instance>> ReceiveCore(
         Store store,
         string address,
@@ -442,6 +644,9 @@ public static class InstanceTransfer
             throw new FormatException("Enter an IPv4 address and port.");
         byte[]? fingerprint = null;
         byte[]? secret = null;
+        // 配对码模式：解析配对码为证书指纹 + 密钥。
+        // Pairing code mode: parses the pairing code into certificate
+        // fingerprint + secret.
         if (awaitingApproval == null)
         {
             if (!TryNormalizePairingCode(code, out var normalized))
@@ -456,9 +661,15 @@ public static class InstanceTransfer
         var size = new byte[sizeof(long)];
         using (var pairing = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
+            // 配对超时：配对码模式 10 秒，审批模式 65 秒。
+            // Pairing timeout: 10 seconds for pairing code mode, 65 seconds
+            // for approval mode.
             pairing.CancelAfter(TimeSpan.FromSeconds(awaitingApproval == null ? 10 : 65));
             try
             {
+                // 审批模式：发送连接请求 + 随机数，等待发送方审批。
+                // Approval mode: sends connection request + nonce, waits for
+                // sender approval.
                 if (awaitingApproval != null)
                 {
                     var nonce = RandomNumberGenerator.GetBytes(32);
@@ -467,6 +678,9 @@ public static class InstanceTransfer
                     );
                     await stream.WriteAsync(ConnectionRequest, pairing.Token);
                     await stream.WriteAsync(nonce, pairing.Token);
+                    // 显示验证值供用户与发送方核对。
+                    // Displays the verification value for the user to check
+                    // against the sender.
                     awaitingApproval(ConnectionVerification(certificateHash, nonce));
                     var decision = new byte[1];
                     await ReadExactly(stream, decision, pairing.Token);
@@ -475,6 +689,8 @@ public static class InstanceTransfer
                             "The sending device declined the connection request."
                         );
                 }
+                // 配对码模式：直接发送密钥。
+                // Pairing code mode: directly sends the secret.
                 else
                     await stream.WriteAsync(secret!, pairing.Token);
                 await ReadExactly(stream, size, pairing.Token);
@@ -502,6 +718,8 @@ public static class InstanceTransfer
         var file = Path.GetTempFileName();
         try
         {
+            // 下载归档到临时文件。
+            // Downloads the archive to a temp file.
             using var payload = File.Open(
                 file,
                 FileMode.Truncate,
@@ -521,6 +739,9 @@ public static class InstanceTransfer
             }
             archiveReceived = true;
             payload.Position = 0;
+            // 解析归档：读取清单，验证内容，按实例分组。
+            // Parses the archive: reads the manifest, validates content,
+            // groups by instance.
             using var zip = new ZipArchive(payload, ZipArchiveMode.Read);
             var batch = zip.GetEntry(BatchManifest);
             var manifest = batch ?? zip.GetEntry(Manifest);
@@ -551,6 +772,9 @@ public static class InstanceTransfer
             foreach (var profile in profiles)
                 Validate(profile);
 
+            // 按前缀分组归档条目（批量传输时每个实例有独立前缀）。
+            // Groups archive entries by prefix (each instance has its own
+            // prefix in batch transfer).
             var entries = new Dictionary<string, List<ZipArchiveEntry>>(StringComparer.Ordinal);
             for (var index = 0; index < profiles.Length; index++)
                 entries.Add(batch == null ? "" : EntryPrefix(index), []);
@@ -567,6 +791,9 @@ public static class InstanceTransfer
                 files.Add(entry);
             }
 
+            // 逐个导入实例；失败时回滚已导入的实例。
+            // Imports instances one by one; rolls back imported instances on
+            // failure.
             var imported = new List<Instance>();
             var batchNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
@@ -592,6 +819,9 @@ public static class InstanceTransfer
             }
             catch
             {
+                // 回滚：移除已导入的实例并删除其目录。
+                // Rollback: removes imported instances and deletes their
+                // directories.
                 foreach (var instance in imported)
                 {
                     store.Config.Instances.Remove(instance);
@@ -599,12 +829,16 @@ public static class InstanceTransfer
                 }
                 throw;
             }
+            // 审批模式：发送导入回执。
+            // Approval mode: sends the import receipt.
             if (awaitingApproval != null)
                 await SendImportReceipt(stream, true);
             return imported;
         }
         catch
         {
+            // 归档已接收但导入失败：发送失败回执。
+            // Archive received but import failed: sends a failure receipt.
             if (archiveReceived && awaitingApproval != null)
                 await SendImportReceipt(stream, false);
             throw;
@@ -615,6 +849,9 @@ public static class InstanceTransfer
         }
     }
 
+    // 发送导入回执（成功/失败）；回执丢失不影响接收方的导入结果。
+    // Sends the import receipt (success/failure); a lost receipt does not
+    // affect the receiver's import outcome.
     static async Task SendImportReceipt(SslStream stream, bool imported)
     {
         try
@@ -624,13 +861,19 @@ public static class InstanceTransfer
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException)
         {
+            // 回执丢失不影响接收方的导入结果。
             // A lost receipt cannot change the receiver's import outcome.
         }
     }
 
+    // 批量传输时每个实例的归档前缀（索引 + "/"）。
+    // Archive prefix for each instance in batch transfer (index + "/").
     static string EntryPrefix(int index) =>
         index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/";
 
+    // 导入单个实例：解包到暂存目录 → 确保名称唯一 → 移动到最终位置。
+    // Imports a single instance: unpacks to a staging directory → ensures
+    // unique name → moves to the final location.
     static async Task<Instance> Import(
         Store store,
         Profile profile,
@@ -648,6 +891,9 @@ public static class InstanceTransfer
             GameVersion = profile.GameVersion,
             Loader = profile.Loader,
             LoaderVersion = profile.LoaderVersion,
+            // 无运行时文件的 Forge/NeoForge 实例需要后续设置加载器。
+            // Forge/NeoForge instances without runtime files need subsequent
+            // loader setup.
             PendingTransferredLoaderSetup = !profile.HasRuntime && profile.Loader is "forge" or "neoforge",
             HasTransferredRuntime = profile.HasRuntime,
             TransferredFromDevice = true,
@@ -662,6 +908,9 @@ public static class InstanceTransfer
             await Unpack(entries, prefix, stage, profile.HasRuntime, ct);
             if (profile.HasRuntime && !File.Exists(Store.SafePath(stage, RuntimeFolder + "/profile.json")))
                 throw new InvalidDataException("The transfer is missing its game profile.");
+            // 确保实例名称唯一（批量传输时避免重名）。
+            // Ensures the instance name is unique (avoids duplicates in
+            // batch transfer).
             for (var suffix = 2; ; suffix++)
             {
                 try
@@ -696,7 +945,11 @@ public static class InstanceTransfer
         }
     }
 
-    // The sender and receiver compare a value tied to both the certificate and the request.
+    // 连接验证值：证书哈希 + 随机数的 SHA256 前 6 字节（12 个十六进制字符）。
+    // 发送方和接收方各自计算并比对，确保双方连接的是同一设备。
+    // Connection verification value: SHA256 of certificate hash + nonce,
+    // first 6 bytes (12 hex characters). Both sender and receiver compute
+    // and compare it to ensure they are connecting to the same device.
     static string ConnectionVerification(byte[] certificateHash, byte[] nonce)
     {
         var input = new byte[certificateHash.Length + nonce.Length];
@@ -705,6 +958,9 @@ public static class InstanceTransfer
         return Convert.ToHexString(SHA256.HashData(input).AsSpan(0, 6));
     }
 
+    // 建立 TLS 连接：TCP 连接 → TLS 握手（可选证书指纹验证）。
+    // Establishes a TLS connection: TCP connect → TLS handshake (optional
+    // certificate fingerprint verification).
     static async Task<SslStream> Connect(
         TcpClient client,
         IPEndPoint endpoint,
@@ -732,6 +988,9 @@ public static class InstanceTransfer
                 ex
             );
         }
+        // TLS 客户端：可选验证服务器证书指纹（配对码模式）。
+        // TLS client: optionally verifies the server certificate fingerprint
+        // (pairing code mode).
         var fingerprintMismatch = false;
         var stream = new SslStream(
             client.GetStream(),
@@ -780,6 +1039,9 @@ public static class InstanceTransfer
         }
     }
 
+    // 递归打包文件/目录到 ZIP 归档，跟踪剩余空间。
+    // Recursively packs files/directories into the ZIP archive, tracking
+    // remaining space.
     static async Task<long> Pack(
         ZipArchive zip,
         string root,
@@ -792,6 +1054,8 @@ public static class InstanceTransfer
     {
         ct.ThrowIfCancellationRequested();
         var path = Path.Combine(root, relative);
+        // 跳过不存在的文件和符号链接。
+        // Skips non-existent files and symbolic links.
         if ((!File.Exists(path) && !Directory.Exists(path))
             || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
         {
@@ -815,6 +1079,9 @@ public static class InstanceTransfer
         return remaining - length;
     }
 
+    // 解包 ZIP 归档条目到暂存目录，验证路径安全性。
+    // Unpacks ZIP archive entries to the staging directory, validating path
+    // safety.
     static async Task Unpack(
         IReadOnlyList<ZipArchiveEntry> entries,
         string prefix,
@@ -829,9 +1096,15 @@ public static class InstanceTransfer
             ct.ThrowIfCancellationRequested();
             var relative = entry.FullName[prefix.Length..];
             var parts = relative.Split('/');
+            // 运行时目录（.cmc-transfer-runtime）允许 versions/assets/libraries 子路径。
+            // The runtime directory (.cmc-transfer-runtime) allows
+            // versions/assets/libraries sub-paths.
             var runtime = hasRuntime && parts[0] == RuntimeFolder
                 && (parts is [_, "profile.json"] || (parts.Length > 2
                     && parts[1] is "versions" or "assets" or "libraries"));
+            // 拒绝包含反斜杠的路径和不在白名单中的顶层目录。
+            // Rejects paths containing backslashes and top-level directories
+            // not in the whitelist.
             if (relative.Contains('\\') || (!runtime && !allowed.Contains(parts[0])))
                 throw new InvalidDataException("Invalid transfer content.");
             var target = Store.SafePath(stage, relative);
@@ -844,11 +1117,16 @@ public static class InstanceTransfer
             );
             using var source = entry.Open();
             await CopyExactly(source, destination, entry.Length, ct);
+            // 验证条目大小：解包后不应有剩余数据。
+            // Validates entry size: no remaining data should exist after
+            // unpacking.
             if (source.ReadByte() != -1)
                 throw new InvalidDataException("Invalid archive entry size.");
         }
     }
 
+    // 从实例创建传输档案。
+    // Creates a transfer profile from an instance.
     static Profile CreateProfile(Instance instance) =>
         new(
             instance.Name?.Trim() ?? "",
@@ -860,6 +1138,15 @@ public static class InstanceTransfer
                 : instance.LoaderVersion.Trim()
         );
 
+    /// <summary>
+    /// 检查实例是否可传输：验证档案合法性，检查导入版本文件是否存在。
+    /// </summary>
+    /// <summary>
+    /// Checks whether an instance is transferable: validates profile
+    /// legality and checks if the imported version file exists.
+    /// </summary>
+    /// <param name="instance">实例。/ Instance.</param>
+    /// <returns>错误信息，可传输时为 null。/ Error message, null if transferable.</returns>
     public static string? SelectionError(Instance instance)
     {
         var error = ProfileError(CreateProfile(instance));
@@ -878,14 +1165,22 @@ public static class InstanceTransfer
         return error;
     }
 
+    // 验证档案合法性（名称、版本、加载器）。
+    // Validates profile legality (name, version, loader).
     static void Validate(Profile profile)
     {
         if (ProfileError(profile) is { } error)
             throw new InvalidDataException(error);
     }
 
+    // 档案错误检查：名称合法性、Minecraft 版本、加载器类型与版本。
+    // Profile error checks: name legality, Minecraft version, loader type
+    // and version.
     static string? ProfileError(Profile profile)
     {
+        // 名称检查：非空、长度 ≤ 150、无首尾空格、无非法字符、非保留名。
+        // Name checks: non-empty, length ≤ 150, no leading/trailing spaces,
+        // no illegal characters, not a reserved name.
         if (
             string.IsNullOrWhiteSpace(profile.Name)
             || profile.Name.Length > 150
@@ -912,10 +1207,16 @@ public static class InstanceTransfer
         return null;
     }
 
+    // 版本字符串合法性：1-100 字符，字母数字开头，允许 . _ + -。
+    // Version string legality: 1-100 characters, starts with alphanumeric,
+    // allows . _ + -.
     static bool IsVersion(string? version) =>
         version is { Length: > 0 and <= 100 }
         && Regex.IsMatch(version, @"\A[A-Za-z0-9][A-Za-z0-9._+-]*\z");
 
+    // 精确读取指定字节数（不足则抛出 EndOfStreamException）。
+    // Reads exactly the specified number of bytes (throws
+    // EndOfStreamException if insufficient).
     static async Task ReadExactly(Stream stream, Memory<byte> buffer, CancellationToken ct)
     {
         while (!buffer.IsEmpty)
@@ -927,6 +1228,9 @@ public static class InstanceTransfer
         }
     }
 
+    // 精确复制指定字节数，支持进度回调与空闲超时。
+    // Copies exactly the specified number of bytes, supporting progress
+    // callbacks and idle timeout.
     static async Task CopyExactly(
         Stream source,
         Stream destination,
@@ -948,6 +1252,8 @@ public static class InstanceTransfer
             progress?.Invoke(0, length);
             while (transferred < length)
             {
+                // 每次读取前重置空闲超时。
+                // Resets the idle timeout before each read.
                 if (idleTimeout is { } timeout)
                     idle!.CancelAfter(timeout);
                 var read = await source.ReadAsync(
@@ -958,6 +1264,9 @@ public static class InstanceTransfer
                     throw new EndOfStreamException();
                 await destination.WriteAsync(buffer.AsMemory(0, read), transferToken);
                 transferred += read;
+                // 进度更新频率限制：每 150ms 或传输完成时更新。
+                // Progress update frequency limit: every 150ms or on
+                // completion.
                 if (update != null && (transferred == length || update.ElapsedMilliseconds >= 150))
                 {
                     progress!(transferred, length);

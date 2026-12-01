@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CurseForge API 客户端：提供类型化的 Mod 搜索、项目/文件元数据查询、
+// 文件下载访问判定与带 API 密钥的认证下载。
+// 不复用 LauncherCore.Http：此服务需要直连，且不能随重定向泄露 x-api-key。
+//
+// CurseForge API client: provides typed Mod search, project/file metadata
+// queries, file download access decisions, and authenticated downloads with
+// an API key. Does not reuse LauncherCore.Http: this service requires a
+// direct connection and must not leak x-api-key via redirects.
+// ============================================================================
+
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -5,7 +18,13 @@ using System.Text.Json;
 
 namespace CMCLauncher;
 
-// CurseForge 类型化查询接口，独立于社区浏览入口可用。心心念念curesforge嗯对密钥不给你但是能用（」——fuzhu
+/// <summary>
+/// CurseForge 类型化查询接口，独立于社区浏览入口可用。
+/// </summary>
+/// <summary>
+/// Typed CurseForge query interface, available independently of the
+/// community browsing entry point.
+/// </summary>
 public interface ICurseForgeClient
 {
     bool IsEnabled { get; }
@@ -30,13 +49,28 @@ public interface ICurseForgeClient
     );
 }
 
-// CurseForge 作者信息。
+/// <summary>
+/// CurseForge 作者信息。
+/// </summary>
+/// <summary>
+/// CurseForge author information.
+/// </summary>
 public sealed record CurseForgeAuthor(int Id, string Name, string Url);
 
-// CurseForge 项目链接。
+/// <summary>
+/// CurseForge 项目链接。
+/// </summary>
+/// <summary>
+/// CurseForge project links.
+/// </summary>
 public sealed record CurseForgeLinks(string? WebsiteUrl);
 
-// CurseForge 项目（Mod）元数据。
+/// <summary>
+/// CurseForge 项目（Mod）元数据。
+/// </summary>
+/// <summary>
+/// CurseForge project (Mod) metadata.
+/// </summary>
 public sealed record CurseForgeProject(
     int Id,
     int GameId,
@@ -48,10 +82,20 @@ public sealed record CurseForgeProject(
     List<CurseForgeAuthor>? Authors
 );
 
-// CurseForge 文件哈希（值 + 算法编号）。
+/// <summary>
+/// CurseForge 文件哈希（值 + 算法编号）。
+/// </summary>
+/// <summary>
+/// CurseForge file hash (value + algorithm number).
+/// </summary>
 public sealed record CurseForgeHash(string Value, int Algo);
 
-// CurseForge 文件元数据。
+/// <summary>
+/// CurseForge 文件元数据。
+/// </summary>
+/// <summary>
+/// CurseForge file metadata.
+/// </summary>
 public sealed record CurseForgeFile(
     int Id,
     int GameId,
@@ -66,16 +110,37 @@ public sealed record CurseForgeFile(
     List<CurseForgeHash>? Hashes
 );
 
-// 分页信息。
+/// <summary>
+/// 分页信息。
+/// </summary>
+/// <summary>
+/// Pagination information.
+/// </summary>
 public sealed record CurseForgePagination(int Index, int PageSize, int ResultCount, int TotalCount);
 
-// 分页结果页。
+/// <summary>
+/// 分页结果页。
+/// </summary>
+/// <summary>
+/// Paginated result page.
+/// </summary>
 public sealed record CurseForgePage<T>(List<T> Data, CurseForgePagination Pagination);
 
-// 文件下载访问判定：是否允许、原因、下载 URI。
+/// <summary>
+/// 文件下载访问判定：是否允许、原因、下载 URI。
+/// </summary>
+/// <summary>
+/// File download access decision: whether allowed, reason, download URI.
+/// </summary>
 public sealed record CurseForgeFileAccess(bool IsAllowed, string? Reason, Uri? DownloadUri);
 
-// CurseForge API 异常，携带 HTTP 状态码与可选的重试时间。
+/// <summary>
+/// CurseForge API 异常，携带 HTTP 状态码与可选的重试时间。
+/// </summary>
+/// <summary>
+/// CurseForge API exception, carrying the HTTP status code and an optional
+/// retry time.
+/// </summary>
 public sealed class CurseForgeApiException(HttpStatusCode statusCode, TimeSpan? retryAfter)
     : Exception($"CurseForge API returned HTTP {(int)statusCode}.")
 {
@@ -83,20 +148,43 @@ public sealed class CurseForgeApiException(HttpStatusCode statusCode, TimeSpan? 
     public TimeSpan? RetryAfter { get; } = retryAfter;
 }
 
-// 不复用 LauncherCore.Http：此服务需要直连，且不能随重定向泄露 x-api-key。
+/// <summary>
+/// CurseForge API 客户端实现。
+/// 不复用 LauncherCore.Http：此服务需要直连，且不能随重定向泄露 x-api-key。
+/// </summary>
+/// <summary>
+/// CurseForge API client implementation.
+/// Does not reuse LauncherCore.Http: this service requires a direct
+/// connection and must not leak x-api-key via redirects.
+/// </summary>
 public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
 {
-    // Minecraft 在 CurseForge 中的固定游戏 ID。
+    /// <summary>
+    /// Minecraft 在 CurseForge 中的固定游戏 ID。
+    /// </summary>
+    /// <summary>
+    /// The fixed game ID for Minecraft on CurseForge.
+    /// </summary>
     public const int MinecraftGameId = 432;
     static readonly Uri ApiRoot = new("https://api.curseforge.com/v1/");
     static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     readonly HttpClient http;
     // API 密钥提供器，每次请求时调用以获取最新密钥。
+    // API key provider, invoked on each request to get the latest key.
     readonly Func<string?> apiKeyProvider;
     public bool IsEnabled { get; }
 
-    // 只有运营方完成应用审批及条款确认后，才能在受控运行环境中显式启用。
-    // 不从配置、环境变量或程序集自动读取密钥，也不把密钥加入共享默认请求头。
+    /// <summary>
+    /// 只有运营方完成应用审批及条款确认后，才能在受控运行环境中显式启用。
+    /// 不从配置、环境变量或程序集自动读取密钥，也不把密钥加入共享默认请求头。
+    /// </summary>
+    /// <summary>
+    /// Can only be explicitly enabled in a controlled runtime environment
+    /// after the operator completes application approval and terms
+    /// confirmation. Does not automatically read the key from configuration,
+    /// environment variables, or assemblies, and does not add the key to
+    /// shared default request headers.
+    /// </summary>
     public CurseForgeClient(
         Func<string?>? apiKeyProvider = null,
         bool applicationAccessApproved = false
@@ -119,8 +207,15 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         };
     }
 
-    // 创建专用 HTTP 传输：禁用代理、自动重定向与 Cookie，
-    // 防止 x-api-key 随重定向泄露到第三方主机。
+    /// <summary>
+    /// 创建专用 HTTP 传输：禁用代理、自动重定向与 Cookie，
+    /// 防止 x-api-key 随重定向泄露到第三方主机。
+    /// </summary>
+    /// <summary>
+    /// Creates a dedicated HTTP transport: disables proxy, auto-redirect, and
+    /// cookies to prevent x-api-key from leaking to third-party hosts via
+    /// redirects.
+    /// </summary>
     internal static SocketsHttpHandler CreateTransport()
     {
         var handler = new SocketsHttpHandler
@@ -136,7 +231,12 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         return handler;
     }
 
-    // 按关键词搜索 Mod 项目。
+    /// <summary>
+    /// 按关键词搜索 Mod 项目。
+    /// </summary>
+    /// <summary>
+    /// Searches Mod projects by keyword.
+    /// </summary>
     public Task<CurseForgePage<CurseForgeProject>> SearchAsync(
         string query,
         int index = 0,
@@ -152,7 +252,13 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         );
     }
 
-    // 获取单个 Mod 项目元数据，校验返回的 ID 与游戏 ID 一致。
+    /// <summary>
+    /// 获取单个 Mod 项目元数据，校验返回的 ID 与游戏 ID 一致。
+    /// </summary>
+    /// <summary>
+    /// Gets metadata for a single Mod project, validating that the returned
+    /// ID and game ID match.
+    /// </summary>
     public async Task<CurseForgeProject> GetProjectAsync(
         int projectId,
         CancellationToken ct = default
@@ -168,7 +274,12 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         return project;
     }
 
-    // 分页获取 Mod 项目的文件列表。
+    /// <summary>
+    /// 分页获取 Mod 项目的文件列表。
+    /// </summary>
+    /// <summary>
+    /// Gets the file list for a Mod project with pagination.
+    /// </summary>
     public Task<CurseForgePage<CurseForgeFile>> GetFilesAsync(
         int projectId,
         int index = 0,
@@ -185,7 +296,13 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         );
     }
 
-    // 获取单个文件元数据，校验返回的 ID、ModId 与游戏 ID 一致。
+    /// <summary>
+    /// 获取单个文件元数据，校验返回的 ID、ModId 与游戏 ID 一致。
+    /// </summary>
+    /// <summary>
+    /// Gets metadata for a single file, validating that the returned ID,
+    /// ModId, and game ID match.
+    /// </summary>
     public async Task<CurseForgeFile> GetFileAsync(
         int projectId,
         int fileId,
@@ -209,8 +326,15 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         return file;
     }
 
-    // 判定文件是否允许第三方分发下载：
-    // 依次检查项目可用性、分发许可、文件可用性与下载 URL 合法性。
+    /// <summary>
+    /// 判定文件是否允许第三方分发下载：
+    /// 依次检查项目可用性、分发许可、文件可用性与下载 URL 合法性。
+    /// </summary>
+    /// <summary>
+    /// Determines whether a file allows third-party distribution download:
+    /// checks project availability, distribution license, file availability,
+    /// and download URL validity in sequence.
+    /// </summary>
     public async Task<CurseForgeFileAccess> GetFileAccessAsync(
         int projectId,
         int fileId,
@@ -220,6 +344,9 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         if (fileId <= 0)
             throw new ArgumentOutOfRangeException(nameof(fileId), fileId, null);
         // 每次重新查询作者设置；没有明确许可时保守拒绝，不用旧元数据推断授权。
+        // Re-queries author settings each time; conservatively denies without
+        // explicit permission, does not infer authorization from stale
+        // metadata.
         var project = await GetProjectAsync(projectId, ct);
         if (!project.IsAvailable || project.AllowModDistribution != true)
             return new(
@@ -235,6 +362,8 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
                 null
             );
         // 不根据文件 ID 拼接 CDN 地址，也不尝试网页抓取或镜像。
+        // Does not construct CDN URLs from file IDs, nor attempts web
+        // scraping or mirroring.
         if (!Uri.TryCreate(file.DownloadUrl, UriKind.Absolute, out var uri))
             return new(false, "The official API did not provide a download URL.", null);
         if (
@@ -249,12 +378,24 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         return new(true, null, uri);
     }
 
-    // 内部查询接口，返回原始 JSON 节点。
+    /// <summary>
+    /// 内部查询接口，返回原始 JSON 节点。
+    /// </summary>
+    /// <summary>
+    /// Internal query interface, returns the raw JSON node.
+    /// </summary>
     internal Task<System.Text.Json.Nodes.JsonNode> Query(string relative, CancellationToken ct) =>
         GetAsync<System.Text.Json.Nodes.JsonNode>(relative, ct);
 
-    // 使用 API 密钥下载文件：校验 URL、大小与 SHA-1 哈希，
-    // 先写临时文件再原子替换，失败时清理临时文件。
+    /// <summary>
+    /// 使用 API 密钥下载文件：校验 URL、大小与 SHA-1 哈希，
+    /// 先写临时文件再原子替换，失败时清理临时文件。
+    /// </summary>
+    /// <summary>
+    /// Downloads a file using the API key: validates URL, size, and SHA-1
+    /// hash; writes to a temporary file first then atomically replaces;
+    /// cleans up the temporary file on failure.
+    /// </summary>
     internal async Task DownloadAuthenticated(
         Uri uri,
         string target,
@@ -352,6 +493,10 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
 
     // 通用 GET 请求：附加 API 密钥与缓存控制头，
     // 失败时抛出 CurseForgeApiException（不回显服务端正文）。
+    //
+    // Generic GET request: attaches the API key and cache-control headers;
+    // throws CurseForgeApiException on failure (does not echo the server
+    // body).
     async Task<T> GetAsync<T>(string relative, CancellationToken ct)
     {
         if (!IsEnabled)
@@ -375,6 +520,9 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         if (!response.IsSuccessStatusCode)
         {
             // 不回显服务端正文或响应头；其中可能夹带密钥。限流交给调用方处理，不自动重试。
+            // Does not echo the server body or response headers; they may
+            // contain the key. Rate limiting is left to the caller; no
+            // automatic retry.
             var retry = response.Headers.RetryAfter;
             var delay =
                 retry?.Delta
@@ -397,6 +545,7 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
     }
 
     // 校验分页参数：pageSize 1-50，index + pageSize <= 10000。
+    // Validates pagination parameters: pageSize 1-50, index + pageSize <= 10000.
     static void ValidatePage(int index, int pageSize)
     {
         if (index < 0 || pageSize is < 1 or > 50 || index > 10000 - pageSize)

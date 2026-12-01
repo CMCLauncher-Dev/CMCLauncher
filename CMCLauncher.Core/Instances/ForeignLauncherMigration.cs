@@ -1,12 +1,32 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 外部启动器迁移：从 Modrinth 应用及其 fork、MultiMC/Prism 系启动器扫描并
+// 迁移实例。迁移采用"复制"语义，把原实例的玩家内容复制进本启动器的隔离目录。
+//
+// Foreign launcher migration: scans and migrates instances from the Modrinth
+// app and its forks, as well as MultiMC/Prism-family launchers. Migration
+// uses "copy" semantics, copying the original instance's player content into
+// this launcher's isolated directory.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 
 namespace CMCLauncher;
 
 // 从其它启动器（Modrinth 应用及其 fork、MultiMC/Prism 系）迁移实例。
-// 迁移采用“复制”语义：把原实例的玩家内容复制进本启动器的隔离目录，不依赖原启动器。
+// 迁移采用"复制"语义：把原实例的玩家内容复制进本启动器的隔离目录，不依赖原启动器。
 // 扫描结果中每个候选实例包含名称、游戏版本、加载器（fabric/quilt/forge/neoforge/vanilla）、
 // 加载器版本、Minecraft 数据目录路径与描述。
+//
+// Migrates instances from other launchers (the Modrinth app and its forks,
+// MultiMC/Prism family). Migration uses "copy" semantics: the original
+// instance's player content is copied into this launcher's isolated
+// directory, with no dependency on the original launcher. Each candidate in
+// the scan results includes the name, game version, loader
+// (fabric/quilt/forge/neoforge/vanilla), loader version, Minecraft data
+// directory path, and description.
 public sealed record ForeignInstance(
     string Name,
     string GameVersion,
@@ -20,6 +40,10 @@ public sealed record ForeignInstance(
 }
 
 // 扫描结果：根目录路径、发现的实例列表（按 Minecraft 目录去重）与解析失败的目录数。
+//
+// Scan result: root directory path, list of discovered instances
+// (deduplicated by Minecraft directory), and the number of directories that
+// failed to parse.
 public enum ForeignLauncherFormat { Modrinth, MultiMC }
 
 public sealed record ForeignScan(string Root, IReadOnlyList<ForeignInstance> Instances, int Failed);
@@ -27,9 +51,15 @@ public sealed record ForeignScan(string Root, IReadOnlyList<ForeignInstance> Ins
 public sealed partial class LauncherCore
 {
     // 复制时忽略的运行时目录（可由本启动器重新下载/生成，体积大且版本相关）。
+    //
+    // Runtime directories ignored during copy (can be re-downloaded/generated
+    // by this launcher; large in size and version-specific).
     static readonly string[] IgnoredRuntimeDirs = ["assets", "libraries", "versions", "nmf"];
 
     // 将 OneSix 组件 UID 映射为加载器标识（fabric/quilt/forge/neoforge/vanilla）。
+    //
+    // Maps OneSix component UIDs to loader identifiers
+    // (fabric/quilt/forge/neoforge/vanilla).
     static (string Loader, string? Version) ForeignLoader(string name, string? version) => name switch
     {
         "net.fabricmc.fabric-loader" => ("fabric", version),
@@ -41,6 +71,9 @@ public sealed partial class LauncherCore
     };
 
     // 安全读取文本文件（不存在或读取失败时返回空字符串）。
+    //
+    // Safely reads a text file (returns an empty string if the file does not
+    // exist or reading fails).
     static string FileText(string path)
     {
         try
@@ -54,6 +87,9 @@ public sealed partial class LauncherCore
     }
 
     // 安全读取 JSON 对象（不存在、为空或解析失败时返回 null）。
+    //
+    // Safely reads a JSON object (returns null if the file does not exist,
+    // is empty, or parsing fails).
     static JsonObject? FileJson(string path)
     {
         var text = FileText(path);
@@ -71,6 +107,13 @@ public sealed partial class LauncherCore
     // 优先从 mmc-pack.json 的 components 数组读取游戏版本与加载器，
     // 缺失时回退到 instance.cfg 的键值对（mcVersion / IntendedGameVersion / OverrideGameType）。
     // Minecraft 数据目录优先使用实例内的 minecraft/ 子目录，否则使用实例目录本身。
+    //
+    // Parses MultiMC / Prism / PolyMC and all fork instances sharing the
+    // OneSix layout: prefers reading the game version and loader from the
+    // components array in mmc-pack.json; falls back to key-value pairs in
+    // instance.cfg (mcVersion / IntendedGameVersion / OverrideGameType) when
+    // missing. The Minecraft data directory prefers the minecraft/ subdirectory
+    // inside the instance, otherwise the instance directory itself.
     ForeignInstance ScanMmcInstance(string folder)
     {
         var pack = FileJson(Store.SafePath(folder, "mmc-pack.json"));
@@ -131,6 +174,12 @@ public sealed partial class LauncherCore
     // 从 profiles/<name>/<name>.mrpack 内的 modrinth.index.json 读取描述与依赖
     // （minecraft 版本 + fabric-loader/quilt-loader/forge/neoforge 版本）。
     // 无法识别游戏版本与加载器时返回 null（视为非实例目录）。
+    //
+    // Parses Modrinth app (Theseus and fork) instances: reads the description
+    // and dependencies (minecraft version + fabric-loader/quilt-loader/forge/
+    // neoforge versions) from modrinth.index.json inside
+    // profiles/<name>/<name>.mrpack. Returns null when the game version and
+    // loader cannot be identified (treated as a non-instance directory).
     static ForeignInstance? ScanModrinthInstance(string folder)
     {
         var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
@@ -198,6 +247,15 @@ public sealed partial class LauncherCore
     // 支持根目录直接包含或位于 .minecraft/ 子目录内。
     // 解析失败的目录计入 Failed 并通过 diagnostic 回调报告，不中断整体扫描。
     // 结果按 Minecraft 数据目录去重（同一目录只保留首个候选）。
+    //
+    // Scans for external launcher instances under the given root directory:
+    // checks instances/ (MultiMC family) and profiles/ (Modrinth family)
+    // directories in order, supporting both direct containment in the root
+    // and location inside a .minecraft/ subdirectory. Directories that fail
+    // to parse are counted in Failed and reported via the diagnostic callback
+    // without interrupting the overall scan. Results are deduplicated by
+    // Minecraft data directory (only the first candidate per directory is
+    // kept).
     public ForeignScan ScanForeignInstances(
         string path,
         CancellationToken ct = default,
@@ -259,6 +317,10 @@ public sealed partial class LauncherCore
 
     // 递归复制目录：跳过符号链接/重解析点与运行时目录（assets/libraries/versions/nmf），
     // 文件覆盖复制。
+    //
+    // Recursively copies a directory: skips symbolic links/reparse points and
+    // runtime directories (assets/libraries/versions/nmf); files are copied
+    // with overwrite.
     static void CopyForeignDirectory(string source, string destination)
     {
         Directory.CreateDirectory(destination);
@@ -285,6 +347,13 @@ public sealed partial class LauncherCore
     // 复制式迁移：把原实例玩家内容复制进隔离目录并登记为本启动器的本地实例。
     // 复制在后台线程执行，避免大目录迁移时冻结调用线程（UI）。
     // 返回成功迁移的实例列表与跳过原因列表（目录不存在或复制失败）。
+    //
+    // Copy-based migration: copies the original instance's player content
+    // into an isolated directory and registers it as a local instance of this
+    // launcher. The copy runs on a background thread to avoid freezing the
+    // calling thread (UI) during large directory migrations. Returns the list
+    // of successfully migrated instances and the list of skip reasons
+    // (directory missing or copy failure).
     public Task<(List<Instance> Migrated, List<string> Skipped)> MigrateForeignInstances(
         IReadOnlyList<ForeignInstance> candidates,
         CancellationToken ct = default,
@@ -294,6 +363,11 @@ public sealed partial class LauncherCore
     // 同步迁移核心逻辑：
     // 逐个候选实例创建本地 Instance 记录 → 准备隔离目录 → 复制玩家内容。
     // 单个实例失败不影响其余实例（记录跳过原因后继续）。
+    //
+    // Synchronous migration core logic: for each candidate instance, creates
+    // a local Instance record → prepares the isolated directory → copies the
+    // player content. A failure of a single instance does not affect the
+    // others (the skip reason is recorded and processing continues).
     (List<Instance> Migrated, List<string> Skipped) MigrateSynchronous(
         IReadOnlyList<ForeignInstance> candidates,
         CancellationToken ct,

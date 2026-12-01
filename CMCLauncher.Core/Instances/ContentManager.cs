@@ -1,3 +1,14 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 内容管理：Mod/资源包/着色器/数据包元数据解析、图标提取、语言识别、
+// 文件夹定位、启停切换与外部导入。
+//
+// Content management: Mod/resource pack/shader/data pack metadata parsing,
+// icon extraction, language detection, folder location, enable/disable
+// toggling, and external import.
+// ============================================================================
+
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json.Nodes;
@@ -5,7 +16,12 @@ using System.Text.RegularExpressions;
 
 namespace CMCLauncher;
 
-// Mod/资源包元数据容器
+/// <summary>
+/// Mod/资源包元数据容器。
+/// </summary>
+/// <summary>
+/// Mod/resource pack metadata container.
+/// </summary>
 public sealed record ContentItem(
     string File,
     string Name,
@@ -19,10 +35,24 @@ public sealed record ContentItem(
     public override string ToString() => $"{Name}  {Version}  {Loader}\n{Description}\n{File}";
 }
 
-// 内容管理 — Mod 元数据解析、图标提取、语言识别、文件夹定位
+/// <summary>
+/// 内容管理 — Mod 元数据解析、图标提取、语言识别、文件夹定位。
+/// </summary>
+/// <summary>
+/// Content management — Mod metadata parsing, icon extraction, language
+/// detection, folder location.
+/// </summary>
 public static class ContentManager
 {
-    // 从 JAR 包中提取 Mod ID（支持 Fabric/Quilt/Forge/NeoForge/Legacy 格式）
+    /// <summary>
+    /// 从 JAR 包中提取 Mod ID（支持 Fabric/Quilt/Forge/NeoForge/Legacy 格式）。
+    /// </summary>
+    /// <summary>
+    /// Extracts Mod IDs from a JAR package (supports Fabric/Quilt/Forge/
+    /// NeoForge/Legacy formats).
+    /// </summary>
+    /// <param name="file">JAR 文件路径。/ JAR file path.</param>
+    /// <returns>提取到的 Mod ID 集合。/ The set of extracted Mod IDs.</returns>
     public static HashSet<string> ModIds(string file)
     {
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -30,6 +60,8 @@ public static class ContentManager
         {
             using var zip = ZipFile.OpenRead(file);
             // 从 JAR 中读取指定路径的文本条目，超过 2MB 视为异常直接跳过
+            // Reads a text entry at the given path from the JAR; entries
+            // exceeding 2MB are treated as abnormal and skipped.
             string? Read(string path)
             {
                 var entry = zip.GetEntry(path);
@@ -39,6 +71,8 @@ public static class ContentManager
                 return reader.ReadToEnd();
             }
             // 按加载器优先级依次尝试：Fabric/Quilt JSON → Forge/NeoForge TOML → 旧版 mcmod.info
+            // Tries loaders in priority order: Fabric/Quilt JSON →
+            // Forge/NeoForge TOML → legacy mcmod.info.
             foreach (var path in new[] { "fabric.mod.json", "quilt.mod.json" })
                 if (Read(path) is string json)
                 {
@@ -79,7 +113,14 @@ public static class ContentManager
         return ids;
     }
 
-    // 从 JAR 包中提取 Mod 图标（返回 PNG 字节数组）
+    /// <summary>
+    /// 从 JAR 包中提取 Mod 图标（返回 PNG 字节数组）。
+    /// </summary>
+    /// <summary>
+    /// Extracts the Mod icon from a JAR package (returns PNG byte array).
+    /// </summary>
+    /// <param name="file">JAR 文件路径。/ JAR file path.</param>
+    /// <returns>图标字节数组，未找到时返回 null。/ Icon byte array, or null if not found.</returns>
     public static byte[]? Icon(string file)
     {
         try
@@ -96,6 +137,9 @@ public static class ContentManager
                 return reader.ReadToEnd();
             }
             // 图标解析优先级：Fabric icon 字段（多尺寸时选最接近 64px 的）→ Quilt metadata.icon → Forge/NeoForge logoFile → 旧版 mcmod.info logoFile
+            // Icon resolution priority: Fabric icon field (picks the size
+            // closest to 64px when multiple) → Quilt metadata.icon →
+            // Forge/NeoForge logoFile → legacy mcmod.info logoFile.
             string? icon = null;
             if (Metadata("fabric.mod.json") is string fabric)
             {
@@ -143,7 +187,15 @@ public static class ContentManager
         }
     }
 
-    // 将系统 locale 映射为 Minecraft 语言标识符 (zh_cn / en_us / ja_jp 等)
+    /// <summary>
+    /// 将系统 locale 映射为 Minecraft 语言标识符 (zh_cn / en_us / ja_jp 等)。
+    /// </summary>
+    /// <summary>
+    /// Maps a system locale to a Minecraft language identifier
+    /// (zh_cn / en_us / ja_jp, etc.).
+    /// </summary>
+    /// <param name="locale">系统 locale 字符串。/ System locale string.</param>
+    /// <returns>Minecraft 语言标识符。/ Minecraft language identifier.</returns>
     public static string LanguageFor(string locale)
     {
         var tag = locale.ToLowerInvariant().Replace('_', '-');
@@ -162,7 +214,16 @@ public static class ContentManager
         };
     }
 
-    // 写入游戏 options.txt 中的 lang 设置（原子写入：先写 .tmp 再 move）
+    /// <summary>
+    /// 写入游戏 options.txt 中的 lang 设置（原子写入：先写 .tmp 再 move）。
+    /// </summary>
+    /// <summary>
+    /// Writes the lang setting into the game's options.txt (atomic write:
+    /// writes to .tmp first, then moves).
+    /// </summary>
+    /// <param name="directory">游戏目录。/ Game directory.</param>
+    /// <param name="preference">语言偏好（preserve/auto/具体语言代码）。/ Language preference (preserve/auto/specific language code).</param>
+    /// <param name="systemLocale">系统 locale（auto 模式下使用）。/ System locale (used in auto mode).</param>
     public static async Task Language(
         string directory,
         string preference,
@@ -196,7 +257,17 @@ public static class ContentManager
         }
     }
 
-    // 根据内容类型返回游戏目录下的对应文件夹路径
+    /// <summary>
+    /// 根据内容类型返回游戏目录下的对应文件夹路径。
+    /// </summary>
+    /// <summary>
+    /// Returns the corresponding folder path under the game directory based
+    /// on the content type.
+    /// </summary>
+    /// <param name="game">游戏目录。/ Game directory.</param>
+    /// <param name="kind">内容类型（mod/resourcepack/shader/datapack）。/ Content type (mod/resourcepack/shader/datapack).</param>
+    /// <param name="world">目标世界名（datapack 类型需要）。/ Target world name (required for datapack type).</param>
+    /// <returns>内容文件夹路径。/ Content folder path.</returns>
     public static string Folder(string game, string kind, string? world = null)
     {
         if (kind == "datapack")
@@ -220,7 +291,15 @@ public static class ContentManager
         );
     }
 
-    // 枚举游戏 saves/ 下所有有效存档（含 level.dat 且非联接目录）。
+    /// <summary>
+    /// 枚举游戏 saves/ 下所有有效存档（含 level.dat 且非联接目录）。
+    /// </summary>
+    /// <summary>
+    /// Enumerates all valid saves under the game's saves/ directory
+    /// (containing level.dat and not a junction directory).
+    /// </summary>
+    /// <param name="game">游戏目录。/ Game directory.</param>
+    /// <returns>有效存档名称列表。/ List of valid save names.</returns>
     public static List<string> Worlds(string game)
     {
         var root = Store.SafePath(game, "saves");
@@ -237,6 +316,8 @@ public static class ContentManager
     }
 
     // 把 Minecraft 富文本节点（text/translate/extra）拍平成纯文本用于展示。
+    // Flattens Minecraft rich text nodes (text/translate/extra) into plain
+    // text for display.
     static string Plain(JsonNode? value) =>
         value switch
         {
@@ -246,7 +327,17 @@ public static class ContentManager
             _ => "",
         };
 
-    // 识别失败仍返回可展示的条目，用户可以继续管理这个文件。
+    /// <summary>
+    /// 识别失败仍返回可展示的条目，用户可以继续管理这个文件。
+    /// </summary>
+    /// <summary>
+    /// Even when recognition fails, returns a displayable entry so the user
+    /// can continue managing the file.
+    /// </summary>
+    /// <param name="file">文件路径。/ File path.</param>
+    /// <param name="kind">内容类型。/ Content type.</param>
+    /// <param name="enabled">是否启用。/ Whether it is enabled.</param>
+    /// <returns>识别后的内容条目。/ The inspected content item.</returns>
     public static ContentItem Inspect(string file, string kind, bool enabled = true)
     {
         var name = Regex.Replace(
@@ -289,6 +380,8 @@ public static class ContentManager
             if (kind == "mod")
             {
                 // 依次尝试各加载器的元数据文件，命中即停止
+                // Tries each loader's metadata file in order, stopping on
+                // the first hit.
                 var fabric = Read("fabric.mod.json");
                 var quilt = Read("quilt.mod.json");
                 var neo = Read("META-INF/neoforge.mods.toml");
@@ -308,6 +401,9 @@ public static class ContentManager
                 {
                     var text = neo ?? forge!;
                     // 仅用正则提取展示字段（displayName/version/description），不做完整 TOML 解析
+                    // Uses regex only to extract display fields
+                    // (displayName/version/description), without full TOML
+                    // parsing.
                     string Field(string key)
                     {
                         var match = Regex.Match(
@@ -348,6 +444,8 @@ public static class ContentManager
                     }
                 }
                 // 所有标准元数据均未命中时，回退到 JAR 清单的 Implementation-Title 作为名称
+                // When no standard metadata is found, falls back to the JAR
+                // manifest's Implementation-Title as the name.
                 if (!recognized && Read("META-INF/MANIFEST.MF") is string manifest)
                 {
                     string ManifestField(string key) =>
@@ -398,7 +496,15 @@ public static class ContentManager
         );
     }
 
-    // 判断当前实例是否支持安装 Mod；返回 null 表示支持，否则返回面向用户的提示文案。
+    /// <summary>
+    /// 判断当前实例是否支持安装 Mod；返回 null 表示支持，否则返回面向用户的提示文案。
+    /// </summary>
+    /// <summary>
+    /// Determines whether the current instance supports Mod installation;
+    /// returns null if supported, otherwise a user-facing message.
+    /// </summary>
+    /// <param name="instance">当前实例。/ Current instance.</param>
+    /// <returns>不支持时的提示文案，支持时为 null。/ Message when unsupported, null when supported.</returns>
     public static string? ModInstallUnsupportedReason(Instance? instance)
     {
         if (instance == null)
@@ -411,10 +517,23 @@ public static class ContentManager
         return null;
     }
 
-    // 检测实例是否具备着色器支持：已启用的 Iris/Oculus/OptiFine Mod，或版本档案中的 OptiFine 库。
+    /// <summary>
+    /// 检测实例是否具备着色器支持：已启用的 Iris/Oculus/OptiFine Mod，或版本档案中的 OptiFine 库。
+    /// </summary>
+    /// <summary>
+    /// Detects whether the instance has shader support: an enabled
+    /// Iris/Oculus/OptiFine Mod, or an OptiFine library in the version
+    /// profile.
+    /// </summary>
+    /// <param name="instance">当前实例。/ Current instance.</param>
+    /// <param name="game">游戏目录。/ Game directory.</param>
+    /// <returns>是否具备着色器支持。/ Whether shader support is available.</returns>
     public static bool HasShaderSupport(Instance instance, string game)
     {
         // 第一阶段：扫描 mods 目录中已启用 JAR 的内部元数据，按 Mod ID 识别（而非文件名，因为 JAR 可能被重命名）
+        // Phase 1: scans the internal metadata of enabled JARs in the mods
+        // directory, identifying by Mod ID (not file name, since JARs may be
+        // renamed).
         var mods = Path.Combine(game, "mods");
         if (Directory.Exists(mods))
             foreach (
@@ -477,6 +596,8 @@ public static class ContentManager
                     ) { }
             }
         // 第二阶段：检查版本档案 JSON 中是否声明了 OptiFine 库依赖
+        // Phase 2: checks whether the version profile JSON declares an
+        // OptiFine library dependency.
         var profile =
             instance.ImportRoot != null && instance.VersionId != null
                 ? Store.SafePath(
@@ -511,7 +632,18 @@ public static class ContentManager
         return false;
     }
 
-    // 列出某类内容（mod/resourcepack/shader/datapack）的完整元数据，逐项打开包识别。
+    /// <summary>
+    /// 列出某类内容（mod/resourcepack/shader/datapack）的完整元数据，逐项打开包识别。
+    /// </summary>
+    /// <summary>
+    /// Lists the full metadata for a content type
+    /// (mod/resourcepack/shader/datapack), opening each package for
+    /// inspection.
+    /// </summary>
+    /// <param name="game">游戏目录。/ Game directory.</param>
+    /// <param name="kind">内容类型。/ Content type.</param>
+    /// <param name="world">目标世界名（datapack 类型需要）。/ Target world name (required for datapack type).</param>
+    /// <returns>内容条目列表。/ List of content items.</returns>
     public static List<ContentItem> List(string game, string kind, string? world = null)
     {
         return ListFiles(game, kind, world)
@@ -524,7 +656,17 @@ public static class ContentManager
             .ToList();
     }
 
-    // 这里只枚举文件，不打开每个压缩包；界面随后再逐项识别元数据。
+    /// <summary>
+    /// 这里只枚举文件，不打开每个压缩包；界面随后再逐项识别元数据。
+    /// </summary>
+    /// <summary>
+    /// Only enumerates files here without opening each archive; the UI
+    /// inspects metadata item by item afterwards.
+    /// </summary>
+    /// <param name="game">游戏目录。/ Game directory.</param>
+    /// <param name="kind">内容类型。/ Content type.</param>
+    /// <param name="world">目标世界名（datapack 类型需要）。/ Target world name (required for datapack type).</param>
+    /// <returns>内容条目列表（未识别元数据）。/ List of content items (metadata not inspected).</returns>
     public static List<ContentItem> ListFiles(string game, string kind, string? world = null)
     {
         var root = Folder(game, kind, world);
@@ -569,7 +711,18 @@ public static class ContentManager
         return result;
     }
 
-    // 停用条目的 .disabled 是列表标记，实际文件可能在旁边的保管目录里。
+    /// <summary>
+    /// 停用条目的 .disabled 是列表标记，实际文件可能在旁边的保管目录里。
+    /// </summary>
+    /// <summary>
+    /// The .disabled suffix on a disabled entry is a list marker; the actual
+    /// file may be in the adjacent holding directory.
+    /// </summary>
+    /// <param name="game">游戏目录。/ Game directory.</param>
+    /// <param name="kind">内容类型。/ Content type.</param>
+    /// <param name="world">目标世界名（datapack 类型需要）。/ Target world name (required for datapack type).</param>
+    /// <param name="file">文件名。/ File name.</param>
+    /// <returns>实际文件路径。/ Actual file path.</returns>
     public static string Locate(string game, string kind, string? world, string file)
     {
         if (Path.GetFileName(file) != file)
@@ -595,7 +748,18 @@ public static class ContentManager
         return Checked(Store.SafePath(root, file));
     }
 
-    // 移入独立停用目录，整包目录和 JAR 都能停用，也不会被游戏继续扫描到。
+    /// <summary>
+    /// 移入独立停用目录，整包目录和 JAR 都能停用，也不会被游戏继续扫描到。
+    /// </summary>
+    /// <summary>
+    /// Moves into a separate disabled directory; both whole package
+    /// directories and JARs can be disabled, and the game will no longer
+    /// scan them.
+    /// </summary>
+    /// <param name="game">游戏目录。/ Game directory.</param>
+    /// <param name="kind">内容类型。/ Content type.</param>
+    /// <param name="world">目标世界名（datapack 类型需要）。/ Target world name (required for datapack type).</param>
+    /// <param name="file">文件名。/ File name.</param>
     public static void Toggle(string game, string kind, string? world, string file)
     {
         var source = Locate(game, kind, world, file);
@@ -614,7 +778,18 @@ public static class ContentManager
             File.Move(source, target);
     }
 
-    // 把外部文件导入到对应内容目录；先整体校验再统一复制，避免半途失败留下部分文件。
+    /// <summary>
+    /// 把外部文件导入到对应内容目录；先整体校验再统一复制，避免半途失败留下部分文件。
+    /// </summary>
+    /// <summary>
+    /// Imports external files into the corresponding content directory;
+    /// validates all files first, then copies them together, to avoid
+    /// leaving partial files on a mid-way failure.
+    /// </summary>
+    /// <param name="game">游戏目录。/ Game directory.</param>
+    /// <param name="kind">内容类型。/ Content type.</param>
+    /// <param name="world">目标世界名（datapack 类型需要）。/ Target world name (required for datapack type).</param>
+    /// <param name="files">要导入的文件路径列表。/ List of file paths to import.</param>
     public static void Import(string game, string kind, string? world, IEnumerable<string> files)
     {
         var root = Folder(game, kind, world);

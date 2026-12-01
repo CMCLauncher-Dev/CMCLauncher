@@ -1,11 +1,34 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CMS 缓存：仅存放解析后的公开数据或图片，绝不缓存会话 HTML、Cookie 或令牌。
+// 文件以 key 的 SHA-256 命名，带 12 字节头（"CMS1" + 8 字节 TTL），
+// 按容量上限（默认 128MB）与 30 天过期策略自动清理。
+//
+// CMS cache: stores only parsed public data or images; never caches session
+// HTML, cookies, or tokens. Files are named by the SHA-256 of the key, with
+// a 12-byte header ("CMS1" + 8-byte TTL), and are automatically cleaned up
+// by a capacity limit (default 128MB) and a 30-day expiry policy.
+// ============================================================================
+
 using System.Security.Cryptography;
 using System.Text;
 
 namespace CMCLauncher;
 
-// CMS 缓存：仅存放解析后的公开数据或图片，绝不缓存会话 HTML、Cookie 或令牌。
-// 文件以 key 的 SHA-256 命名，带 12 字节头（"CMS1" + 8 字节 TTL），
-// 按容量上限（默认 128MB）与 30 天过期策略自动清理。
+/// <summary>
+/// CMS 缓存：仅存放解析后的公开数据或图片，绝不缓存会话 HTML、Cookie 或令牌。
+/// 文件以 key 的 SHA-256 命名，带 12 字节头（"CMS1" + 8 字节 TTL），
+/// 按容量上限（默认 128MB）与 30 天过期策略自动清理。
+/// </summary>
+/// <summary>
+/// CMS cache: stores only parsed public data or images; never caches session
+/// HTML, cookies, or tokens. Files are named by the SHA-256 of the key, with
+/// a 12-byte header ("CMS1" + 8-byte TTL), and are automatically cleaned up
+/// by a capacity limit (default 128MB) and a 30-day expiry policy.
+/// </summary>
+/// <param name="root">缓存根目录。/ Cache root directory.</param>
+/// <param name="capacity">容量上限（字节），默认 128MB。/ Capacity limit in bytes, default 128MB.</param>
 public sealed class CmsCache(string root, long capacity = 128L * 1024 * 1024)
 {
     static readonly object Gate = new();
@@ -17,8 +40,18 @@ public sealed class CmsCache(string root, long capacity = 128L * 1024 * 1024)
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".cache"
         );
 
-    // 读取缓存：返回数据与是否仍在 TTL 内（Fresh）。
-    // 文件不存在、超过 8MB 或读取失败时返回 null。
+    /// <summary>
+    /// 读取缓存：返回数据与是否仍在 TTL 内（Fresh）。
+    /// 文件不存在、超过 8MB 或读取失败时返回 null。
+    /// </summary>
+    /// <summary>
+    /// Reads the cache: returns the data and whether it is still within TTL
+    /// (Fresh). Returns null if the file does not exist, exceeds 8MB, or
+    /// reading fails.
+    /// </summary>
+    /// <param name="key">缓存键。/ Cache key.</param>
+    /// <param name="ttl">新鲜度 TTL。/ Freshness TTL.</param>
+    /// <returns>缓存数据与新鲜度标志，或 null。/ Cache data and freshness flag, or null.</returns>
     public (byte[] Data, bool Fresh)? Read(string key, TimeSpan ttl)
     {
         lock (Gate)
@@ -42,7 +75,16 @@ public sealed class CmsCache(string root, long capacity = 128L * 1024 * 1024)
         }
     }
 
-    // 写入缓存：数据超过 8MB 则忽略；先写临时文件再原子移动，随后触发清理。
+    /// <summary>
+    /// 写入缓存：数据超过 8MB 则忽略；先写临时文件再原子移动，随后触发清理。
+    /// </summary>
+    /// <summary>
+    /// Writes to the cache: data over 8MB is ignored; writes to a temporary
+    /// file first then atomically moves it, then triggers cleanup.
+    /// </summary>
+    /// <param name="key">缓存键。/ Cache key.</param>
+    /// <param name="data">要缓存的数据。/ The data to cache.</param>
+    /// <param name="ttl">可选的 TTL，默认 30 分钟。/ Optional TTL, default 30 minutes.</param>
     public void Write(string key, byte[] data, TimeSpan? ttl = null)
     {
         if (data.Length > 8 * 1024 * 1024)
@@ -76,7 +118,13 @@ public sealed class CmsCache(string root, long capacity = 128L * 1024 * 1024)
         }
     }
 
-    // 清理过期缓存（读取文件头中的 TTL 判断是否过期）。
+    /// <summary>
+    /// 清理过期缓存（读取文件头中的 TTL 判断是否过期）。
+    /// </summary>
+    /// <summary>
+    /// Cleans up expired cache entries (reads the TTL from the file header
+    /// to determine expiry).
+    /// </summary>
     public void Clean()
     {
         lock (Gate)

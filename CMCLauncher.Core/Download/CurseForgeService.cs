@@ -5,10 +5,18 @@ namespace CMCLauncher;
 
 // CurseForge API 服务 — 整合包导入、文件解析、下载链接获取
 // manifest.json → 内部统一格式 → InstallPack 复用现有安装流程
+//
+// CurseForge API service — modpack import, file resolution, and download
+// link retrieval. manifest.json → internal unified format → InstallPack
+// reuses the existing installation flow.
 public sealed class CurseForgeService(LauncherCore core)
 {
     // 将 CurseForge manifest.json 转换为内部统一格式（与 Modrinth index.json 一致）
     // 返回值与 ReadPack 相同，可直接传给 InstallPack
+    //
+    // Converts a CurseForge manifest.json to the internal unified format
+    // (consistent with Modrinth index.json). The return value is the same as
+    // ReadPack and can be passed directly to InstallPack.
     public static (JsonNode Manifest, string[] ContentPrefixes) ParseManifest(
         JsonNode source,
         string fallbackName
@@ -23,6 +31,10 @@ public sealed class CurseForgeService(LauncherCore core)
 
         // modLoaders 字段结构：[{id: "fabric-0.14.22", primary: true}, ...]
         // 取 primary=true 的加载器，没有则取第一个
+        //
+        // modLoaders field structure: [{id: "fabric-0.14.22", primary: true}, ...]
+        // Takes the loader with primary=true; falls back to the first one if
+        // none is marked primary.
         var modLoaders = source["minecraft"]!["modLoaders"]!.Items().ToList();
         var primary =
             modLoaders.FirstOrDefault(l => l["primary"]?.GetValue<bool>() == true)
@@ -53,6 +65,10 @@ public sealed class CurseForgeService(LauncherCore core)
 
         // files 字段结构：[{projectID: 123, fileID: 456, required: true}, ...]
         // 保留 CurseForge 特有字段，InstallPack 中统一解析下载链接
+        //
+        // files field structure: [{projectID: 123, fileID: 456, required: true}, ...]
+        // Preserves CurseForge-specific fields; download links are resolved
+        // uniformly in InstallPack.
         var files = new JsonArray();
         foreach (var f in source["files"]!.Items())
         {
@@ -84,6 +100,10 @@ public sealed class CurseForgeService(LauncherCore core)
 
     // 批量解析 CurseForge 文件的下载链接和文件名，填充到 files 数组中
     // 每个文件补充 path / downloads / hashes / fileSize 字段
+    //
+    // Batch-resolves CurseForge file download links and file names, filling
+    // them into the files array. Each file is augmented with path /
+    // downloads / hashes / fileSize fields.
     public async Task ResolveFiles(JsonArray files, CancellationToken ct)
     {
         var pending = files
@@ -105,6 +125,9 @@ public sealed class CurseForgeService(LauncherCore core)
             applicationAccessApproved: true
         );
         // 解析元数据时不通过共享 HTTP 传输通道转发凭据。
+        //
+        // Does not forward credentials through the shared HTTP transport
+        // channel when resolving metadata.
         foreach (var f in pending)
         {
             ct.ThrowIfCancellationRequested();
@@ -112,6 +135,8 @@ public sealed class CurseForgeService(LauncherCore core)
             var fileId = f["fileID"]!.GetValue<int>();
 
             // 获取文件元数据（文件名、哈希、大小）
+            //
+            // Gets file metadata (file name, hash, size).
             var project = (await api.Query($"mods/{projectId}", ct))["data"];
             if (
                 project.Int("id") != projectId
@@ -134,6 +159,9 @@ public sealed class CurseForgeService(LauncherCore core)
                 throw new InvalidDataException("The CurseForge file is unavailable.");
 
             // 缺少 URL 属于分发限制，而非凭空构造 CDN 路径的理由。
+            //
+            // A missing URL is a distribution restriction, not a reason to
+            // fabricate a CDN path out of thin air.
             var url = fileInfo.S("downloadUrl");
 
             if (url.Length == 0)

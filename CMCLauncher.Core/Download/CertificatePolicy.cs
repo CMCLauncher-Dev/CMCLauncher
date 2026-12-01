@@ -1,10 +1,33 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器自己的 TLS 策略，不会修改 Windows 的证书存储。
+// 维护一份被吊销/受影响的中间 CA 公钥指纹拒绝列表，在 TLS 握手验证时
+// 按 SPKI 指纹匹配，命中即拒绝连接。
+//
+// The launcher's own TLS policy; does not modify the Windows certificate
+// store. Maintains a deny-list of revoked/impacted intermediate CA public
+// key fingerprints, matched by SPKI fingerprint during TLS handshake
+// validation; a match rejects the connection.
+// ============================================================================
+
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace CMCLauncher;
 
-// 启动器自己的 TLS 策略，不会修改 Windows 的证书存储。
+/// <summary>
+/// 启动器自己的 TLS 策略，不会修改 Windows 的证书存储。
+/// 维护一份被吊销/受影响的中间 CA 公钥指纹拒绝列表，在 TLS 握手验证时
+/// 按 SPKI 指纹匹配，命中即拒绝连接。
+/// </summary>
+/// <summary>
+/// The launcher's own TLS policy; does not modify the Windows certificate
+/// store. Maintains a deny-list of revoked/impacted intermediate CA public
+/// key fingerprints, matched by SPKI fingerprint during TLS handshake
+/// validation; a match rejects the connection.
+/// </summary>
 public static class CertificatePolicy
 {
     // 快照日期 2026-10-23。按 SPKI 匹配，涵盖交叉签名与重新签发的证书。
@@ -21,7 +44,15 @@ public static class CertificatePolicy
         ["92C063D67E8F14DB71D288E11266FFDAF69CBF115F7BAB14F3BC2F68D25E0E30"] = "EM OV CS CA - G3C",
     };
 
-    // 按公钥匹配，证书重新签发或交叉签名后仍能识别同一把密钥。
+    /// <summary>
+    /// 按公钥匹配，证书重新签发或交叉签名后仍能识别同一把密钥。
+    /// </summary>
+    /// <summary>
+    /// Matches by public key, so the same key is still recognized after
+    /// certificate re-issuance or cross-signing.
+    /// </summary>
+    /// <param name="certificate">要检查的证书。/ The certificate to check.</param>
+    /// <returns>若命中拒绝列表则返回 CA 名称，否则返回 null。/ Returns the CA name if the deny-list is hit, otherwise null.</returns>
     public static string? BlockedAuthority(X509Certificate2 certificate)
     {
         var fingerprint = Convert.ToHexString(
@@ -30,6 +61,22 @@ public static class CertificatePolicy
         return DeniedKeys.GetValueOrDefault(fingerprint);
     }
 
+    /// <summary>
+    /// 验证 TLS 证书链：先检查拒绝列表（优先于用户的 SSL 错误忽略选项），
+    /// 再根据链完整性与忽略选项决定是否放行。
+    /// </summary>
+    /// <summary>
+    /// Validates the TLS certificate chain: first checks the deny-list
+    /// (which takes priority over the user's SSL error ignore option),
+    /// then decides whether to allow based on chain integrity and the
+    /// ignore option.
+    /// </summary>
+    /// <param name="certificate">叶子证书。/ The leaf certificate.</param>
+    /// <param name="chain">证书链。/ The certificate chain.</param>
+    /// <param name="errors">SSL 策略错误。/ SSL policy errors.</param>
+    /// <param name="ignoreSslErrors">是否忽略 SSL 错误。/ Whether to ignore SSL errors.</param>
+    /// <param name="blocked">命中拒绝列表时的回调。/ Callback when the deny-list is hit.</param>
+    /// <returns>是否通过验证。/ Whether validation passed.</returns>
     public static bool Validate(
         X509Certificate? certificate,
         X509Chain? chain,

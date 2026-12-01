@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 运行时归档（JRE 等）的安全解压器。
+// 支持 ZIP 与 gzip 压缩的 tar 两种格式，仅解压到全新的暂存目录，
+// 并限制解压总大小与条目数，防止 zip-slip / 解压炸弹。
+//
+// Safe extractor for runtime archives (JRE, etc.).
+// Supports both ZIP and gzip-compressed tar formats, extracts only to a
+// brand-new staging directory, and limits total expanded size and entry
+// count to prevent zip-slip / decompression bombs.
+// ============================================================================
+
 #if NET7_0_OR_GREATER
 using System.Formats.Tar;
 #else
@@ -7,13 +20,33 @@ using System.IO.Compression;
 
 namespace CMCLauncher;
 
-// 运行时归档（JRE 等）的安全解压器。
-// 支持 ZIP 与 gzip 压缩的 tar 两种格式，仅解压到全新的暂存目录，
-// 并限制解压总大小与条目数，防止 zip-slip / 解压炸弹。
+/// <summary>
+/// 运行时归档（JRE 等）的安全解压器。
+/// 支持 ZIP 与 gzip 压缩的 tar 两种格式，仅解压到全新的暂存目录，
+/// 并限制解压总大小与条目数，防止 zip-slip / 解压炸弹。
+/// </summary>
+/// <summary>
+/// Safe extractor for runtime archives (JRE, etc.).
+/// Supports both ZIP and gzip-compressed tar formats, extracts only to a
+/// brand-new staging directory, and limits total expanded size and entry
+/// count to prevent zip-slip / decompression bombs.
+/// </summary>
 public static class RuntimeArchive
 {
-    // 仅解压到新的暂存目录。符号链接在普通文件全部写入之后再解析，
-    // 因此归档无法把后续写入重定向到该目录之外。
+    /// <summary>
+    /// 仅解压到新的暂存目录。符号链接在普通文件全部写入之后再解析，
+    /// 因此归档无法把后续写入重定向到该目录之外。
+    /// </summary>
+    /// <summary>
+    /// Extracts only to a new staging directory. Symbolic links are resolved
+    /// after all regular files have been written, so the archive cannot
+    /// redirect subsequent writes outside the directory.
+    /// </summary>
+    /// <param name="archive">归档文件路径。/ Archive file path.</param>
+    /// <param name="destination">目标解压目录。/ Destination extraction directory.</param>
+    /// <param name="gzip">是否为 gzip 压缩的 tar 格式。/ Whether it is a gzip-compressed tar format.</param>
+    /// <param name="limit">解压总大小上限（字节）。/ Total expanded size limit in bytes.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
     public static async Task Extract(
         string archive,
         string destination,
@@ -34,6 +67,7 @@ public static class RuntimeArchive
         long expanded = 0;
         var entries = 0;
         // 累计解压大小，超出 limit 则中止。
+        // Accumulates the expanded size; aborts if it exceeds the limit.
         void Count(long length)
         {
             if (length < 0 || length > limit - expanded)
@@ -43,6 +77,7 @@ public static class RuntimeArchive
         if (!gzip)
         {
             // ZIP 格式：逐条解压，拒绝符号链接条目。
+            // ZIP format: extracts entries one by one, rejecting symbolic link entries.
             using var zip = ZipFile.OpenRead(archive);
             foreach (var entry in zip.Entries)
             {
@@ -66,6 +101,8 @@ public static class RuntimeArchive
             return;
         }
         // gzip tar 格式：先写入普通文件，收集符号链接待最后统一创建。
+        // Gzip tar format: writes regular files first, collects symbolic links
+        // to be created in bulk at the end.
         var links = new List<(string Path, string Target)>();
         await using var file = File.OpenRead(archive);
         await using var stream = new GZipStream(file, CompressionMode.Decompress);
@@ -107,6 +144,8 @@ public static class RuntimeArchive
                 continue;
             }
             // 符号链接：校验目标仍在 destination 内，记录待最后创建。
+            // Symbolic link: validates the target is still within destination,
+            // records it to be created at the end.
             if (isSymbolicLink)
             {
                 var target = Path.GetFullPath(
@@ -129,6 +168,7 @@ public static class RuntimeArchive
 #endif
         }
         // 普通文件全部写入后，再统一创建符号链接。
+        // After all regular files are written, creates symbolic links in bulk.
         foreach (var link in links)
         {
             ct.ThrowIfCancellationRequested();

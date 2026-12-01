@@ -1,11 +1,33 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CurseForge 社区内容服务：元数据查询与文件下载均使用独立的、带认证且
+// 不跟随重定向的传输通道。
+// 提供搜索、项目详情、版本列表、文件下载、模组包安装与依赖解析等功能。
+//
+// CurseForge community content service: metadata queries and file downloads
+// both use a dedicated, authenticated transport that does not follow
+// redirects. Provides search, project details, version lists, file
+// downloads, modpack installation, and dependency resolution.
+// ============================================================================
+
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace CMCLauncher;
 
-// CurseForge 社区内容服务：元数据查询与文件下载均使用独立的、带认证且不跟随重定向的传输通道。
-// 提供搜索、项目详情、版本列表、文件下载、模组包安装与依赖解析等功能。
+/// <summary>
+/// CurseForge 社区内容服务：元数据查询与文件下载均使用独立的、带认证且
+/// 不跟随重定向的传输通道。
+/// 提供搜索、项目详情、版本列表、文件下载、模组包安装与依赖解析等功能。
+/// </summary>
+/// <summary>
+/// CurseForge community content service: metadata queries and file downloads
+/// both use a dedicated, authenticated transport that does not follow
+/// redirects. Provides search, project details, version lists, file
+/// downloads, modpack installation, and dependency resolution.
+/// </summary>
 public sealed class CurseForgeCommunityService : IDisposable
 {
     readonly LauncherCore core;
@@ -34,11 +56,22 @@ public sealed class CurseForgeCommunityService : IDisposable
             );
     }
 
-    // 判断项目 ID 是否为 CurseForge 格式（"curseforge:<数字>"）。
+    /// <summary>
+    /// 判断项目 ID 是否为 CurseForge 格式（"curseforge:<数字>"）。
+    /// </summary>
+    /// <summary>
+    /// Determines whether a project ID is in CurseForge format
+    /// ("curseforge:<number>").
+    /// </summary>
     public static bool IsProject(string id) =>
         id.StartsWith("curseforge:", StringComparison.Ordinal);
 
-    // 从 "curseforge:<数字>" 格式的项目 ID 中解析出数字部分。
+    /// <summary>
+    /// 从 "curseforge:<数字>" 格式的项目 ID 中解析出数字部分。
+    /// </summary>
+    /// <summary>
+    /// Parses the numeric part from a "curseforge:<number>" project ID.
+    /// </summary>
     public static int Number(string id)
     {
         if (!IsProject(id) || !int.TryParse(id[11..], out var number) || number <= 0)
@@ -47,9 +80,12 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     // 将数字 ID 转换为 "curseforge:<数字>" 格式。
+    // Converts a numeric ID to "curseforge:<number>" format.
     static string Id(int id) => "curseforge:" + id;
 
     // 从项目 JSON 中安全提取下载量（支持 long 和 double 两种类型）。
+    // Safely extracts the download count from project JSON (supports both
+    // long and double types).
     static long Downloads(JsonNode project)
     {
         if (project["downloadCount"] is not JsonValue value)
@@ -62,6 +98,8 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     // 校验并返回文件名（必须是非空且不含路径分隔符的纯文件名）。
+    // Validates and returns the file name (must be a non-empty plain file
+    // name without path separators).
     static string FileName(JsonNode file)
     {
         var name = file.S("fileName");
@@ -71,6 +109,7 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     // 发起 CurseForge API 查询（需已配置 API Key）。
+    // Performs a CurseForge API query (requires a configured API key).
     async Task<JsonNode> Query(string path, CancellationToken ct)
     {
         if (!IsEnabled)
@@ -81,11 +120,13 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     // 查询 API 并提取 "data" 字段。
+    // Queries the API and extracts the "data" field.
     async Task<JsonNode> Data(string path, CancellationToken ct) =>
         (await Query(path, ct))["data"]
         ?? throw new InvalidDataException("CurseForge returned no data.");
 
     // 将资源类型映射为 CurseForge 的类别 slug。
+    // Maps a resource type to its CurseForge category slug.
     static string Slug(string type) =>
         type switch
         {
@@ -99,6 +140,8 @@ public sealed class CurseForgeCommunityService : IDisposable
         };
 
     // 查询 CurseForge 类别列表，返回指定资源类型对应的类别 ID。
+    // Queries the CurseForge category list and returns the category ID for
+    // the given resource type.
     async Task<int> Class(string type, CancellationToken ct)
     {
         var classes = await Data("categories?gameId=432&classesOnly=true", ct);
@@ -116,6 +159,7 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     // 将加载器名称映射为 CurseForge 的 modLoaderType 数字编码。
+    // Maps a loader name to its CurseForge modLoaderType numeric code.
     static int Loader(string loader) =>
         loader switch
         {
@@ -127,7 +171,13 @@ public sealed class CurseForgeCommunityService : IDisposable
             _ => throw new ArgumentException("This loader filter is not supported by CurseForge."),
         };
 
-    // 获取指定资源类型的筛选目录（类别列表、支持的加载器等）。
+    /// <summary>
+    /// 获取指定资源类型的筛选目录（类别列表、支持的加载器等）。
+    /// </summary>
+    /// <summary>
+    /// Gets the filter catalog for a resource type (category list, supported
+    /// loaders, etc.).
+    /// </summary>
     public async Task<CommunityFilterCatalog> FilterCatalog(string type, CancellationToken ct)
     {
         var classId = await Class(type, ct);
@@ -151,9 +201,17 @@ public sealed class CurseForgeCommunityService : IDisposable
         );
     }
 
-    // 搜索 CurseForge 项目：
-    // 支持按关键词、游戏版本、加载器、类别筛选，最多返回 10000 条结果。
-    // 部分高级筛选条件（环境、许可证、开源等）仅 Modrinth 支持，传入时抛出异常。
+    /// <summary>
+    /// 搜索 CurseForge 项目：
+    /// 支持按关键词、游戏版本、加载器、类别筛选，最多返回 10000 条结果。
+    /// 部分高级筛选条件（环境、许可证、开源等）仅 Modrinth 支持，传入时抛出异常。
+    /// </summary>
+    /// <summary>
+    /// Searches CurseForge projects:
+    /// supports filtering by keyword, game version, loader, and category,
+    /// returning up to 10,000 results. Some advanced filters (environment,
+    /// license, open source, etc.) are Modrinth-only and throw when passed.
+    /// </summary>
     public async Task<CommunitySearchPage> SearchPage(
         string query,
         string type,
@@ -233,7 +291,13 @@ public sealed class CurseForgeCommunityService : IDisposable
         );
     }
 
-    // 获取项目详情：名称、摘要、描述（HTML 转纯文本）、封面、下载量、类别、网站与作者。
+    /// <summary>
+    /// 获取项目详情：名称、摘要、描述（HTML 转纯文本）、封面、下载量、类别、网站与作者。
+    /// </summary>
+    /// <summary>
+    /// Gets project details: name, summary, description (HTML converted to
+    /// plain text), cover, download count, categories, website, and authors.
+    /// </summary>
     public async Task<CommunityProject> ProjectDetails(string project, CancellationToken ct)
     {
         var id = Number(project);
@@ -260,6 +324,7 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     // 获取项目元数据并校验 ID 与游戏 ID 一致性。
+    // Gets project metadata and validates ID and game ID consistency.
     async Task<JsonNode> Project(int id, CancellationToken ct)
     {
         var project = await Data($"mods/{id}", ct);
@@ -269,6 +334,8 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     // 获取项目下指定文件的元数据并校验归属关系。
+    // Gets metadata for a specific file under a project and validates the
+    // ownership relationship.
     async Task<JsonNode> File(int project, int file, CancellationToken ct)
     {
         var result = await Data($"mods/{project}/files/{file}", ct);
@@ -284,6 +351,8 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     // 将文件 JSON 转换为 CommunityVersion（提取显示名、文件名、发布类型、日期、游戏版本与加载器）。
+    // Converts file JSON to a CommunityVersion (extracts display name, file
+    // name, release type, date, game versions, and loaders).
     static CommunityVersion Version(JsonNode file)
     {
         var tags = file["gameVersions"].Items().Select(v => v.ToString()).ToArray();
@@ -310,7 +379,13 @@ public sealed class CurseForgeCommunityService : IDisposable
         );
     }
 
-    // 分页获取项目全部可用版本（跳过不可用、抢先体验与服务器包文件）。
+    /// <summary>
+    /// 分页获取项目全部可用版本（跳过不可用、抢先体验与服务器包文件）。
+    /// </summary>
+    /// <summary>
+    /// Gets all available versions of a project with pagination (skips
+    /// unavailable, early-access, and server-pack files).
+    /// </summary>
     public async Task<List<CommunityVersion>> ProjectVersions(string project, CancellationToken ct)
     {
         var id = Number(project);
@@ -339,7 +414,13 @@ public sealed class CurseForgeCommunityService : IDisposable
         return result;
     }
 
-    // 按原始 API 行分页（包含被过滤的文件），确保不可用条目不会导致分页重复或停滞。
+    /// <summary>
+    /// 按原始 API 行分页（包含被过滤的文件），确保不可用条目不会导致分页重复或停滞。
+    /// </summary>
+    /// <summary>
+    /// Paginates by raw API rows (including filtered-out files) to ensure
+    /// unavailable entries do not cause pagination duplication or stalling.
+    /// </summary>
     public async Task<CommunityVersionPage> ProjectVersionPage(
         string project,
         int offset,
@@ -373,9 +454,17 @@ public sealed class CurseForgeCommunityService : IDisposable
         return new(versions, offset, next, total);
     }
 
-    // 下载指定文件到目标路径：
-    // 校验作者是否允许第三方分发、文件是否可用，
-    // 获取 SHA-1 哈希与授权下载 URL 后通过认证通道下载。
+    /// <summary>
+    /// 下载指定文件到目标路径：
+    /// 校验作者是否允许第三方分发、文件是否可用，
+    /// 获取 SHA-1 哈希与授权下载 URL 后通过认证通道下载。
+    /// </summary>
+    /// <summary>
+    /// Downloads a specific file to the target path:
+    /// validates whether the author allows third-party distribution and
+    /// whether the file is available, then downloads via the authenticated
+    /// channel using the SHA-1 hash and authorized download URL.
+    /// </summary>
     public async Task DownloadFile(int projectId, int fileId, string target, CancellationToken ct)
     {
         var project = await Project(projectId, ct);
@@ -408,8 +497,19 @@ public sealed class CurseForgeCommunityService : IDisposable
         );
     }
 
-    // 下载项目文件到暂存目录并返回本地路径。
-    public async Task<string> DownloadProjectFile(string project, string version, string stage, CancellationToken ct)
+    /// <summary>
+    /// 下载项目文件到暂存目录并返回本地路径。
+    /// </summary>
+    /// <summary>
+    /// Downloads a project file to the staging directory and returns the
+    /// local path.
+    /// </summary>
+    public async Task<string> DownloadProjectFile(
+        string project,
+        string version,
+        string stage,
+        CancellationToken ct
+    )
     {
         var metadata = await File(Number(project), Number(version), ct);
         Directory.CreateDirectory(stage);
@@ -418,7 +518,13 @@ public sealed class CurseForgeCommunityService : IDisposable
         return target;
     }
 
-    // 下载并安装 CurseForge 模组包（ZIP 格式），委托给 ModrinthService 执行实际安装。
+    /// <summary>
+    /// 下载并安装 CurseForge 模组包（ZIP 格式），委托给 ModrinthService 执行实际安装。
+    /// </summary>
+    /// <summary>
+    /// Downloads and installs a CurseForge modpack (ZIP format), delegating
+    /// the actual installation to ModrinthService.
+    /// </summary>
     public async Task<Instance> InstallPack(
         string project,
         string version,
@@ -443,7 +549,13 @@ public sealed class CurseForgeCommunityService : IDisposable
         }
     }
 
-    // 获取文件依赖列表（最多 100 条），将关系类型映射为可读名称。
+    /// <summary>
+    /// 获取文件依赖列表（最多 100 条），将关系类型映射为可读名称。
+    /// </summary>
+    /// <summary>
+    /// Gets the file dependency list (up to 100 entries), mapping relation
+    /// types to readable names.
+    /// </summary>
     public async Task<List<CommunityDependency>> Dependencies(
         string project,
         string version,
@@ -470,8 +582,15 @@ public sealed class CurseForgeCommunityService : IDisposable
         return result;
     }
 
-    // 查找已跟踪模组的可用更新：
-    // 读取实例的 .craft-mods-native.json 记录，查询 CurseForge 是否有更新的 release 版本。
+    /// <summary>
+    /// 查找已跟踪模组的可用更新：
+    /// 读取实例的 .craft-mods-native.json 记录，查询 CurseForge 是否有更新的 release 版本。
+    /// </summary>
+    /// <summary>
+    /// Finds available updates for tracked mods:
+    /// reads the instance's .craft-mods-native.json records and queries
+    /// CurseForge for a newer release version.
+    /// </summary>
     public async Task<(string Project, string Version, string Name)?> FindTrackedModUpdate(
         Instance instance,
         string file,
@@ -513,10 +632,19 @@ public sealed class CurseForgeCommunityService : IDisposable
         return (project, Id(candidate.Int("id")), candidate.S("displayName"));
     }
 
-    // 将 CurseForge 内容安装到实例：
-    // 支持 mod/shader/datapack/world 四种类型，
-    // 递归解析必需依赖（最多 100 个），校验版本与加载器兼容性，
-    // 下载后导入到实例目录，mod 类型额外写入跟踪记录。
+    /// <summary>
+    /// 将 CurseForge 内容安装到实例：
+    /// 支持 mod/shader/datapack/world 四种类型，
+    /// 递归解析必需依赖（最多 100 个），校验版本与加载器兼容性，
+    /// 下载后导入到实例目录，mod 类型额外写入跟踪记录。
+    /// </summary>
+    /// <summary>
+    /// Installs CurseForge content into an instance:
+    /// supports four types (mod/shader/datapack/world), recursively resolves
+    /// required dependencies (up to 100), validates version and loader
+    /// compatibility, downloads and imports into the instance directory;
+    /// mod type additionally writes tracking records.
+    /// </summary>
     public async Task InstallContent(
         Instance instance,
         string project,
@@ -562,6 +690,9 @@ public sealed class CurseForgeCommunityService : IDisposable
                     .ToHashSet(StringComparer.OrdinalIgnoreCase)
                 : [];
         var stagedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 递归访问依赖：去重、限制数量、校验类型与兼容性、下载文件。
+        // Recursively visits dependencies: deduplicates, limits the count,
+        // validates type and compatibility, and downloads files.
         async Task Visit(int projectId, int fileId, bool root)
         {
             if (!visited.Add(projectId))

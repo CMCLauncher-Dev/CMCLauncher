@@ -1,3 +1,15 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Modrinth 社区服务：项目搜索、详情查询、版本管理、MOD 安装与整合包导入。
+// 支持 Modrinth API 搜索、依赖解析、哈希校验下载和 .mrpack / MultiMC ZIP 安装。
+//
+// Modrinth community service: project search, detail queries, version
+// management, MOD installation, and modpack import. Supports Modrinth API
+// search, dependency resolution, hash-verified downloads, and .mrpack /
+// MultiMC ZIP installation.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Net.Http;
 using System.Text.Json.Nodes;
@@ -6,6 +18,8 @@ using System.Text.RegularExpressions;
 namespace CMCLauncher;
 
 // Modrinth 搜索结果条目，用于社区搜索和榜单展示。
+// A Modrinth search result entry, used for community search and leaderboard
+// display.
 public sealed record SearchResult(
     string Id,
     string Name,
@@ -20,6 +34,8 @@ public sealed record SearchResult(
 }
 
 // 社区项目详情，包含名称、描述、正文、图标、下载量、关注者和分类。
+// Community project details, including name, description, body, icon,
+// downloads, followers, and categories.
 public sealed record CommunityProject(
     string Name,
     string Description,
@@ -33,6 +49,8 @@ public sealed record CommunityProject(
 );
 
 // 社区版本分页容器，HasNext 判断是否还有下一页。
+// Community version pagination container; HasNext determines whether there
+// is a next page.
 public sealed record CommunityVersionPage(
     IReadOnlyList<CommunityVersion> Versions,
     int Offset,
@@ -44,6 +62,8 @@ public sealed record CommunityVersionPage(
 }
 
 // 单个社区版本信息，包含游戏版本和加载器兼容性列表。
+// A single community version entry, including game version and loader
+// compatibility lists.
 public sealed record CommunityVersion(
     string Id,
     string Name,
@@ -55,6 +75,8 @@ public sealed record CommunityVersion(
 );
 
 // 社区搜索分页结果，HasNext 基于 total_hits 判断而非本页是否填满。
+// Community search pagination result; HasNext is based on total_hits rather
+// than whether the current page is full.
 public sealed record CommunitySearchPage(
     IReadOnlyList<SearchResult> Hits,
     int Offset,
@@ -67,6 +89,8 @@ public sealed record CommunitySearchPage(
 }
 
 // 社区搜索筛选条件，所有字段为空字符串时表示不筛选。
+// Community search filter criteria; all fields as empty strings mean no
+// filtering.
 public sealed record CommunitySearchFilters(
     string GameVersion = "",
     string Loader = "",
@@ -89,6 +113,7 @@ public sealed record CommunitySearchFilters(
 );
 
 // 社区分类标签，按项目类型分组。
+// Community category tag, grouped by project type.
 public sealed record CommunityCategory(
     string Name,
     string ProjectType,
@@ -97,12 +122,16 @@ public sealed record CommunityCategory(
 );
 
 // 社区加载器标签，列出支持的项目类型。
+// Community loader tag, listing supported project types.
 public sealed record CommunityLoader(string Name, IReadOnlyList<string> ProjectTypes);
 
 // 社区许可证标签。
+// Community license tag.
 public sealed record CommunityLicense(string Id, string Name);
 
 // 社区筛选目录，聚合游戏版本、分类、加载器和许可证供筛选面板使用。
+// Community filter catalog, aggregating game versions, categories, loaders,
+// and licenses for the filter panel.
 public sealed record CommunityFilterCatalog(
     IReadOnlyList<GameRelease> GameVersions,
     IReadOnlyList<CommunityCategory> Categories,
@@ -111,12 +140,16 @@ public sealed record CommunityFilterCatalog(
 );
 
 // 社区查询与安装共用 LauncherCore 的网络设置，页面只接收整理后的项目和版本信息。
+// Community queries and installation share LauncherCore's network settings;
+// pages only receive organized project and version information.
 public sealed partial class ModrinthService(LauncherCore core, Store store)
 {
     CommunityFilterCatalog? filterCatalog;
     readonly SemaphoreSlim filterCatalogLock = new(1, 1);
 
     // 只缓存完整的标签目录；失败不缓存，下次可以重新获取。
+    // Only caches the complete tag catalog; failures are not cached so the
+    // next call can retry.
     internal static async Task<JsonArray> ReadModRecords(string path, CancellationToken ct)
     {
         try
@@ -183,9 +216,12 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 将筛选条件转换为 Modrinth API 的 facets 表达式列表。
+    // Converts filter criteria into a list of Modrinth API facet expressions.
     static void AddSearchFilters(List<string[]> facets, string type, CommunitySearchFilters filters)
     {
         // 值单独引用，避免输入中的空格、冒号或运算符变成额外的筛选表达式。
+        // Values are individually quoted to prevent spaces, colons, or
+        // operators in the input from becoming extra filter expressions.
         void Add(string key, string value)
         {
             if (!string.IsNullOrWhiteSpace(value))
@@ -247,6 +283,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 获取项目详情（名称、描述、正文、图标、下载量、关注者、分类）。
+    // Gets project details (name, description, body, icon, downloads,
+    // followers, categories).
     public async Task<CommunityProject> ProjectDetails(string project, CancellationToken ct)
     {
         var data = await core.Json(
@@ -265,6 +303,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 获取项目的所有版本列表。
+    // Gets the full version list for a project.
     public async Task<List<CommunityVersion>> ProjectVersions(string project, CancellationToken ct)
     {
         var data = await core.Json(
@@ -285,6 +324,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 获取指定版本的依赖列表（仅查看声明，不下载文件）。
+    // Gets the dependency list for a specific version (view-only, no file
+    // downloads).
     public async Task<List<CommunityDependency>> Dependencies(
         string project,
         string versionId,
@@ -294,6 +335,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         var version = await ExactVersion(project, versionId, ct);
         var result = new List<CommunityDependency>();
         // 仅查看该版本声明的依赖列表（最多 100 条），不会下载任何文件
+        // Only views the dependency list declared by this version (up to 100
+        // entries); no files are downloaded.
         foreach (var dep in version["dependencies"].Items().Take(100))
         {
             var id = dep.S("project_id");
@@ -319,6 +362,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 版本 ID 来自页面选择，仍要核对所属项目，不能把其他项目的文件装进当前请求。
+    // The version ID comes from page selection, but the owning project must
+    // still be verified to prevent installing files from other projects.
     async Task<JsonNode> ExactVersion(string project, string versionId, CancellationToken ct)
     {
         var data = await core.Json(
@@ -336,6 +381,9 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         ContentManager.ModInstallUnsupportedReason(instance);
 
     // 搜索 Modrinth 项目；支持按实例版本/加载器过滤，多版本时自动分批并发查询。
+    // Searches Modrinth projects; supports filtering by instance version /
+    // loader, with automatic batched concurrent queries for multiple
+    // versions.
     public async Task<List<SearchResult>> Search(
         string query,
         string type,
@@ -350,6 +398,9 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         if (gameVersions is { Count: > 40 })
         {
             // 版本数超过 40 时按批并发查询，避免 URL 过长超出代理/服务器限制
+            // When the version count exceeds 40, queries are batched
+            // concurrently to avoid URLs that are too long for proxy /
+            // server limits.
             using var concurrency = new SemaphoreSlim(3);
             var batches = await Task.WhenAll(
                 gameVersions
@@ -402,7 +453,10 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         return (await FetchSearchPage(query, type, facets, 0, 16, ct)).Hits.ToList();
     }
 
-    // 搜索和榜单共用服务端分页；总数来自 total_hits，不能用“本页是否填满”猜下一页。
+    // 搜索和榜单共用服务端分页；总数来自 total_hits，不能用"本页是否填满"猜下一页。
+    // Search and leaderboards share server-side pagination; the total comes
+    // from total_hits, so "is this page full" cannot be used to guess the
+    // next page.
     public Task<CommunitySearchPage> SearchPage(
         string query,
         string type,
@@ -424,6 +478,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 调用 Modrinth 搜索 API 并解析分页结果。
+    // Calls the Modrinth search API and parses the paginated results.
     async Task<CommunitySearchPage> FetchSearchPage(
         string query,
         string type,
@@ -471,6 +526,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 通过文件 SHA512 哈希查询 Modrinth，判断当前 Mod 是否有更新版本。
+    // Queries Modrinth by file SHA512 hash to determine whether the current
+    // Mod has an updated version.
     public async Task<(string Project, string Version, string Name)?> FindModUpdate(
         Instance instance,
         string file,
@@ -504,6 +561,9 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 更新实例中的 Mod：备份旧文件 → 暂存目录安装新版本 → 原子替换，失败时回滚。
+    // Updates a Mod in an instance: backs up the old file → installs the new
+    // version in a staging directory → atomic replacement, with rollback on
+    // failure.
     public async Task UpdateMod(
         Instance instance,
         string file,
@@ -618,6 +678,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 查询项目兼容指定游戏版本和加载器的最新版本，优先选择 release 类型。
+    // Queries the latest version of a project compatible with the specified
+    // game version and loader, preferring release type.
     async Task<JsonNode> ProjectVersion(
         string project,
         string? gameVersion,
@@ -647,6 +709,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 下载单个文件并校验哈希（优先 SHA512，回退 SHA1）。
+    // Downloads a single file and verifies its hash (prefers SHA512, falls
+    // back to SHA1).
     internal static JsonNode RequireDownloadFile(JsonNode version)
     {
         var files = version["files"].Items().Where(file =>
@@ -674,6 +738,9 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 安装资源包/数据包/光影到实例，先校验兼容性和前置条件再下载导入。
+    // Installs resource packs / data packs / shaders to an instance,
+    // verifying compatibility and prerequisites before downloading and
+    // importing.
     public async Task InstallContent(
         Instance instance,
         string project,
@@ -721,6 +788,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 先在暂存目录下载必要依赖，并按 Mod ID 检查重复，再复制到实例中。
+    // First downloads required dependencies in a staging directory, checks
+    // for duplicates by Mod ID, then copies them into the instance.
     public async Task InstallMod(
         Instance instance,
         string project,
@@ -751,6 +820,9 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         var stage = Store.SafePath(game, ".craft-stage-" + Guid.NewGuid());
         Directory.CreateDirectory(stage);
         // 按项目去重以终止循环依赖，pending 记录这次真正需要安装的文件。
+        // Deduplicates by project to terminate circular dependencies;
+        // pending records the files that actually need to be installed this
+        // time.
         var visited = new HashSet<string>();
         var pending = new List<(string Project, string File)>();
         async Task Visit(string? id, string? versionId = null, bool rootRequest = false)
@@ -901,6 +973,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 下载项目指定版本的主文件到暂存目录，返回本地路径。
+    // Downloads the primary file of a project's specified version to a
+    // staging directory, returning the local path.
     public async Task<string> DownloadProjectFile(string project, string version, string stage, CancellationToken ct)
     {
         var metadata = await ExactVersion(project, version, ct);
@@ -912,6 +986,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 从 Modrinth 下载 .mrpack 整合包并安装为新实例。
+    // Downloads a .mrpack modpack from Modrinth and installs it as a new
+    // instance.
     public async Task<Instance> InstallProjectPack(
         string project,
         CancellationToken ct,
@@ -933,6 +1009,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // 清单统一为 Modrinth 格式处理；文件就绪后再把暂存目录移到实例目录。
+    // Manifests are unified into the Modrinth format; after files are ready,
+    // the staging directory is moved to the instance directory.
     public async Task<Instance> InstallPack(
         string file,
         CancellationToken ct,
@@ -970,6 +1048,9 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
             catch
             {
                 // 目录移动已成功，说明该目录属于本次全新安装，可安全清理
+                // The directory move succeeded, indicating this directory
+                // belongs to this fresh installation and can be safely
+                // cleaned up.
                 try
                 {
                     var owned = Store.SafePath(
@@ -1076,6 +1157,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
             .Where(f => f["env"].S("client") != "unsupported")
             .ToArray();
         // CurseForge paths are populated by ResolveFiles.
+        // CurseForge 路径由 ResolveFiles 填充。
         if (files.Any(f => f["projectID"] != null && f["fileID"] != null))
         {
             Status?.Invoke("解析 CurseForge 文件链接…");
@@ -1162,6 +1244,9 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     }
 
     // ZIP 只是容器而非整合包格式，仅导入由已知清单（modrinth.index.json / mmc-pack.json / manifest.json）描述的游戏内容
+    // A ZIP is merely a container, not a modpack format; only game content
+    // described by a known manifest (modrinth.index.json / mmc-pack.json /
+    // manifest.json) is imported.
     internal static (JsonNode Manifest, string[] ContentPrefixes) ReadPack(string path, string fallbackName)
     {
         using var zip = ZipFile.OpenRead(path);
@@ -1173,6 +1258,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         if (indexes.Length != 1)
         {
             // CurseForge ZIP — 使用 CurseForgeService 将 manifest.json 转换为内部格式
+            // CurseForge ZIP — uses CurseForgeService to convert
+            // manifest.json to the internal format.
             if (zip.Entries.Any(e => e.Name == "manifest.json"))
             {
                 var cfEntry = zip.Entries.First(e => e.Name == "manifest.json");
@@ -1190,6 +1277,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         var index = indexes[0];
         var prefix = index.FullName[..^index.Name.Length];
         // 即使压缩包中没有 overrides 目录，也要校验前缀路径的合法性
+        // Even if the archive has no overrides directory, the prefix path
+        // must still be validated for safety.
         Store.SafePath(Path.GetTempPath(), prefix + "manifest.json");
         if (index.Length > 8 * 1024 * 1024)
             throw new Exception("整合包清单过大");
@@ -1239,6 +1328,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
                 }
         }
         // MultiMC/Prism 只导入明确的游戏目录，避免把启动器自己的配置也复制进去。
+        // MultiMC/Prism only imports the explicit game directory, avoiding
+        // copying the launcher's own configuration.
         var gameFolders = new[] { prefix + ".minecraft/", prefix + "minecraft/" }
             .Where(folder =>
                 zip.Entries.Any(e => e.FullName.StartsWith(folder, StringComparison.Ordinal))

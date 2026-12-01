@@ -1,3 +1,17 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 外部（Yggdrasil / authlib-injector）认证客户端：负责与第三方认证服务器
+// 通信，完成账号登录、令牌刷新，以及生成启动时注入 authlib-injector 的
+// JVM 参数。Yggdrasil 凭据从不与 Microsoft 登录共享传输通道或令牌。
+//
+// External (Yggdrasil / authlib-injector) authentication client: communicates
+// with third-party authentication servers to perform account login, token
+// refresh, and to generate the JVM arguments that inject authlib-injector at
+// launch. Yggdrasil credentials never share a transport channel or token with
+// Microsoft login.
+// ============================================================================
+
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,20 +19,43 @@ using System.Text.Json.Nodes;
 
 namespace CMCLauncher;
 
-// 外部（Yggdrasil）认证的玩家档案：UUID 与显示名称。
+/// <summary>
+/// 外部（Yggdrasil）认证的玩家档案：UUID 与显示名称。
+/// </summary>
+/// <summary>
+/// Player profile for external (Yggdrasil) authentication: UUID and display name.
+/// </summary>
+/// <param name="Id">玩家 UUID（无连字符的十六进制字符串）。/ Player UUID (hyphen-less hex string).</param>
+/// <param name="Name">玩家显示名称。/ Player display name.</param>
 public sealed record ExternalProfile(string Id, string Name)
 {
     public override string ToString() => Name;
 }
 
-// Yggdrasil 凭据从不与 Microsoft 登录共享传输通道或令牌。
-// 仅持久化令牌，使用与 Microsoft 账号相同的 Windows 凭据库。
+/// <summary>
+/// Yggdrasil 凭据从不与 Microsoft 登录共享传输通道或令牌。
+/// 仅持久化令牌，使用与 Microsoft 账号相同的 Windows 凭据库。
+/// </summary>
+/// <summary>
+/// Yggdrasil credentials never share a transport channel or token with
+/// Microsoft login. Only the token is persisted, using the same Windows
+/// credential store as Microsoft accounts.
+/// </summary>
 public sealed class ExternalAuth : IDisposable
 {
     readonly HttpClient http;
     static readonly SemaphoreSlim injectorLock = new(1, 1);
     const string InjectorApi = "https://authlib-injector.yushi.moe/artifact/latest.json";
 
+    /// <summary>
+    /// 创建外部认证客户端，使用给定设置构建 HTTP 处理器（支持代理）。
+    /// </summary>
+    /// <summary>
+    /// Creates an external authentication client, building the HTTP handler
+    /// from the given settings (proxy support included).
+    /// </summary>
+    /// <param name="settings">启动器设置（用于代理等）。/ Launcher settings (for proxy, etc.).</param>
+    /// <param name="handler">可选的自定义 HTTP 处理器（测试用）。/ Optional custom HTTP handler (for testing).</param>
     public ExternalAuth(Settings settings, HttpMessageHandler? handler = null)
     {
         http = new HttpClient(handler ?? Transport(settings))
@@ -43,9 +80,18 @@ public sealed class ExternalAuth : IDisposable
         };
     }
 
-    // 解析并校验认证服务器地址：
-    // 支持 authlib-injector:yggdrasil-server: 前缀、自动补全 https://，
-    // 仅允许 HTTPS 且不含凭据/查询/片段。
+    /// <summary>
+    /// 解析并校验认证服务器地址：
+    /// 支持 authlib-injector:yggdrasil-server: 前缀、自动补全 https://，
+    /// 仅允许 HTTPS 且不含凭据/查询/片段。
+    /// </summary>
+    /// <summary>
+    /// Parses and validates an authentication server address:
+    /// supports the authlib-injector:yggdrasil-server: prefix, auto-completes
+    /// https://, and only allows HTTPS without credentials/query/fragment.
+    /// </summary>
+    /// <param name="input">用户输入的服务器地址。/ The server address entered by the user.</param>
+    /// <returns>规范化后的服务器 Uri（以 / 结尾）。/ The normalized server Uri (ending with /).</returns>
     public static Uri ServerUri(string input)
     {
         input = input.Trim();
@@ -211,8 +257,22 @@ public sealed class ExternalAuth : IDisposable
         };
     }
 
-    // 外部账号登录流程：
-    // 发现服务器 → authenticate → 多档案时由用户选择 → refresh 获取最终令牌。
+    /// <summary>
+    /// 外部账号登录流程：
+    /// 发现服务器 → authenticate → 多档案时由用户选择 → refresh 获取最终令牌。
+    /// </summary>
+    /// <summary>
+    /// External account login flow:
+    /// discover server → authenticate → user selects when multiple profiles →
+    /// refresh to obtain the final token.
+    /// </summary>
+    /// <param name="accounts">现有账号列表（用于校验外部登录是否被允许）。/ Existing accounts (to check if external login is allowed).</param>
+    /// <param name="server">认证服务器地址。/ Authentication server address.</param>
+    /// <param name="login">登录名。/ Login name.</param>
+    /// <param name="password">密码。/ Password.</param>
+    /// <param name="selectProfile">多档案时的用户选择回调。/ User selection callback when multiple profiles exist.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>登录成功后的 Account 对象。/ The Account object after successful login.</returns>
     public async Task<Account> Login(
         IEnumerable<Account> accounts,
         string server,
@@ -278,8 +338,19 @@ public sealed class ExternalAuth : IDisposable
         return AccountFrom(discovered.Server, login.Trim(), response, client, selected);
     }
 
-    // 刷新外部账号令牌：
-    // 先 validate 验证当前令牌，失败（401/403）时通过 refresh 获取新令牌。
+    /// <summary>
+    /// 刷新外部账号令牌：
+    /// 先 validate 验证当前令牌，失败（401/403）时通过 refresh 获取新令牌。
+    /// </summary>
+    /// <summary>
+    /// Refreshes an external account token:
+    /// first validates the current token; on failure (401/403) obtains a new
+    /// token via refresh.
+    /// </summary>
+    /// <param name="accounts">现有账号列表（用于校验外部登录是否被允许）。/ Existing accounts (to check if external login is allowed).</param>
+    /// <param name="account">要刷新的账号。/ The account to refresh.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>刷新后的 Account 对象。/ The refreshed Account object.</returns>
     public async Task<Account> Refresh(
         IEnumerable<Account> accounts,
         Account account,
@@ -327,8 +398,19 @@ public sealed class ExternalAuth : IDisposable
         );
     }
 
-    // 生成启动时注入 authlib-injector 的 JVM 参数：
-    // -javaagent 指向本地 jar，prefetched 携带服务器元数据的 Base64。
+    /// <summary>
+    /// 生成启动时注入 authlib-injector 的 JVM 参数：
+    /// -javaagent 指向本地 jar，prefetched 携带服务器元数据的 Base64。
+    /// </summary>
+    /// <summary>
+    /// Generates the JVM arguments to inject authlib-injector at launch:
+    /// -javaagent points to the local jar, prefetched carries the Base64 of the
+    /// server metadata.
+    /// </summary>
+    /// <param name="account">要启动的账号。/ The account to launch.</param>
+    /// <param name="cacheRoot">缓存根目录。/ Cache root directory.</param>
+    /// <param name="ct">取消令牌。/ Cancellation token.</param>
+    /// <returns>要追加到 JVM 的参数列表。/ The list of arguments to append to the JVM.</returns>
     public async Task<IReadOnlyList<string>> LaunchArguments(
         Account account,
         string cacheRoot,
@@ -428,5 +510,11 @@ public sealed class ExternalAuth : IDisposable
         }
     }
 
+    /// <summary>
+    /// 释放底层 HttpClient 资源。
+    /// </summary>
+    /// <summary>
+    /// Disposes the underlying HttpClient resources.
+    /// </summary>
     public void Dispose() => http.Dispose();
 }
