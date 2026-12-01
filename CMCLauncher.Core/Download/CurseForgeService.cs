@@ -1,22 +1,42 @@
-﻿using System.IO.Compression;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CurseForge API 服务 — 整合包导入、文件解析、下载链接获取。
+// 将 manifest.json 转换为内部统一格式，InstallPack 复用现有安装流程。
+//
+// CurseForge API service — modpack import, file resolution, and download
+// link retrieval. Converts manifest.json to the internal unified format;
+// InstallPack reuses the existing installation flow.
+// ============================================================================
+
+using System.IO.Compression;
 using System.Text.Json.Nodes;
 
 namespace CMCLauncher;
 
-// CurseForge API 服务 — 整合包导入、文件解析、下载链接获取
-// manifest.json → 内部统一格式 → InstallPack 复用现有安装流程
-//
-// CurseForge API service — modpack import, file resolution, and download
-// link retrieval. manifest.json → internal unified format → InstallPack
-// reuses the existing installation flow.
+/// <summary>
+/// CurseForge API 服务 — 整合包导入、文件解析、下载链接获取。
+/// manifest.json → 内部统一格式 → InstallPack 复用现有安装流程。
+/// </summary>
+/// <summary>
+/// CurseForge API service — modpack import, file resolution, and download
+/// link retrieval. manifest.json → internal unified format → InstallPack
+/// reuses the existing installation flow.
+/// </summary>
 public sealed class CurseForgeService(LauncherCore core)
 {
-    // 将 CurseForge manifest.json 转换为内部统一格式（与 Modrinth index.json 一致）
-    // 返回值与 ReadPack 相同，可直接传给 InstallPack
-    //
-    // Converts a CurseForge manifest.json to the internal unified format
-    // (consistent with Modrinth index.json). The return value is the same as
-    // ReadPack and can be passed directly to InstallPack.
+    /// <summary>
+    /// 将 CurseForge manifest.json 转换为内部统一格式（与 Modrinth index.json 一致）。
+    /// 返回值与 ReadPack 相同，可直接传给 InstallPack。
+    /// </summary>
+    /// <summary>
+    /// Converts a CurseForge manifest.json to the internal unified format
+    /// (consistent with Modrinth index.json). The return value is the same as
+    /// ReadPack and can be passed directly to InstallPack.
+    /// </summary>
+    /// <param name="source">manifest.json 的 JSON 节点。/ The manifest.json JSON node.</param>
+    /// <param name="fallbackName">包名称回退值。/ The fallback pack name.</param>
+    /// <returns>统一格式清单与内容前缀。/ The unified format manifest and content prefixes.</returns>
     public static (JsonNode Manifest, string[] ContentPrefixes) ParseManifest(
         JsonNode source,
         string fallbackName
@@ -98,12 +118,17 @@ public sealed class CurseForgeService(LauncherCore core)
         );
     }
 
-    // 批量解析 CurseForge 文件的下载链接和文件名，填充到 files 数组中
-    // 每个文件补充 path / downloads / hashes / fileSize 字段
-    //
-    // Batch-resolves CurseForge file download links and file names, filling
-    // them into the files array. Each file is augmented with path /
-    // downloads / hashes / fileSize fields.
+    /// <summary>
+    /// 批量解析 CurseForge 文件的下载链接和文件名，填充到 files 数组中。
+    /// 每个文件补充 path / downloads / hashes / fileSize 字段。
+    /// </summary>
+    /// <summary>
+    /// Batch-resolves CurseForge file download links and file names, filling
+    /// them into the files array. Each file is augmented with path /
+    /// downloads / hashes / fileSize fields.
+    /// </summary>
+    /// <param name="files">文件 JSON 数组。/ The files JSON array.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
     public async Task ResolveFiles(JsonArray files, CancellationToken ct)
     {
         var pending = files

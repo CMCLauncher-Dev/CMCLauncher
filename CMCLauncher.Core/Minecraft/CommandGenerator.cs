@@ -1,3 +1,14 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Minecraft 命令生成器：按游戏版本提供 give/tp/effect/summon/fill 等命令表单，
+// 并对输入做严格校验后生成对应版本的命令文本。
+//
+// Minecraft command generator: provides command forms (give/tp/effect/summon/
+// fill, etc.) per game version, and generates the corresponding version's
+// command text after strict input validation.
+// ============================================================================
+
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -5,7 +16,12 @@ using System.Text.RegularExpressions;
 
 namespace CMCLauncher;
 
-// 命令表单字段：标签、示例、是否可选与输入提示。
+/// <summary>
+/// 命令表单字段：标签、示例、是否可选与输入提示。
+/// </summary>
+/// <summary>
+/// Command form field: label, example, whether it is optional, and input hint.
+/// </summary>
 public sealed record CommandField(
     string Label,
     string Example,
@@ -14,15 +30,29 @@ public sealed record CommandField(
     IReadOnlyList<string>? EnabledForFirstField = null
 );
 
-// 命令表单：命令名、语法说明与字段列表。
+/// <summary>
+/// 命令表单：命令名、语法说明与字段列表。
+/// </summary>
+/// <summary>
+/// Command form: command name, syntax description, and list of fields.
+/// </summary>
 public sealed record CommandForm(string Name, string Syntax, IReadOnlyList<CommandField> Fields);
 
-// Minecraft 命令生成器：按游戏版本提供 give/tp/effect/summon/fill 等命令表单，
-// 并对输入做严格校验后生成对应版本的命令文本。
+/// <summary>
+/// Minecraft 命令生成器：按游戏版本提供 give/tp/effect/summon/fill 等命令表单，
+/// 并对输入做严格校验后生成对应版本的命令文本。
+/// </summary>
+/// <summary>
+/// Minecraft command generator: provides command forms (give/tp/effect/summon/
+/// fill, etc.) per game version, and generates the corresponding version's
+/// command text after strict input validation.
+/// </summary>
 public static partial class CommandGenerator
 {
     public const string CustomCommand = "Custom command";
+
     // 自定义命令表单：命令名 + 可选参数。
+    // Custom command form: command name + optional arguments.
     public static CommandForm CustomForm { get; } =
         new(
             CustomCommand,
@@ -34,6 +64,8 @@ public static partial class CommandGenerator
         );
 
     // 各特性引入的版本门槛：命名物品、坐标传送、物品标签、扁平化、物品组件、SNBT 文本组件。
+    // Version thresholds at which each feature was introduced: named items,
+    // coordinate teleport, item tags, flattening, item components, SNBT text.
     static readonly Version NamedItems = new(1, 7, 2);
     static readonly Version CoordinateTeleport = new(1, 4, 2);
     static readonly Version ItemTags = new(1, 8, 0);
@@ -86,6 +118,8 @@ public static partial class CommandGenerator
     }
 
     // 解析并校验 Java 版稳定版本号（如 1.12.2、1.21.5）。
+    // Parses and validates a stable Java Edition version number
+    // (e.g. 1.12.2, 1.21.5).
     static Version Release(string text)
     {
         if (
@@ -101,6 +135,9 @@ public static partial class CommandGenerator
 
     // 按版本返回可用的命令表单列表（含自定义命令），
     // 各命令的语法与字段随版本特性（扁平化、物品组件等）变化。
+    // Returns the list of available command forms (including the custom
+    // command) for a version; each command's syntax and fields vary with
+    // version features (flattening, item components, etc.).
     public static IReadOnlyList<CommandForm> Forms(string release)
     {
         var version = Release(release);
@@ -200,6 +237,10 @@ public static partial class CommandGenerator
     // 按版本与表单生成命令文本：
     // 先校验必填字段、长度与控制字符，再按命令类型分别生成
     // （give 支持物品名/自定义数据/高级组件三种模式，fill 校验区域体积上限）。
+    // Generates the command text for a version and form:
+    // first validates required fields, length, and control characters, then
+    // generates per command type (give supports item name / custom data /
+    // advanced components modes; fill validates the region volume limit).
     public static string Generate(string release, string command, IReadOnlyList<string> input)
     {
         if (command == CustomCommand)
@@ -344,6 +385,8 @@ public static partial class CommandGenerator
     }
 
     // 生成自定义命令：校验命令名格式与参数（单行、无控制字符）。
+    // Generates a custom command: validates the command name format and
+    // arguments (single line, no control characters).
     static string GenerateCustom(IReadOnlyList<string> input)
     {
         if (input.Count is < 1 or > 2)
@@ -362,6 +405,11 @@ public static partial class CommandGenerator
     // 校验并规范化高级物品数据：
     // 组件模式要求方括号包裹的组件列表，旧版要求花括号包裹的 SNBT 复合体；
     // 逐字符扫描检查括号配对、字符串引号闭合与控制字符，并把换行折叠为空格。
+    // Validates and normalizes advanced item data:
+    // components mode requires a square-bracket-wrapped component list, legacy
+    // mode requires a brace-wrapped SNBT compound; a character-by-character
+    // scan checks bracket pairing, string quote closure, and control
+    // characters, and folds newlines into spaces.
     static string AdvancedItemData(string text, bool components)
     {
         var error = components
@@ -418,6 +466,9 @@ public static partial class CommandGenerator
 
     // 把 JSON 对象转换为 NBT 标签列表（如 "display:{Name:...}"）：
     // 递归处理对象/数组/字符串/布尔/数字，并校验键唯一性与值合法性。
+    // Converts a JSON object into an NBT tag list (e.g. "display:{Name:...}"):
+    // recursively handles objects/arrays/strings/booleans/numbers, and
+    // validates key uniqueness and value validity.
     static List<string> CustomTags(string text)
     {
         try
@@ -484,10 +535,13 @@ public static partial class CommandGenerator
     }
 
     // 按 NBT 规则转义并加引号。
+    // Escapes and quotes a value per NBT rules.
     static string Quote(string value) =>
         "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
     // 校验目标选择器：玩家名（1-16 位字母数字下划线）或该版本支持的 @p/@a/@r/@s/@e。
+    // Validates a target selector: a player name (1-16 alphanumeric/underscore
+    // characters) or one of @p/@a/@r/@s/@e supported by the version.
     static string Target(string value, Version version, bool playersOnly = false)
     {
         if (Regex.IsMatch(value, @"^[A-Za-z0-9_]{1,16}$"))
@@ -503,6 +557,9 @@ public static partial class CommandGenerator
 
     // 校验 Minecraft ID：legacy 模式仅允许旧版命名（字母数字下划线），
     // 现代模式允许带命名空间的小写 ID。
+    // Validates a Minecraft ID: legacy mode only allows old-style names
+    // (alphanumeric/underscore); modern mode allows lowercase IDs with a
+    // namespace.
     static string Id(string value, bool legacy = false)
     {
         if (
@@ -516,6 +573,7 @@ public static partial class CommandGenerator
     }
 
     // 校验并规范化指定范围内的整数。
+    // Validates and normalizes an integer within the given range.
     static string Integer(string value, int minimum, int maximum)
     {
         if (
@@ -528,6 +586,11 @@ public static partial class CommandGenerator
     }
 
     // 校验三个坐标分量：支持绝对值、~ 相对值与 ^ 局部值（局部值仅现代版本且须全部使用），
+    // block 模式要求整数（用于 /fill 的方块坐标）。
+    // Validates coordinate components: supports absolute values, ~ relative
+    // values, and ^ local values (local values only in modern versions and
+    // must all be used); block mode requires integers (for /fill block
+    // coordinates).
     internal static bool ValidTreeCoordinates(string parser, string value)
     {
         try
@@ -544,7 +607,11 @@ public static partial class CommandGenerator
         }
     }
 
+    // 校验坐标分量：支持绝对值、~ 相对值与 ^ 局部值（局部值仅现代版本且须全部使用），
     // block 模式要求整数（用于 /fill 的方块坐标）。
+    // Validates coordinate parts: supports absolute values, ~ relative values,
+    // and ^ local values (local values only in modern versions and must all be
+    // used); block mode requires integers (for /fill block coordinates).
     static string Coordinates(string value, Version version, bool block = false, int dimensions = 3)
     {
         var parts = value.Split(
