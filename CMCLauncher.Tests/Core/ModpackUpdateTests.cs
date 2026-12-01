@@ -74,17 +74,17 @@ static class ModpackUpdateTests
         {
             ["mods/new.jar"] = "new mod",
             ["config/example.txt"] = "new",
-            ["options.txt"] = "overwrite forbidden",
+            ["options.txt"] = "pack options",
             ["saves/world/level.dat"] = "world from update",
         }), default);
-        if (first != new ModpackUpdateResult(3, 0, 0, 1) || second != new ModpackUpdateResult(1, 1, 1, 1)
+        if (first != new ModpackUpdateResult(3, 0, 0, 1) || second != new ModpackUpdateResult(1, 2, 2, 1)
             || File.GetLastWriteTimeUtc(existing) != timestamp
             || File.Exists(Store.SafePath(game, "mods/obsolete.jar"))
             || File.Exists(Store.SafePath(game, "saves/world/level.dat"))
-            || await File.ReadAllTextAsync(Store.SafePath(game, "mods/edited.jar")) != "user change"
+            || File.Exists(Store.SafePath(game, "mods/edited.jar"))
             || await File.ReadAllTextAsync(Store.SafePath(game, "mods/local-only.jar")) != "local mod"
             || await File.ReadAllTextAsync(Store.SafePath(game, "config/example.txt")) != "new"
-            || await File.ReadAllTextAsync(Store.SafePath(game, "options.txt")) != "personal")
+            || await File.ReadAllTextAsync(Store.SafePath(game, "options.txt")) != "pack options")
             throw new IOException("Incremental update did not distinguish changed, unchanged and personal files.");
 
         // Force the second file move to fail after the first replacement was applied.
@@ -146,6 +146,9 @@ static class ModpackUpdateTests
             return stream.ToArray();
         }
         await File.WriteAllBytesAsync(Store.SafePath(game, "mods/renamed-1.jar"), ModJar("renamed", "1"));
+        var disabledMod = Store.SafePath(game, "mods.craft-disabled/renamed-older.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(disabledMod)!);
+        await File.WriteAllBytesAsync(disabledMod, ModJar("renamed", "0"));
         var level = Store.SafePath(game, "saves/current/level.dat");
         Directory.CreateDirectory(Path.GetDirectoryName(level)!);
         await File.WriteAllTextAsync(level, "personal world");
@@ -153,10 +156,11 @@ static class ModpackUpdateTests
         {
             "resourcepacks/texture.zip", "shaderpacks/shader.zip", "datapacks/global.zip",
             "saves/current/datapacks/world.zip", "tacz/pack/guns.json",
-            "kubejs/server_scripts/main.js", "config/shared.toml",
+            "kubejs/server_scripts/main.js", "config/shared.toml", "pack-settings.json",
         };
         await service.UpdatePack(instance, Pack("resources-v1", resources.ToDictionary(p => p, _ => "old"),
             "1.21.2", "0.16.2", new() { ["mods/removed.jar"] = ModJar("removed", "1") }), default);
+        await File.WriteAllTextAsync(Store.SafePath(game, resources[0]), "locally edited pack resource");
         var updatedResources = resources.Skip(1).ToDictionary(p => p, _ => "new");
         updatedResources["resourcepacks/fresh.zip"] = "fresh pack";
         updatedResources["saves/current/level.dat"] = "must not overwrite";
@@ -171,6 +175,7 @@ static class ModpackUpdateTests
             if (await File.ReadAllTextAsync(Store.SafePath(game, resource)) != "new")
                 throw new IOException("Incremental update missed " + resource);
         if (File.Exists(Store.SafePath(game, "mods/renamed-1.jar"))
+            || File.Exists(disabledMod)
             || File.Exists(Store.SafePath(game, "mods/removed.jar"))
             || File.Exists(Store.SafePath(game, resources[0]))
             || !File.Exists(Store.SafePath(game, "mods/renamed-2.jar"))

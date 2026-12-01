@@ -35,13 +35,13 @@ public sealed partial class ModrinthService
     static readonly HashSet<string> protectedPackRoots = new(StringComparer.OrdinalIgnoreCase)
     {
         "saves", "screenshots", "logs", "crash-reports", "backups",
-        "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "servers.dat_old",
+        "servers.dat", "servers.dat_old",
         "libraries", "versions", "assets", "runtime", "PCL", "hmclversion.cfg",
     };
 
-    // 判断相对路径是否属于可更新的整合包文件（排除存档、日志、配置等受保护路径）。
+    // 判断相对路径是否属于可更新的整合包文件（排除存档数据、日志和启动器管理目录）。
     // Determines whether a relative path belongs to an updatable modpack file
-    // (excluding protected paths like saves, logs, configs, etc.).
+    // (excluding protected paths like world data, logs, and launcher-managed directories).
     static bool UpdatablePackPath(string relative)
     {
         var path = relative.Replace('\\', '/');
@@ -50,8 +50,7 @@ public sealed partial class ModrinthService
         if (root.Equals("saves", StringComparison.OrdinalIgnoreCase))
             return parts.Length >= 4 && parts[2].Equals("datapacks", StringComparison.OrdinalIgnoreCase);
         return !root.StartsWith('.') && !protectedPackRoots.Contains(root)
-            && (root.Length != path.Length || !Path.GetExtension(root).Equals(".json", StringComparison.OrdinalIgnoreCase)
-                && !Path.GetExtension(root).Equals(".jar", StringComparison.OrdinalIgnoreCase));
+            && (root.Length != path.Length || !Path.GetExtension(root).Equals(".jar", StringComparison.OrdinalIgnoreCase));
     }
 
     // 判断文件路径是否适用于当前游戏目录（存档路径需验证目录存在）。
@@ -59,7 +58,10 @@ public sealed partial class ModrinthService
     // (save paths require directory existence verification).
     static bool ApplicablePackPath(string game, string relative)
     {
-        if (!UpdatablePackPath(relative))
+        // 实例运行时描述由启动器维护，其他根目录 JSON 可作为整合包配置更新。
+        // Protect the launcher-owned runtime profile while allowing other root JSON configuration.
+        if (!UpdatablePackPath(relative)
+            || relative.Equals(Path.GetFileName(game) + ".json", StringComparison.OrdinalIgnoreCase))
             return false;
         var parts = relative.Replace('\\', '/').Split('/');
         return !parts[0].Equals("saves", StringComparison.OrdinalIgnoreCase)
@@ -73,15 +75,6 @@ public sealed partial class ModrinthService
         path.StartsWith("mods/", StringComparison.OrdinalIgnoreCase)
         && path.IndexOf('/', "mods/".Length) < 0
         && path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase);
-
-    // 提取 MOD 文件的身份标识（modid 列表），用于检测同名替换。
-    // Extracts the identity of a MOD file (list of modids), used to detect
-    // same-identity replacements.
-    static string? ModIdentity(string path)
-    {
-        var ids = ContentManager.ModIds(path);
-        return ids.Count == 0 ? null : string.Join("\n", ids.OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
-    }
 
     // 计算文件的哈希值（十六进制字符串）。
     // Computes the hash of a file (hex string).
@@ -170,6 +163,10 @@ public sealed partial class ModrinthService
             var reused = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             using (var zip = ZipFile.OpenRead(file))
                 await PreparePackContent(manifest, zip, prefixes, stage, ct, (game, reused));
+            // 新索引合并暂存文件与通过清单哈希校验后直接复用的现有文件。
+            // Combine staged files with installed files verified against the new manifest.
+            // 同一路径以暂存文件为准，保留 overrides 对下载清单的覆盖顺序。
+            // Give staged content precedence so overrides can supersede manifest downloads.
             var nextIndex = await IndexPackFiles(stage, ct);
             foreach (var (relative, hash) in reused)
                 nextIndex.TryAdd(relative, hash);
@@ -181,6 +178,8 @@ public sealed partial class ModrinthService
             var changes = new List<(string Path, bool Install)>();
             var removals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int added = 0, replaced = 0, unchanged = 0;
+            // 按相对路径和 SHA-256 比对现有文件，内容一致时保留原文件和时间戳。
+            // Compare installed files by relative path and SHA-256 to preserve unchanged files and timestamps.
             foreach (var (relative, hash) in nextIndex)
             {
                 var target = Store.SafePath(game, relative);
@@ -201,38 +200,44 @@ public sealed partial class ModrinthService
                     throw new IOException("A reused modpack file changed while preparing the update: " + relative);
                 changes.Add((relative, true));
             }
-            foreach (var (relative, installedHash) in oldIndex)
+            // 索引记录包管理的文件。新版移除这些路径时同步清理，即使文件内容曾改变。
+            // The index tracks pack ownership, so remove dropped paths even if their content changed.
+            foreach (var relative in oldIndex.Keys)
             {
                 if (!ApplicablePackPath(game, relative) || nextIndex.ContainsKey(relative))
                     continue;
                 var target = Store.SafePath(game, relative);
-                if (File.Exists(target) && installedHash == await HashPackFile(target, SHA256.Create(), ct))
-                {
+                if (File.Exists(target))
                     removals.Add(relative);
-                }
             }
             // 新的 JAR 文件名可能仍代表同一个 MOD（即使实例没有更新索引）。
             // A new JAR name can still represent the same mod, including on
             // an instance without an update index.
+            // 按单个 Mod ID 比对，多模组 JAR 的 ID 列表变化后也能识别重复模组。
+            // Match individual mod IDs to detect duplicates even when a multi-mod JAR changes its ID list.
             var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var relative in nextIndex.Keys.Where(IsModJar))
             {
                 ct.ThrowIfCancellationRequested();
                 var staged = Store.SafePath(stage, relative);
-                var identity = ModIdentity(File.Exists(staged) ? staged : Store.SafePath(game, relative));
-                if (identity != null)
-                    identities.Add(identity);
+                identities.UnionWith(ContentManager.ModIds(File.Exists(staged) ? staged : Store.SafePath(game, relative)));
             }
-            var mods = Store.SafePath(game, "mods");
-            if (identities.Count > 0 && Directory.Exists(mods))
+            // 停用的模组也可能是旧版本，检查启动器用于保管它们的目录。
+            // Check the disabled-mod holding directory for old versions too.
+            foreach (var folder in new[] { "mods", "mods.craft-disabled" })
             {
-                foreach (var path in Directory.EnumerateFiles(mods))
+                var directory = Store.SafePath(game, folder);
+                if (identities.Count == 0 || !Directory.Exists(directory))
+                    continue;
+                foreach (var path in Directory.EnumerateFiles(directory))
                 {
                     ct.ThrowIfCancellationRequested();
-                    var relative = "mods/" + Path.GetFileName(path);
-                    if (IsModJar(relative) && !nextIndex.ContainsKey(relative) && !removals.Contains(relative)
+                    var relative = folder + "/" + Path.GetFileName(path);
+                    if ((relative.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
+                            || relative.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase))
+                        && !nextIndex.ContainsKey(relative) && !removals.Contains(relative)
                         && !File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)
-                        && ModIdentity(Store.SafePath(game, relative)) is { } identity && identities.Contains(identity))
+                        && ContentManager.ModIds(Store.SafePath(game, relative)).Overlaps(identities))
                         removals.Add(relative);
                 }
             }
@@ -259,6 +264,8 @@ public sealed partial class ModrinthService
                 }
             }
 
+            // 在覆盖或删除前移动旧文件到备份区，并记录每步状态以便回滚。
+            // Move each old file to backup before replacing or removing it and record each step for rollback.
             var applied = new List<(string Target, string? Backup, bool Installed)>();
             var previous = (instance.GameVersion, instance.Loader, instance.LoaderVersion, instance.VersionId,
                 instance.PendingTransferredLoaderSetup, instance.ImportRoot, instance.StorageRoot,
@@ -307,6 +314,8 @@ public sealed partial class ModrinthService
                 (instance.GameVersion, instance.Loader, instance.LoaderVersion, instance.VersionId,
                     instance.PendingTransferredLoaderSetup, instance.ImportRoot, instance.StorageRoot,
                     instance.Directory, instance.HasTransferredRuntime) = previous;
+                // 逆序撤销文件操作，恢复旧文件和旧索引。回滚异常时保留备份。
+                // Undo file operations in reverse order to restore old content and its index. Keep backups if rollback fails.
                 var rollbackErrors = new List<Exception>();
                 foreach (var (target, saved, installed) in applied.AsEnumerable().Reverse())
                 {
