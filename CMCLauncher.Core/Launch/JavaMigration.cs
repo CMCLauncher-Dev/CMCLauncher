@@ -1,11 +1,39 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// JavaManager 的部分类：负责 Java 安装目录的识别、迁移与删除前的安全校验。
+//
+// A partial class of JavaManager: responsible for identifying Java
+// installation directories, migrating them, and performing safety checks
+// before deletion.
+// ============================================================================
+
 namespace CMCLauncher;
 
-// JavaManager 的部分类：负责 Java 安装目录的识别、迁移与删除前的安全校验。
+/// <summary>
+/// JavaManager 的部分类：负责 Java 安装目录的识别、迁移与删除前的安全校验。
+/// </summary>
+/// <summary>
+/// A partial class of JavaManager: responsible for identifying Java
+/// installation directories, migrating them, and performing safety checks
+/// before deletion.
+/// </summary>
 public static partial class JavaManager
 {
-    // 识别可安全删除的 Java 安装目录：
-    // 校验可执行文件位于 <home>/bin 下、存在版本标记文件（release 或 lib/rt.jar），
-    // 且目录不包含其他已注册安装或启动器数据，否则抛出异常。
+    /// <summary>
+    /// 识别可安全删除的 Java 安装目录：
+    /// 校验可执行文件位于 <home>/bin 下、存在版本标记文件（release 或 lib/rt.jar），
+    /// 且目录不包含其他已注册安装或启动器数据，否则抛出异常。
+    /// </summary>
+    /// <summary>
+    /// Identifies a Java installation directory that can be safely deleted:
+    /// verifies the executable is under <home>/bin, a version marker file
+    /// (release or lib/rt.jar) exists, and the directory does not contain
+    /// other registered installations or launcher data; otherwise throws.
+    /// </summary>
+    /// <param name="store">存储实例。/ The store instance.</param>
+    /// <param name="java">Java 安装信息。/ The Java installation information.</param>
+    /// <returns>可安全删除的 Java 安装目录。/ The Java installation directory that can be safely deleted.</returns>
     public static string JavaDirectoryForDeletion(Store store, JavaInstallation java)
     {
         if (!Path.IsPathFullyQualified(java.Path) || !File.Exists(java.Path))
@@ -54,10 +82,26 @@ public static partial class JavaManager
         return directory;
     }
 
-    // 将 Java 安装迁移到目标父目录：
-    // 先复制到临时暂存目录并校验版本一致性，再原子性地移动到目标位置，
-    // 最后更新配置中的路径并（对托管安装）删除旧目录。
-    // 返回 true 表示旧目录已被删除，false 表示保留（未托管或删除失败）。
+    /// <summary>
+    /// 将 Java 安装迁移到目标父目录：
+    /// 先复制到临时暂存目录并校验版本一致性，再原子性地移动到目标位置，
+    /// 最后更新配置中的路径并（对托管安装）删除旧目录。
+    /// 返回 true 表示旧目录已被删除，false 表示保留（未托管或删除失败）。
+    /// </summary>
+    /// <summary>
+    /// Migrates a Java installation to the target parent directory:
+    /// first copies it to a temporary staging directory and verifies version
+    /// consistency, then atomically moves it to the target location, and
+    /// finally updates the path in the configuration and (for managed
+    /// installations) deletes the old directory.
+    /// Returns true if the old directory was deleted, false if it was kept
+    /// (unmanaged or deletion failed).
+    /// </summary>
+    /// <param name="store">存储实例。/ The store instance.</param>
+    /// <param name="java">Java 安装信息。/ The Java installation information.</param>
+    /// <param name="targetParent">目标父目录。/ The target parent directory.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
+    /// <returns>旧目录是否已被删除。/ Whether the old directory was deleted.</returns>
     public static async Task<bool> MigrateJava(
         Store store,
         JavaInstallation java,
@@ -191,7 +235,15 @@ public static partial class JavaManager
         }
     }
 
-    // 判断 path 是否等于或位于 directory 目录之内。
+    /// <summary>
+    /// 判断 path 是否等于或位于 directory 目录之内。
+    /// </summary>
+    /// <summary>
+    /// Determines whether path is equal to or located within the directory.
+    /// </summary>
+    /// <param name="path">要判断的路径。/ The path to evaluate.</param>
+    /// <param name="directory">目录路径。/ The directory path.</param>
+    /// <returns>是否位于目录内。/ Whether it is within the directory.</returns>
     static bool Within(string path, string directory) =>
         PathComparer.Equals(path, directory)
         || path.StartsWith(
@@ -199,7 +251,14 @@ public static partial class JavaManager
             PathComparison
         );
 
-    // 沿路径向上检查是否存在符号链接/重解析点，发现则拒绝迁移。
+    /// <summary>
+    /// 沿路径向上检查是否存在符号链接/重解析点，发现则拒绝迁移。
+    /// </summary>
+    /// <summary>
+    /// Checks upward along the path for symbolic links/reparse points; if
+    /// found, migration is rejected.
+    /// </summary>
+    /// <param name="path">要检查的路径。/ The path to check.</param>
     static void RejectLinks(string path)
     {
         for (string? cursor = path; cursor != null; cursor = Path.GetDirectoryName(cursor))
@@ -207,7 +266,16 @@ public static partial class JavaManager
                 throw new IOException("Linked Java directories cannot be migrated.");
     }
 
-    // 递归复制 Java 目录树到暂存目录（拒绝符号链接，保留 Unix 文件权限）。
+    /// <summary>
+    /// 递归复制 Java 目录树到暂存目录（拒绝符号链接，保留 Unix 文件权限）。
+    /// </summary>
+    /// <summary>
+    /// Recursively copies the Java directory tree to the staging directory
+    /// (rejects symbolic links, preserves Unix file permissions).
+    /// </summary>
+    /// <param name="source">源目录。/ The source directory.</param>
+    /// <param name="stage">暂存目录。/ The staging directory.</param>
+    /// <param name="ct">取消令牌。/ The cancellation token.</param>
     static async Task CopyJavaTree(string source, string stage, CancellationToken ct)
     {
         var directories = new Stack<string>();
