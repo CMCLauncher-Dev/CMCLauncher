@@ -817,7 +817,9 @@ public sealed partial class MainWindow
                     var path = await OpenFile("*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.gif");
                     if (path == null)
                         return;
+                    var writeTime = File.GetLastWriteTimeUtc(path);
                     SetWallpaper(new global::Avalonia.Media.Imaging.Bitmap(path));
+                    loadedWallpaperWriteTime = writeTime;
                     loadedWallpaper = settings.CustomBackground = path;
                     UpdateBackgroundLabel();
                     await SavePalette();
@@ -1031,6 +1033,7 @@ public sealed partial class MainWindow
                         imported.Name = name[..Math.Min(name.Length, 64 - ending.Length)] + ending;
                     }
                     settings.CustomAppearancePresets.Add(imported);
+                    selectedAppearancePreset = imported.Name;
                     await session.Save();
                     await Navigate("appearance");
                     ShowToast(Ui("Preset imported."));

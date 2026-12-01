@@ -113,6 +113,7 @@ public sealed partial class MainWindow
     }
 
     string? loadedWallpaper;
+    DateTime loadedWallpaperWriteTime;
     readonly Image wallpaper = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
     readonly SolidColorBrush wallpaperTint = new(Colors.Transparent);
     readonly SolidColorBrush cardBorderBrush = new();
@@ -122,17 +123,23 @@ public sealed partial class MainWindow
     void RefreshWallpaper()
     {
         var path = session.Store.Config.Settings.CustomBackground;
-        if (string.Equals(loadedWallpaper, path, StringComparison.Ordinal))
-            return;
+        var writeTime = DateTime.MinValue;
         try
         {
+            if (!string.IsNullOrWhiteSpace(path))
+                writeTime = File.GetLastWriteTimeUtc(path);
+            if (string.Equals(loadedWallpaper, path, StringComparison.Ordinal)
+                && loadedWallpaperWriteTime == writeTime)
+                return;
             SetWallpaper(string.IsNullOrWhiteSpace(path) ? null : new Bitmap(path));
             loadedWallpaper = path;
+            loadedWallpaperWriteTime = writeTime;
         }
-        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             SetWallpaper(null);
             loadedWallpaper = path;
+            loadedWallpaperWriteTime = writeTime;
             session.Log("WARN", ex.Message);
         }
     }
@@ -166,8 +173,8 @@ public sealed partial class MainWindow
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object
-            || !root.TryGetProperty("format", out var format) || format.GetString() != AppearanceFormat
-            || !root.TryGetProperty("version", out var version) || version.GetInt32() != 1)
+            || !root.TryGetProperty("format", out var format) || format.ValueKind != JsonValueKind.String || format.GetString() != AppearanceFormat
+            || !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != 1)
             throw new InvalidDataException("Unsupported personalization preset format.");
 
         var preset = root.Deserialize<CustomAppearancePreset>(Store.JsonOptions)

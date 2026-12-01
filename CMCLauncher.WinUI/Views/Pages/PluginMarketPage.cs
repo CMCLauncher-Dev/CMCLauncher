@@ -54,8 +54,12 @@ public sealed partial class MainWindow
         token.ThrowIfCancellationRequested();
         var dialog = new ContentDialog
         {
-            XamlRoot = PageSurface.XamlRoot, Title = title, Content = message,
-            PrimaryButtonText = Ui("Continue"), CloseButtonText = Ui("Cancel")
+            XamlRoot = PageSurface.XamlRoot,
+            RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark,
+            Title = title,
+            Content = message,
+            PrimaryButtonText = Ui("Continue"),
+            CloseButtonText = Ui("Cancel"),
         };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }

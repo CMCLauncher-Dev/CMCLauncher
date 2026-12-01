@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     {
         ["Microsoft YaHei"] = "微软雅黑",
         ["Microsoft YaHei UI"] = "微软雅黑 UI",
-        ["Microsoft YaHei & Microsoft YaHei UI"] = "微软雅黑",
+        ["Microsoft YaHei & Microsoft YaHei UI"] = "微软雅黑 / 微软雅黑 UI",
         ["Microsoft JhengHei"] = "微软正黑体",
         ["Microsoft JhengHei UI"] = "微软正黑体",
         ["SimSun"] = "宋体",
@@ -82,10 +82,6 @@ public sealed partial class MainWindow
 
     // 按控件保存原始尺寸，每次都从原值缩放，避免反复应用后越变越大；控件回收时记录随之释放。
     readonly ConditionalWeakTable<DependencyObject, OriginalAppearance> originalAppearances = new();
-
-    // TextBlock 的原始字号用强引用保留，避免弱引用缓存随控件移出可视树被回收后，
-    // 再次应用时误把已缩放的当前值当作原始值，导致字号逐次累积缩小。
-    readonly Dictionary<TextBlock, double> originalTextSizes = new();
 
     // 遍历页面持有的内容，包括抽屉 Pane；无需进入每个原生控件的内部模板。
     static IEnumerable<DependencyObject> AppearanceElements(DependencyObject node)
@@ -278,8 +274,7 @@ public sealed partial class MainWindow
         {
             if (element is TextBlock t)
             {
-                if (!originalTextSizes.TryGetValue(t, out _))
-                    originalTextSizes[t] = t.FontSize;
+                originalAppearances.GetValue(t, _ => new() { FontSize = t.FontSize });
             }
             else if (element is Control c)
             {
@@ -307,9 +302,7 @@ public sealed partial class MainWindow
                 && !text.FontFamily.Source.Contains("Icons", StringComparison.OrdinalIgnoreCase)
             )
             {
-                var original = originalTextSizes.TryGetValue(text, out var baseSize)
-                    ? new OriginalAppearance { FontSize = baseSize }
-                    : originalAppearances.GetValue(text, _ => new() { FontSize = text.FontSize });
+                var original = originalAppearances.GetValue(text, _ => new() { FontSize = text.FontSize });
                 text.FontSize = original.FontSize * fontScale;
                 text.FontFamily = family;
             }
@@ -1256,9 +1249,9 @@ public sealed partial class MainWindow
         if (
             root.ValueKind != JsonValueKind.Object
             || !root.TryGetProperty("format", out var format)
-            || format.GetString() != "CMCLauncher.Personalization"
+            || format.ValueKind != JsonValueKind.String || format.GetString() != "CMCLauncher.Personalization"
             || !root.TryGetProperty("version", out var version)
-            || version.GetInt32() != 1
+            || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != 1
         )
             throw new InvalidDataException("不支持的个性化预设文件格式。");
         var preset =
@@ -1282,6 +1275,8 @@ public sealed partial class MainWindow
             throw new InvalidDataException("预设中的缩放或字号超出支持范围。");
         if (string.IsNullOrWhiteSpace(preset.UiFontFamily) || preset.UiFontFamily.Length > 128)
             throw new InvalidDataException("预设中的字体名称无效。");
+        if (preset.CardOpacityPercent is < 0 or > 100 || preset.SelectionOpacityPercent is < 0 or > 100)
+            throw new InvalidDataException("预设中的不透明度必须在 0 到 100 之间。");
         ValidateColors(preset.CustomLightColors);
         ValidateColors(preset.CustomDarkColors);
         return preset;
