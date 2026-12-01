@@ -6,12 +6,21 @@ using CMCLauncher.Platform;
 
 namespace CMCLauncher;
 
+/// <summary>
+/// Linux launcher platform implementation.
+/// Provides seed-map native rendering, Wi-Fi transfer hotspot via NetworkManager,
+/// idle-sleep inhibition via systemd-inhibit, credential storage via Secret Service / KWallet,
+/// and system information queries from /proc.
+/// </summary>
 public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
 {
+    /// <summary>Registers this platform as the current launcher platform.</summary>
     public static void Initialize() => Current = new LinuxLauncherPlatform();
 
+    /// <summary>This platform also serves as the seed-map native renderer.</summary>
     public override ISeedMapNative? SeedMapNative => this;
 
+    /// <summary>Native entry point that renders a seed map into pixel/biome buffers.</summary>
     [DllImport(
         "cmc_seed_map",
         EntryPoint = "cmc_seed_render",
@@ -33,6 +42,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         int capacity
     );
 
+    /// <summary>Native entry point that returns the display name of a biome.</summary>
     [DllImport(
         "cmc_seed_map",
         EntryPoint = "cmc_seed_biome_name",
@@ -56,14 +66,22 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         int capacity
     ) => NativeRender(version, seed, x, z, scale, width, height, dimension, structureType, pixels, biomes, positions, capacity);
 
+    /// <summary>Resolves a biome id to its display name, falling back to a generic label.</summary>
     string ISeedMapNative.BiomeName(int version, int biome) =>
         Marshal.PtrToStringAnsi(NativeBiomeName(version, biome)) ?? "Unknown biome";
 
+    /// <summary>The Minecraft OS identifier used on this platform.</summary>
     public override string MinecraftOsName => "linux";
 
+    /// <summary>
+    /// Creates a Wi-Fi hotspot through NetworkManager (nmcli) for instance transfer.
+    /// The hotspot is configured as an AP with WPA-PSK and a shared IPv4 address pool;
+    /// the returned hotspot carries a cleanup action that deletes the connection.
+    /// </summary>
     public override async Task<TransferHotspot> StartTransferHotspot(CancellationToken ct)
     {
         var (name, password) = TransferHotspot.CreateCredentials();
+        // Deletes the hotspot connection; failures are ignored during cleanup.
         async Task Remove()
         {
             try { await Nmcli(CancellationToken.None, "connection", "delete", "id", name); }
@@ -72,6 +90,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
 
         try
         {
+            // Registers the hotspot connection, then activates it.
             await Nmcli(ct, "connection", "add", "type", "wifi", "ifname", "*", "con-name", name,
                 "ssid", name, "connection.autoconnect", "no", "802-11-wireless.mode", "ap",
                 "802-11-wireless-security.key-mgmt", "wpa-psk",
@@ -87,6 +106,10 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         }
     }
 
+    /// <summary>
+    /// Runs an nmcli command with a bounded wait, killing the process on timeout
+    /// and throwing when NetworkManager exits with a non-zero code.
+    /// </summary>
     static async Task Nmcli(CancellationToken ct, params string[] arguments)
     {
         var start = new ProcessStartInfo("/usr/bin/nmcli") { UseShellExecute = false };
@@ -116,6 +139,11 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             throw new IOException($"NetworkManager exited with code {process.ExitCode}.");
     }
 
+    /// <summary>
+    /// Blocks idle sleep while instances are being received, using systemd-inhibit.
+    /// Returns a release action that closes the inhibitor's stdin, or null when
+    /// the desktop/logind denies the inhibitor.
+    /// </summary>
     public override async Task<Action?> PreventIdleSleep(CancellationToken ct)
     {
         var start = new ProcessStartInfo("/usr/bin/systemd-inhibit")
@@ -136,6 +164,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             process = Process.Start(PlatformCommand.SystemEnvironment(start));
             if (process == null)
                 return null;
+            // The child prints "ready" once the inhibitor is held; only then is it safe to keep it.
             if (await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3), ct) == "ready")
                 return () => ReleaseSleepInhibitor(process);
         }
@@ -152,6 +181,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         return null;
     }
 
+    /// <summary>Releases the sleep inhibitor by closing its stdin, which ends the systemd-inhibit process.</summary>
     static void ReleaseSleepInhibitor(Process? process)
     {
         if (process == null)
@@ -163,9 +193,14 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         }
     }
 
+    // Previous /proc/stat samples used to compute CPU usage deltas.
     ulong lastIdle,
         lastTotal;
 
+    /// <summary>
+    /// Computes overall CPU usage from consecutive /proc/stat samples.
+    /// Returns null when no valid delta can be computed yet.
+    /// </summary>
     public override async Task<double?> CpuUsage(CancellationToken ct)
     {
         var line = (await File.ReadAllLinesAsync("/proc/stat", ct)).First(l =>
@@ -176,6 +211,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             .Select(ulong.Parse)
             .ToArray();
         var total = ticks.Take(8).Aggregate(0UL, (a, b) => a + b);
+        // idle + iowait count as idle time.
         var idle = ticks[3] + ticks.ElementAtOrDefault(4);
         double? value =
             lastTotal == 0 || total <= lastTotal
@@ -186,6 +222,10 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         return value;
     }
 
+    /// <summary>
+    /// Collects GPU usage: NVIDIA adapters via nvidia-smi (best effort)
+    /// plus DRM adapters read from /sys/class/drm.
+    /// </summary>
     public override Task<IReadOnlyList<GraphicsUsage>> Graphics(
         string cachePath,
         CancellationToken ct
@@ -197,6 +237,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
                 var adapters = new List<GraphicsUsage>();
                 try
                 {
+                    // nvidia-smi may be absent or fail; failures are ignored.
                     adapters.AddRange(
                         PlatformCommand
                             .Execute(
@@ -228,6 +269,10 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             ct
         );
 
+    /// <summary>
+    /// Protects or restores credentials using the Linux Secret Service,
+    /// falling back to KWallet when running in a KDE session.
+    /// </summary>
     public override byte[] TransformCredential(byte[] data, bool protect) =>
         TransformCredential(
             data,
@@ -239,6 +284,11 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             RunKWallet
         );
 
+    /// <summary>
+    /// Core credential transform. When protecting, stores the base64 payload in the
+    /// Secret Service (or KWallet on KDE) and returns a reference token. When restoring,
+    /// resolves the reference token back to the original payload.
+    /// </summary>
     internal static byte[] TransformCredential(
         byte[] data,
         bool protect,
@@ -249,6 +299,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
     {
         const string secretServicePrefix = "secret-service:";
         const string kwalletPrefix = "kwallet:";
+        // KWallet helper that always targets the CMCLauncher folder in kdewallet.
         string Wallet(string action, string id, string? input = null) =>
             kwallet([action, id, "--folder", "CMCLauncher", "kdewallet"], input);
 
@@ -263,6 +314,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             }
             catch (IOException secretServiceError) when (kdeSession)
             {
+                // KDE session: fall back to KWallet when the Secret Service is unavailable.
                 try
                 {
                     Wallet("--write-password", id, encoded);
@@ -272,12 +324,14 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
                     // Preserve the original Secret Service diagnosis if KWallet's helper is absent.
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(secretServiceError);
                 }
+                // Verifies the round-trip before trusting the KWallet entry.
                 if (!string.Equals(Wallet("--read-password", id), encoded, StringComparison.Ordinal))
                     throw new IOException("Could not verify the login saved in KDE Wallet.");
                 return Encoding.UTF8.GetBytes(kwalletPrefix + id);
             }
         }
 
+        // Restore path: the stored value must be one of our reference tokens.
         var value = Encoding.UTF8.GetString(data);
         var inKWallet = value.StartsWith(kwalletPrefix, StringComparison.Ordinal);
         var prefix = inKWallet ? kwalletPrefix : secretServicePrefix;
@@ -307,6 +361,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         }
     }
 
+    /// <summary>Runs kwallet-query, mapping failures to user-facing diagnostics.</summary>
     static string RunKWallet(string[] arguments, string? input)
     {
         try
@@ -320,6 +375,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         }
     }
 
+    /// <summary>Runs secret-tool, mapping missing binary and timeout failures to diagnostics.</summary>
     static string RunSecretTool(string[] arguments, string? input)
     {
         var writing = input != null;
@@ -340,6 +396,9 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         }
     }
 
+    /// <summary>
+    /// Maps secret-tool stderr diagnostics to fixed, user-facing messages.
+    /// </summary>
     internal static string SecretToolFailure(string diagnostic, bool writing)
     {
         bool Has(string message) => diagnostic.Contains(message, StringComparison.OrdinalIgnoreCase);
@@ -361,6 +420,10 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             : "Could not read the login from the Linux keyring.";
     }
 
+    /// <summary>
+    /// Reads total and available physical memory (in MB) from /proc/meminfo.
+    /// Returns null when the file cannot be parsed.
+    /// </summary>
     public override (long TotalMb, long AvailableMb)? PhysicalMemory()
     {
         try
@@ -385,6 +448,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         }
     }
 
+    /// <summary>Enumerates candidate Java home directories from common install locations.</summary>
     public override IEnumerable<string> JavaHomes() =>
         new[]
         {
@@ -395,12 +459,17 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             .Where(Directory.Exists)
             .SelectMany(p => Directory.EnumerateDirectories(p));
 
+    /// <summary>
+    /// Opens a directory in the file manager. Prefers the freedesktop FileManager1 D-Bus API,
+    /// then falls back to launching known file managers directly (KDE-first on KDE sessions).
+    /// </summary>
     public override Task<bool> OpenDirectory(string path) => Task.Run(() =>
     {
         var directory = Path.GetFullPath(path);
         var uri = new Uri(directory).AbsoluteUri.Replace("'", "%27", StringComparison.Ordinal);
         try
         {
+            // Asks the desktop's file manager via the FileManager1 D-Bus interface.
             PlatformCommand.Execute("gdbus",
                 ["call", "--session", "--timeout", "5", "--dest", "org.freedesktop.FileManager1",
                  "--object-path", "/org/freedesktop/FileManager1",
@@ -413,6 +482,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             // A generic URI opener can route a misconfigured directory association to this launcher.
         }
 
+        // Tries known file managers in order; KDE sessions prefer dolphin.
         var kde = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "")
             .Split(':').Contains("KDE", StringComparer.OrdinalIgnoreCase);
         var managers = kde
@@ -425,6 +495,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
             try
             {
                 using var process = Process.Start(PlatformCommand.SystemEnvironment(request));
+                // A manager that stays alive or exits cleanly counts as success.
                 if (process != null && (!process.WaitForExit(200) || process.ExitCode == 0))
                     return true;
             }
@@ -433,6 +504,7 @@ public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
         return false;
     });
 
+    /// <summary>Moves a path to the trash using gio.</summary>
     public override Task MoveToTrash(string path) =>
         Task.Run(() => PlatformCommand.Execute("gio", ["trash", Path.GetFullPath(path)]));
 }

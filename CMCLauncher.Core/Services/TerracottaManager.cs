@@ -9,6 +9,7 @@ using CMCLauncher.Platform;
 
 namespace CMCLauncher;
 
+// A Terracotta release: version, asset file name, download URL, SHA256 hash, and size.
 // 一个 Terracotta 发行版：版本号、资产文件名、下载地址、SHA256 哈希与大小。
 public sealed record TerracottaRelease(
     string Version,
@@ -18,6 +19,7 @@ public sealed record TerracottaRelease(
     long Size
 );
 
+// An installed Terracotta: version, executable relative path, and the SHA256 hash table of all files.
 // 一次已安装的 Terracotta：版本号、可执行文件相对路径、以及全部文件的 SHA256 哈希表。
 public sealed record TerracottaInstallation(
     string Version,
@@ -41,9 +43,12 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         Timeout = TimeSpan.FromSeconds(5),
         MaxResponseContentBufferSize = 1024 * 1024,
     };
+    // Local API port (0 = not connected).
     int port;
+    // Room state revision counters used to reject stale responses.
     long index = -1;
     long profileIndex = -1;
+    // Connection generation; incremented on every disconnect to invalidate pollers.
     int connection;
     bool disposed;
     bool active;
@@ -60,10 +65,13 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
     public bool Connected => port != 0;
+    // Latest room state reported by the local API.
     public JsonNode? State { get; private set; }
+    // Last error message, if any.
     public string? Error { get; private set; }
     public event Action? Changed;
     public event Action<string>? Output;
+    // Platform-specific component directory under the store root.
     public string Root =>
         Store.SafePath(
             store.Root,
@@ -94,6 +102,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Builds the official asset file name (terracotta-{ver}-{os}-{arch}-pkg.tar.gz) from version, OS, and architecture.
     // 按版本号、操作系统与架构拼出官方资产文件名（terracotta-{ver}-{os}-{arch}-pkg.tar.gz）。
     public static string AssetName(string version, string os, string arch)
     {
@@ -115,6 +124,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         return $"terracotta-{version}-{os}-{arch}-pkg.tar.gz";
     }
 
+    // Parses the latest GitHub release JSON, picks the asset matching the current platform, and validates its URL, hash, and size.
     // 解析 GitHub 最新发行版 JSON，挑出匹配当前平台的资产并校验其 URL、哈希与大小。
     public static TerracottaRelease ParseRelease(JsonNode data, string os, string arch)
     {
@@ -137,6 +147,8 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         return new(version, name, url, hash[7..], size);
     }
 
+    // Downloads and installs Terracotta: fetches the latest release, verifies the hash, extracts the archive,
+    // hashes every file and atomically writes current.json; the staging directory is cleaned up on failure.
     // 下载并安装 Terracotta：拉取最新发行版、校验哈希、解包、
     // 计算全部文件哈希并原子写入 current.json；失败时清理临时目录。
     public async Task Install(CancellationToken ct)
@@ -231,6 +243,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Removes Terracotta: verifies the directory contains no symbolic links, then recursively deletes the component directory.
     // 卸载 Terracotta：校验目录内无符号链接后递归删除组件目录。
     public async Task Remove(CancellationToken ct = default)
     {
@@ -273,6 +286,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Verifies that installed files match the recorded hashes, guarding against component tampering.
     // 校验已安装文件与记录的哈希一致，防止组件被篡改。
     async Task<TerracottaInstallation> Verify(CancellationToken ct)
     {
@@ -311,6 +325,8 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         Process.Start(PlatformCommand.SystemEnvironment(start))?.Dispose();
     }
 
+    // Starts the Terracotta local service: verifies the installation, launches the process, waits for it to write the port file,
+    // connects to the local API, and starts background polling.
     // 启动 Terracotta 本地服务：校验安装、启动进程、等待其写出端口文件，
     // 连接本地 API 并启动后台轮询。
     public async Task Start(CancellationToken ct = default)
@@ -368,6 +384,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Connects to the local API: validates the port and running version, refreshes state; resets the port on failure.
     // 连接本地 API：校验端口与运行版本，刷新状态；失败时复位端口。
     internal async Task Connect(int candidate, string version, CancellationToken ct)
     {
@@ -392,6 +409,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Issues a single query to the local API (serialized) and returns the parsed JSON.
     // 向本地 API 发起一次查询（串行化），返回解析后的 JSON。
     async Task<JsonNode> Query(string path, CancellationToken ct)
     {
@@ -417,6 +435,8 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Refreshes the room state: only accepts states newer than the current one (compared by index/profile_index),
+    // so stale responses never overwrite a newer state.
     // 刷新房间状态：只接受比当前更新的状态（按 index/profile_index 比较），
     // 避免旧响应覆盖新状态。
     public async Task Refresh(CancellationToken ct = default)
@@ -442,6 +462,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         Changed?.Invoke();
     }
 
+    // Validates and URL-encodes a room code / player name (length 1..512, no control characters).
     // 校验并 URL 编码房间码/玩家名（长度 1..512，无控制字符）。
     public static string Parameter(string value)
     {
@@ -457,6 +478,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
     public async Task JoinRoom(string room, string player, CancellationToken ct = default) =>
         await Room("guesting?room=" + Parameter(room) + "&player=" + Parameter(player), ct);
 
+    // Creates/joins a room: requires the current state to be waiting, performs the action, then refreshes.
     // 创建/加入房间：要求当前处于等待状态，执行动作后刷新。
     async Task Room(string action, CancellationToken ct)
     {
@@ -475,6 +497,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Leaves the current room; resets directly when the connection is already gone.
     // 离开当前房间；连接已断开时直接复位。
     public async Task Leave(CancellationToken ct = default)
     {
@@ -500,6 +523,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Stops the local service (requests a panic, then disconnects); resets directly when the connection is already gone.
     // 停止本地服务（请求 panic 后断开）；连接已断开时直接复位。
     public async Task Stop(CancellationToken ct = default)
     {
@@ -524,6 +548,7 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         }
     }
 
+    // Disconnects and resets internal state (port, connection generation, state).
     // 断开连接并复位内部状态（端口、连接序号、状态）。
     void Disconnect(string? error = null)
     {
@@ -539,6 +564,8 @@ public sealed class TerracottaManager(Store store, LauncherCore core) : IDisposa
         Changed?.Invoke();
     }
 
+    // Background room-state polling: every 500 ms while Active, otherwise every 15 s;
+    // five consecutive failures are treated as a disconnection.
     // 后台轮询房间状态：Active 时 500ms、否则 15s 一次；
     // 连续 5 次失败判定为断开。
     async Task Poll(int revision)

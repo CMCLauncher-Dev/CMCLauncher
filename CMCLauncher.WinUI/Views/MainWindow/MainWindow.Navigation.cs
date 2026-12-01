@@ -14,8 +14,22 @@ using WinRT.Interop;
 
 namespace CMCLauncher.WinUI;
 
+/// <summary>
+/// Main window (partial): sidebar navigation and page rendering part.
+/// Builds the sidebar navigation menu, syncs selection state, handles sidebar
+/// collapse/expand animation, and renders page content into the page frame.
+/// 主窗口（partial）：侧栏导航与页面渲染部分。
+/// 构建侧栏导航菜单、同步选中状态、处理侧栏折叠/展开动画，
+/// 并将页面内容渲染到页面框架中。
+/// </summary>
 public sealed partial class MainWindow
 {
+    /// <summary>
+    /// Per-button color palette for navigation buttons.
+    /// Holds the shared background brush and the selected/hovered state flags.
+    /// 导航按钮的每按钮调色板。
+    /// 持有共享的背景画刷和选中/悬停状态标志。
+    /// </summary>
     sealed class NavigationButtonPalette
     {
         internal readonly SolidColorBrush Background = new(Colors.Transparent);
@@ -23,8 +37,16 @@ public sealed partial class MainWindow
             Hovered;
     }
 
+    /// <summary>Maps navigation keys to their button palettes.</summary>
+    /// <summary>导航键到按钮调色板的映射。</summary>
     readonly Dictionary<string, NavigationButtonPalette> navigationButtonPalettes = new();
 
+    /// <summary>
+    /// Refreshes the background brush of a navigation button based on its state:
+    /// selected takes priority over hovered; neither yields a transparent background.
+    /// 根据导航按钮的状态刷新其背景画刷：
+    /// 选中优先于悬停；两者皆无时背景透明。
+    /// </summary>
     void RefreshNavigationButtonPalette(NavigationButtonPalette palette)
     {
         palette.Background.Opacity = palette.Selected ? SelectionOpacity : 1;
@@ -35,28 +57,68 @@ public sealed partial class MainWindow
             : Colors.Transparent;
     }
 
+    /// <summary>The in-flight page cross-fade animation, if any.</summary>
+    /// <summary>当前正在进行的页面交叉淡入淡出动画（如有）。</summary>
     Storyboard? pageNavigationAnimation;
+    /// <summary>The route currently displayed in the page frame.</summary>
+    /// <summary>页面框架中当前显示的页面路由。</summary>
     string? displayedPageRoute;
+    /// <summary>Whether the page frame has completed its first layout.</summary>
+    /// <summary>页面框架是否已完成首次布局。</summary>
     bool pageFrameReady;
+    /// <summary>A page body waiting to be navigated until the frame is ready.</summary>
+    /// <summary>等待页面框架就绪后再导航的页面正文。</summary>
     StackPanel? pendingPageBody;
+    /// <summary>Maps navigation keys to their buttons.</summary>
+    /// <summary>导航键到按钮的映射。</summary>
     readonly Dictionary<string, Button> navigationButtons = new();
+    /// <summary>Maps navigation keys to their selection indicator borders.</summary>
+    /// <summary>导航键到选中指示器边框的映射。</summary>
     readonly Dictionary<string, Border> navigationIndicators = new();
+    /// <summary>Maps navigation keys to their animated selection indicators.</summary>
+    /// <summary>导航键到动画选中指示器的映射。</summary>
     readonly Dictionary<string, AnimatedNavigationIndicator> animatedNavigationIndicators = new();
+    /// <summary>The navigation keys of the currently selected root and page indicators.</summary>
+    /// <summary>当前选中的根指示器和页面指示器的导航键。</summary>
     string? selectedRootIndicator,
         selectedPageIndicator;
+    /// <summary>Maps group keys to their submenu panels.</summary>
+    /// <summary>分组键到子菜单面板的映射。</summary>
     readonly Dictionary<string, StackPanel> navigationSubmenus = new();
+    /// <summary>Maps group keys to their animated submenu wrappers.</summary>
+    /// <summary>分组键到动画子菜单包装器的映射。</summary>
     readonly Dictionary<string, AnimatedSubmenu> animatedSubmenus = new();
+    /// <summary>The key of the currently expanded navigation group.</summary>
+    /// <summary>当前展开的导航分组键。</summary>
     internal string expandedNavigation = "home";
 
+    /// <summary>Sidebar width in the expanded state (px).</summary>
+    /// <summary>侧栏展开状态的宽度（px）。</summary>
     const double SidebarExpandedWidth = 204;
+    /// <summary>Sidebar width in the collapsed state (px).</summary>
+    /// <summary>侧栏折叠状态的宽度（px）。</summary>
     const double SidebarCollapsedWidth = 60;
+    /// <summary>Duration of the sidebar collapse/expand animation (ms).</summary>
+    /// <summary>侧栏折叠/展开动画的时长（ms）。</summary>
     const double SidebarCollapseAnimationMs = 450;
+    /// <summary>Whether the sidebar is currently collapsed.</summary>
+    /// <summary>侧栏当前是否处于折叠状态。</summary>
     bool sidebarCollapsed;
+    /// <summary>The running sidebar animation timer, if any.</summary>
+    /// <summary>正在运行的侧栏动画计时器（如有）。</summary>
     DispatcherTimer? sidebarAnimator;
+    /// <summary>Scale factor applied to sidebar widths (from UI font size).</summary>
+    /// <summary>应用于侧栏宽度的缩放系数（来自 UI 字体大小）。</summary>
     double sidebarScale = 1;
+    /// <summary>The label shown on the profile button.</summary>
+    /// <summary>个人资料按钮上显示的标签。</summary>
     string profileButtonLabel = "还未添加账号";
+    /// <summary>The flyout submenu currently shown in collapsed mode, if any.</summary>
+    /// <summary>折叠模式下当前显示的弹出子菜单（如有）。</summary>
     MenuFlyout? collapsedSubmenu;
 
+    // The sidebar is built only once; page bodies are rebuilt on demand,
+    // and the selection state is synced separately by SyncNavigation.
     // 侧栏只构建一次；页面正文按需重建，选中态由 SyncNavigation 单独同步。
     void BuildNavigation()
     {
@@ -89,6 +151,13 @@ public sealed partial class MainWindow
         SetSidebarColumnWidth(ScaledSidebarBaseWidth);
     }
 
+    /// <summary>
+    /// Adds a navigation group (root button + inline submenu + collapsed flyout menu)
+    /// to the sidebar. In collapsed mode the group's children are shown in a flyout
+    /// anchored to the root button instead of the inline submenu.
+    /// 向侧栏添加一个导航分组（根按钮 + 内联子菜单 + 折叠弹出菜单）。
+    /// 折叠模式下，分组的子项通过锚定在根按钮上的弹出菜单显示，而非内联子菜单。
+    /// </summary>
     void AddNavGroup(
         string title,
         string glyph,
@@ -197,6 +266,14 @@ public sealed partial class MainWindow
         animatedSubmenus[key] = animated;
     }
 
+    /// <summary>
+    /// Creates a single navigation button with an indicator bar, icon, label,
+    /// and (for group roots) an expand chevron. Registers the button, its palette,
+    /// and its animated indicator in the navigation dictionaries.
+    /// 创建单个导航按钮，包含指示条、图标、标签，
+    /// 以及（对于分组根按钮）展开箭头。将按钮、其调色板和动画指示器
+    /// 注册到导航字典中。
+    /// </summary>
     Button NavButton(string title, string glyph, string key, System.Action click)
     {
         var row = new Grid
@@ -259,6 +336,7 @@ public sealed partial class MainWindow
         };
         button.Click += (_, _) =>
         {
+            // Logs each sidebar module navigation in DEBUG mode to trace the user's path.
             // DEBUG 模式下记录每次侧栏模块导航，便于追踪用户操作路径。
             RuntimeLog.Debug("导航 · " + title + " (" + key + ")");
             click();
@@ -267,6 +345,7 @@ public sealed partial class MainWindow
         var palette = new NavigationButtonPalette();
         navigationButtonPalettes[navigationKey] = palette;
         // Native pointer-state transitions must not swap the selection brush or replay its color.
+        // 原生指针状态切换不得替换选中画刷或重放其颜色。
         button.Background = palette.Background;
         foreach (var state in new[] { "", "PointerOver", "Pressed", "Disabled" })
             button.Resources["ButtonBackground" + state] = palette.Background;
@@ -286,6 +365,13 @@ public sealed partial class MainWindow
         return button;
     }
 
+    /// <summary>
+    /// Synchronizes the visual state of all navigation elements with the current page:
+    /// updates the task manager button highlight, submenu expansion, selection indicators,
+    /// icon/label colors, and group chevron glyphs.
+    /// 将所有导航元素的视觉状态与当前页面同步：
+    /// 更新任务管理器按钮高亮、子菜单展开、选中指示器、图标/标签颜色和分组箭头字形。
+    /// </summary>
     void SyncNavigation()
     {
         TaskManagerButton.Background = TaskDrawer.IsPaneOpen
@@ -382,10 +468,21 @@ public sealed partial class MainWindow
                 chevron.Glyph = expandedNavigation == group ? "\uE70E" : "\uE70D";
     }
 
+    /// <summary>Applies the sidebar scale factor to a base width.</summary>
+    /// <summary>对基准宽度应用侧栏缩放系数。</summary>
     double SidebarScaledWidth(double baseWidth) => baseWidth * sidebarScale;
+    /// <summary>The unscaled sidebar width for the current collapse state.</summary>
+    /// <summary>当前折叠状态下的未缩放侧栏宽度。</summary>
     double SidebarBaseWidth => sidebarCollapsed ? SidebarCollapsedWidth : SidebarExpandedWidth;
+    /// <summary>The scaled sidebar width for the current collapse state.</summary>
+    /// <summary>当前折叠状态下的缩放后侧栏宽度。</summary>
     double ScaledSidebarBaseWidth => SidebarScaledWidth(SidebarBaseWidth);
 
+    /// <summary>
+    /// Sets the first column width of the layout grid and the custom title bar
+    /// to the given scaled sidebar width.
+    /// 将布局网格和自定义标题栏的首列宽度设置为给定的缩放后侧栏宽度。
+    /// </summary>
     void SetSidebarColumnWidth(double scaledWidth)
     {
         if (Sidebar.Parent is Grid layout && layout.ColumnDefinitions.Count > 0)
@@ -395,11 +492,18 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>Gets the current actual sidebar width from the layout grid.</summary>
+    /// <summary>从布局网格获取当前实际侧栏宽度。</summary>
     double CurrentSidebarWidth() =>
         Sidebar.Parent is Grid layout && layout.ColumnDefinitions.Count > 0
             ? layout.ColumnDefinitions[0].Width.Value
             : ScaledSidebarBaseWidth;
 
+    /// <summary>
+    /// Toggle button click: flips the sidebar collapse state, persists it to settings,
+    /// and runs the collapse/expand animation.
+    /// 切换按钮点击：翻转侧栏折叠状态、持久化到设置，并运行折叠/展开动画。
+    /// </summary>
     async void ToggleSidebar_Click(object sender, RoutedEventArgs e)
     {
         sidebarCollapsed = !sidebarCollapsed;
@@ -415,6 +519,13 @@ public sealed partial class MainWindow
         SyncSidebarCollapse(true);
     }
 
+    /// <summary>
+    /// Animates (or immediately applies) the sidebar collapse/expand transition.
+    /// When collapsing, text and submenus are hidden immediately; when expanding,
+    /// content is revealed partway through the animation to avoid overflow.
+    /// 动画（或立即应用）侧栏折叠/展开过渡。
+    /// 折叠时立即隐藏文字和子菜单；展开时在动画中途显露内容以避免溢出。
+    /// </summary>
     void SyncSidebarCollapse(bool animate)
     {
         var collapsed = sidebarCollapsed;
@@ -428,6 +539,8 @@ public sealed partial class MainWindow
             return;
         }
         var from = CurrentSidebarWidth();
+        // When collapsing, hide text and submenus immediately; when expanding,
+        // reveal content partway through to avoid content overflowing into the adjacent page.
         // 收起时立即隐藏文字与子菜单，展开中途再显露内容，避免内容溢出到相邻页面。
         if (collapsed)
             ApplySidebarVisuals(true);
@@ -460,6 +573,8 @@ public sealed partial class MainWindow
         timer.Start();
     }
 
+    /// <summary>Hides the flyout submenu currently shown in collapsed mode, if any.</summary>
+    /// <summary>隐藏折叠模式下当前显示的弹出子菜单（如有）。</summary>
     void CloseCollapsedSubmenu()
     {
         var menu = collapsedSubmenu;
@@ -467,6 +582,8 @@ public sealed partial class MainWindow
         menu?.Hide();
     }
 
+    // Syncs the visibility of navigation elements in the collapsed state:
+    // hides text labels, expand chevrons, and submenus; icons stay in place, centered.
     // 折叠态下同步导航元素显隐：隐藏文字标签、展开箭头与子菜单，图标保持原位居中。
     void ApplySidebarVisuals(bool collapsed)
     {
@@ -538,6 +655,12 @@ public sealed partial class MainWindow
         SyncProfileButtonLabel();
     }
 
+    /// <summary>
+    /// Adjusts the sidebar toggle button for the collapsed state:
+    /// re-centers the icon and swaps its glyph between the two arrow directions.
+    /// 调整侧栏切换按钮以适配折叠状态：
+    /// 重新居中图标，并在两个箭头方向之间切换其字形。
+    /// </summary>
     void ApplyToggleButtonCollapse(bool collapsed)
     {
         SidebarToggle.HorizontalContentAlignment = collapsed
@@ -571,6 +694,12 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Adjusts the task manager button for the collapsed state:
+    /// hides the label and repositions the count badge onto the icon.
+    /// 调整任务管理器按钮以适配折叠状态：
+    /// 隐藏标签，并将计数徽章重新定位到图标上。
+    /// </summary>
     void ApplyTaskManagerCollapse(bool collapsed)
     {
         TaskManagerButton.Padding = collapsed
@@ -581,6 +710,8 @@ public sealed partial class MainWindow
             : Visibility.Visible;
         if (collapsed)
         {
+            // Collapses into an icon row: the icon is centered, the count badge moves
+            // to the top-right of the icon, and all columns/spacing are zeroed to avoid misalignment.
             // 收纳为图标行：图标居中，计数徽章移到图标右上角，列与间距全部置零避免错位。
             TaskManagerRow.ColumnSpacing = 0;
             TaskManagerRow.ColumnDefinitions[0].Width = new GridLength(
@@ -612,12 +743,19 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>Updates the profile button label and re-syncs its display.</summary>
+    /// <summary>更新个人资料按钮标签并重新同步其显示。</summary>
     void ApplyProfileButtonLabel(string label)
     {
         profileButtonLabel = label;
         SyncProfileButtonLabel();
     }
 
+    /// <summary>
+    /// Syncs the profile button content: shows a person icon when the sidebar is
+    /// collapsed, otherwise shows the account label.
+    /// 同步个人资料按钮内容：侧栏折叠时显示人物图标，否则显示账号标签。
+    /// </summary>
     void SyncProfileButtonLabel()
     {
         ProfileButton.HorizontalContentAlignment = sidebarCollapsed
@@ -628,12 +766,16 @@ public sealed partial class MainWindow
             : profileButtonLabel;
     }
 
+    /// <summary>Profile button click: navigates to the accounts page.</summary>
+    /// <summary>个人资料按钮点击：导航到账号页面。</summary>
     void Profile_Click(object sender, RoutedEventArgs e)
     {
         page = "accounts";
         Render();
     }
 
+    /// <summary>Settings button click: navigates to the settings page and expands its group.</summary>
+    /// <summary>设置按钮点击：导航到设置页面并展开其分组。</summary>
     void Settings_Click(object sender, RoutedEventArgs e)
     {
         page = "settings";
@@ -641,19 +783,30 @@ public sealed partial class MainWindow
         Render();
     }
 
+    /// <summary>Download button click: navigates to the downloads page.</summary>
+    /// <summary>下载按钮点击：导航到下载页面。</summary>
     void Download_Click(object sender, RoutedEventArgs e)
     {
         page = "downloads";
         Render();
     }
 
+    /// <summary>Cancel button click: cancels the current task.</summary>
+    /// <summary>取消按钮点击：取消当前任务。</summary>
     void Cancel_Click(object sender, RoutedEventArgs e) => task?.Cancel();
 
+    /// <summary>Entry point for re-rendering the current page (fire-and-forget).</summary>
+    /// <summary>重新渲染当前页面的入口（即发即忘）。</summary>
     internal async void Render()
     {
         await RenderAsync();
     }
 
+    /// <summary>
+    /// Refreshes imported version metadata from the core service,
+    /// logging a warning on failure.
+    /// 从核心服务刷新导入的版本元数据，失败时记录警告。
+    /// </summary>
     async Task LoadImportedMetadata()
     {
         try
@@ -666,12 +819,16 @@ public sealed partial class MainWindow
         }
     }
 
+    // Each render uses a fresh body container so stale async requests
+    // cannot attach their results to the new page.
     // 每次渲染使用新的正文容器，旧异步请求不能把结果挂到新页面上。
     async Task RenderAsync(bool preserveDirectoryDrawer = false)
     {
         RuntimeLog.Debug(
             $"Render page={page}; section={kind}; generation={renderVersion + 1}; instance={selected?.Id ?? "none"}"
         );
+        // Cancels the search when leaving the page, and uses the generation counter
+        // to block results that did not respond to cancellation in time.
         // 离开页面时取消搜索，同时用代次挡住未及时响应取消的结果。
         activePopconfirm?.Hide();
         if (!preserveDirectoryDrawer)
@@ -847,9 +1004,18 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Gets the route key for the current page. The version-settings page
+    /// includes its section and instance id so switching between them counts
+    /// as a route change.
+    /// 获取当前页面的路由键。版本设置页面包含其分区和实例 id，
+    /// 因此在它们之间切换视为路由变化。
+    /// </summary>
     string CurrentPageRoute() =>
         page == "version-settings" ? $"{page}:{kind}:{selected?.Id}" : page;
 
+    /// <summary>Stops the in-flight page transition and resets the viewports.</summary>
+    /// <summary>停止正在进行的页面过渡并重置视口。</summary>
     void StopPageTransition()
     {
         var animation = pageNavigationAnimation;
@@ -860,6 +1026,12 @@ public sealed partial class MainWindow
         OutgoingPageViewport.Content = null;
     }
 
+    /// <summary>
+    /// Runs the cross-fade transition between the outgoing page and the new page:
+    /// the outgoing page fades out in a separate viewport while the new page fades in.
+    /// 运行旧页面与新页面之间的交叉淡入淡出过渡：
+    /// 旧页面在独立视口中淡出，同时新页面淡入。
+    /// </summary>
     void AnimatePageTransition(UIElement outgoing, double scrollOffset)
     {
         OutgoingPageViewport.Content = outgoing;
@@ -894,14 +1066,28 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Releases the outgoing page after the transition duration elapses.
+    /// An inactive window may stop presenting frames before the storyboard completes,
+    /// so a timed fallback guarantees cleanup.
+    /// 在过渡时长结束后释放旧页面。
+    /// 非活动窗口可能在故事板完成前停止呈现帧，因此定时兜底保证清理。
+    /// </summary>
     async Task ReleaseOutgoingPageAsync(Storyboard storyboard, TimeSpan duration)
     {
         // An inactive window may stop presenting frames before the storyboard completes.
+        // 非活动窗口可能在故事板完成前停止呈现帧。
         await Task.Delay(duration + TimeSpan.FromMilliseconds(50));
         if (ReferenceEquals(pageNavigationAnimation, storyboard))
             StopPageTransition();
     }
 
+    /// <summary>
+    /// Navigates the page frame to the given body, starting a cross-fade transition
+    /// when the route changed, and resets the scroll position to the top.
+    /// 将页面框架导航到给定正文，路由变化时启动交叉淡入淡出过渡，
+    /// 并将滚动位置重置到顶部。
+    /// </summary>
     void NavigatePage(StackPanel body)
     {
         var route = CurrentPageRoute();
@@ -927,6 +1113,7 @@ public sealed partial class MainWindow
         }
         displayedPageRoute = route;
         // The outer ScrollViewer survives navigation and otherwise retains the list's offset.
+        // 外层 ScrollViewer 在导航后依然存在，否则会保留列表的偏移量。
         PageViewport.UpdateLayout();
         PageViewport.ChangeView(0, 0, null, true);
         DispatcherQueue.TryEnqueue(() =>

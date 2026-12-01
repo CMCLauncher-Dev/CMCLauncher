@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace CMCLauncher.WinUI;
 
+// Program entry point — handles MUI language resource deployment, COM initialization, and window startup.
 // 程序入口 — 负责 MUI 语言资源部署、COM 初始化、窗口启动
 internal static class Program
 {
@@ -33,9 +34,11 @@ internal static class Program
 
     const uint MuiLanguageName = 0x8;
 
+    // List of MUI languages loaded in the current session (e.g. zh-CN, en-us).
     // 当前会话已加载的 MUI 语言列表（如 zh-CN、en-us）
     internal static IReadOnlyList<string> LoadedMuiLanguages { get; private set; } = [];
 
+    // COM initialization / cleanup.
     // COM 初始化/清理
     [DllImport("ole32.dll")]
     static extern int OleInitialize(IntPtr reserved);
@@ -43,6 +46,7 @@ internal static class Program
     [DllImport("ole32.dll")]
     static extern void OleUninitialize();
 
+    // Retrieves the user's preferred UI language list (Windows multilingual settings).
     // 获取用户首选 UI 语言列表（Windows 多语言设置）
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -65,6 +69,7 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--cleanup-mui")
             return 0; // Older launchers may still invoke this command; native resources are now persistent.
         PrepareMuiResources();
+        // Loads the optional external mod name translation map (mod_names.json); falls back to built-in mappings when absent.
         // 加载可选的外部模组名称翻译映射表（mod_names.json），未提供时仅用内置映射。
         RemoteModNameTranslator.LoadExternal(
             Path.Combine(WritableDirectory, "mod_names.json")
@@ -95,6 +100,7 @@ internal static class Program
             }
         }
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        // File drag-and-drop relies on OLE; initialize on the STA main thread and clean up in pairs after the message loop exits.
         // 文件拖放依赖 OLE，在 STA 主线程初始化，并在消息循环退出后成对清理。
         var oleResult = OleInitialize(IntPtr.Zero);
         if (oleResult < 0)
@@ -116,6 +122,7 @@ internal static class Program
         return 0;
     }
 
+    // Deploys MUI language resources — copies .mui files for the user's preferred languages from the languages directory next to the exe.
     // 部署 MUI 语言资源 — 将用户首选语言的 .mui 文件从 languages 目录复制到 exe 同级
     static void PrepareMuiResources()
     {
@@ -181,6 +188,7 @@ internal static class Program
     }
 
 #if SINGLE_FILE
+    // In single-file publish mode, extracts the embedded companion files to the directory containing the exe.
     // 单文件发布模式下，将嵌入的伴生文件解压到 exe 所在目录
     static void ExtractCompanionFiles()
     {
@@ -203,12 +211,14 @@ internal static class Program
                 Directory.CreateDirectory(directory);
             File.WriteAllBytes(destination, data);
         }
+        // The version marker is only updated after all companion files are written, so an interrupted extraction re-extracts on next launch.
         // 所有伴生文件写完才更新版本标记，中断后下次启动仍会重新解包。
         File.WriteAllText(marker, CompanionData.CompanionVersion);
     }
 #endif
 }
 
+// WinUI 3 Application subclass — handles unhandled exceptions, command-line arguments, and window creation.
 // WinUI 3 Application 子类 — 处理未捕获异常、命令行参数、窗口创建
 public sealed partial class CMCApp : Application
 {
@@ -232,6 +242,7 @@ public sealed partial class CMCApp : Application
         };
     }
 
+    // Verification mode also launches a real window; failure details are written to the specified directory before the app exits.
     // 验证模式也启动真实窗口，失败信息写入指定目录后退出应用。
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
