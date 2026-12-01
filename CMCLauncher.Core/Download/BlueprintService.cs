@@ -57,7 +57,7 @@ public sealed class BlueprintService(HttpClient http)
 {
     // Schematicraft 官方 API 根地址。
     // The Schematicraft official API root address.
-    const string Api = "https://api.schematiccraft.com";
+    const string Api = "https://api.schematicraft.com";
 
     // 请求 JSON 接口并解析；响应超过 8MB 或为空时抛出异常。
     // Requests a JSON endpoint and parses it; throws when the response
@@ -85,7 +85,7 @@ public sealed class BlueprintService(HttpClient http)
         string query,
         int page,
         CancellationToken ct,
-        string source = "schematiccraft"
+        string source = "schematicraft"
     )
     {
         if (page < 1)
@@ -124,7 +124,7 @@ public sealed class BlueprintService(HttpClient http)
                 result.Int("totalCount")
             );
         }
-        if (source != "schematiccraft")
+        if (source != "schematicraft")
             throw new ArgumentException("Unknown blueprint source.");
         var url =
             query.Length == 0
@@ -185,7 +185,7 @@ public sealed class BlueprintService(HttpClient http)
                 data.S("contentMarkdown")
             );
         }
-        if (source != "schematiccraft")
+        if (source != "schematicraft")
             throw new ArgumentException("Unknown blueprint source.");
         var detail = await Json(Api + "/schematics/" + Uri.EscapeDataString(entry.Id), ct);
         var name = detail.S(
@@ -217,7 +217,7 @@ public sealed class BlueprintService(HttpClient http)
         string id,
         string stage,
         CancellationToken ct,
-        string source = "schematiccraft",
+        string source = "schematicraft",
         int version = 1
     )
     {
@@ -229,7 +229,7 @@ public sealed class BlueprintService(HttpClient http)
             url =
                 $"https://mcschematic.top/api/v1/blueprints/{Uri.EscapeDataString(id)}/versions/{version}/download";
         }
-        else if (source == "schematiccraft")
+        else if (source == "schematicraft")
         {
             using var init = new HttpRequestMessage(
                 HttpMethod.Post,
