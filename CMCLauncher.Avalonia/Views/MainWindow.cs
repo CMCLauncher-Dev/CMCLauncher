@@ -488,7 +488,6 @@ public sealed partial class MainWindow : Window
             pageHeader.Children.RemoveAt(1);
         SetPageBack(target switch
         {
-            "instances" => () => Navigate("home"),
             _ when target.StartsWith("plugin:", StringComparison.Ordinal) => () => Navigate("toolbox"),
             "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" =>
                 () => Navigate("toolbox"),

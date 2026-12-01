@@ -255,6 +255,20 @@ public sealed partial class MainWindow
                 }
             )
         );
+        navigation.Children.Add(
+            NavigationButton(
+                "Instances",
+                "\uE7C1",
+                "root:instances",
+                () =>
+                {
+                    if (route == "instances" && expandedNavigation == "instances")
+                        return Task.CompletedTask;
+                    expandedNavigation = "instances";
+                    return Navigate("instances");
+                }
+            )
+        );
         foreach (var group in LauncherNavigation.Groups)
         {
             Button root = null!;
@@ -419,7 +433,7 @@ public sealed partial class MainWindow
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         Grid.SetColumn(label, 2);
         row.Children.Add(label);
-        if (key.StartsWith("root:") && key != "root:home")
+        if (key.StartsWith("root:") && key is not ("root:home" or "root:instances"))
         {
             var chevron = IconGlyph("\uE70D", 10);
             chevron.Tag = "chevron";
@@ -600,9 +614,12 @@ public sealed partial class MainWindow
     void SyncNavigation(bool animate = true, bool expandForRoute = false)
     {
         var selected = route is "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" ? "toolbox" : route;
-        var group = selected is "home" or "instances" or "instance-settings" or "modpack-export"
-            ? "home"
-            : navigationParents.GetValueOrDefault(selected, selected == "logs" ? "" : "more");
+        var group = selected switch
+        {
+            "home" or "instance-settings" or "modpack-export" => "home",
+            "instances" => "instances",
+            _ => navigationParents.GetValueOrDefault(selected, selected == "logs" ? "" : "more"),
+        };
         if (expandForRoute && navigationGroups.ContainsKey(group))
             expandedNavigation = group;
         foreach (var (key, submenu) in navigationGroups)

@@ -307,6 +307,7 @@ public sealed partial class MainWindow
         foreach (
             var (id, label) in new[]
             {
+                ("game", "Launch game"),
                 ("performance", "性能监视器"),
                 ("note", "笔记"),
                 ("news", "Minecraft 新闻"),

@@ -220,7 +220,7 @@ public sealed partial class MainWindow
                 Grid.SetColumn(heightField, 4);
                 tools.Children.Add(widthField);
                 tools.Children.Add(heightField);
-                if (placement.Id is not ("account" or "game"))
+                if (placement.Id != "account")
                 {
                     var remove = HomeTool(
                         "×",
@@ -335,7 +335,7 @@ public sealed partial class MainWindow
         foreach (var entry in homeCardCatalog)
         {
             if (
-                entry.Id is "account" or "game"
+                entry.Id == "account"
                 || session.Store.Config.Settings.HomeCards.Any(p => p.Id == entry.Id)
             )
                 continue;

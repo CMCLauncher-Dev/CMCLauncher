@@ -328,7 +328,6 @@ public sealed partial class MainWindow
     {
         PageBackButton.Visibility = page.StartsWith("plugin:", StringComparison.Ordinal) || page
             is "version-settings"
-                or "instances"
                 or "resource-detail"
                 or "blueprint-detail"
                 or "modpack-export"

@@ -243,7 +243,7 @@ public sealed partial class MainWindow
                     Grid.SetColumn(height, narrow ? 3 : 4);
                     Grid.SetColumnSpan(height, narrow ? 3 : 1);
                 };
-                if (placement.Id is not ("account" or "game"))
+                if (placement.Id != "account")
                 {
                     var remove = HomeCardTool(
                         "\uE74D",
@@ -255,6 +255,7 @@ public sealed partial class MainWindow
                             Render();
                         }
                     );
+                    remove.Tag = "home-remove:" + placement.Id;
                     Grid.SetColumn(remove, 5);
                     tools.Children.Add(remove);
                 }
@@ -754,7 +755,7 @@ public sealed partial class MainWindow
         if (AnyGameLaunching)
             return Task.CompletedTask;
         page = "instances";
-        expandedNavigation = "home";
+        expandedNavigation = "instances";
         instanceFilter = "全部实例";
         instanceQuery = "";
         Render();

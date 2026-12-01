@@ -887,7 +887,7 @@ public sealed partial class MainWindow
         if (
             navigationGroups.Count != 3
             || navigationParents.Count != 15
-            || navigation.Children.OfType<Button>().Count() != 4
+            || navigation.Children.OfType<Button>().Count() != 5
         )
             throw new IOException(
                 "Sidebar must keep downloads, settings and more in nested groups."

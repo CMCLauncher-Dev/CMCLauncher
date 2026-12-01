@@ -137,6 +137,21 @@ public sealed partial class MainWindow
                 }
             )
         );
+        NavigationMenu.Children.Add(
+            NavButton(
+                "Instances",
+                "\uE7C1",
+                "root:instances",
+                () =>
+                {
+                    if (page == "instances" && expandedNavigation == "instances")
+                        return;
+                    expandedNavigation = "instances";
+                    page = "instances";
+                    Render();
+                }
+            )
+        );
         foreach (var group in LauncherNavigation.Groups)
             AddNavGroup(
                 group.Title,
@@ -309,7 +324,7 @@ public sealed partial class MainWindow
         label.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(label, 2);
         row.Children.Add(label);
-        if (key.StartsWith("root:") && key != "root:home")
+        if (key.StartsWith("root:") && key is not ("root:home" or "root:instances"))
         {
             var chevron = new FontIcon
             {
@@ -394,7 +409,8 @@ public sealed partial class MainWindow
         }
         var activeGroup = page switch
         {
-            "home" or "version-settings" or "instances" or "modpack-export" => "home",
+            "home" or "version-settings" or "modpack-export" => "home",
+            "instances" => "instances",
             "resource-detail"
             or "blueprint-detail"
             or "downloads"

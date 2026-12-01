@@ -109,7 +109,22 @@ public sealed partial class MainWindow
                     );
                     var flyout = new Flyout();
                     var more = HomeTool("⋯", "More", () => Task.CompletedTask);
+                    Task LaunchItem() =>
+                        session.Busy || session.Launching
+                            ? Task.CompletedTask
+                            : session.LaunchInstance(item);
+                    var launch = HomeTool("▶", "Launch game", LaunchItem);
+                    launch.Opacity = 0;
+                    launch.IsHitTestVisible = false;
                     var menu = Stack(
+                        Btn(
+                            "Launch game",
+                            () =>
+                            {
+                                flyout.Hide();
+                                return LaunchItem();
+                            }
+                        ),
                         Btn(
                             "Settings",
                             async () =>
@@ -146,7 +161,7 @@ public sealed partial class MainWindow
                     {
                         Orientation = Orientation.Horizontal,
                         Spacing = 6,
-                        Children = { favorite, more },
+                        Children = { launch, favorite, more },
                         HorizontalAlignment = HorizontalAlignment.Right,
                         VerticalAlignment = VerticalAlignment.Center,
                     };
@@ -184,7 +199,18 @@ public sealed partial class MainWindow
                         Grid.SetColumn(actions, 2);
                         row.Children.Add(actions);
                     }
+                    launch.VerticalAlignment = VerticalAlignment.Center;
                     var border = Card(row);
+                    void UpdateLaunchVisibility()
+                    {
+                        var visible = border.IsPointerOver || launch.IsFocused;
+                        launch.Opacity = visible ? 1 : 0;
+                        launch.IsHitTestVisible = visible;
+                    }
+                    border.PointerEntered += (_, _) => UpdateLaunchVisibility();
+                    border.PointerExited += (_, _) => UpdateLaunchVisibility();
+                    launch.GotFocus += (_, _) => UpdateLaunchVisibility();
+                    launch.LostFocus += (_, _) => UpdateLaunchVisibility();
                     border.Padding = new Thickness(11, 7);
                     border.BorderThickness = new Thickness(1);
                     if (session.Selected?.Id == item.Id)
@@ -205,11 +231,12 @@ public sealed partial class MainWindow
                         async (_, e) =>
                         {
                             if (
-                                e.Source is global::Avalonia.Visual visual
-                                && global::Avalonia
-                                    .VisualTree.VisualExtensions.GetVisualAncestors(visual)
-                                    .TakeWhile(parent => parent != border)
-                                    .Any(parent => parent is Button)
+                                e.Source is Button
+                                || e.Source is global::Avalonia.Visual visual
+                                    && global::Avalonia
+                                        .VisualTree.VisualExtensions.GetVisualAncestors(visual)
+                                        .TakeWhile(parent => parent != border)
+                                        .Any(parent => parent is Button)
                             )
                                 return;
                             try

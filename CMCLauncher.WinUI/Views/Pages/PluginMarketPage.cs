@@ -372,18 +372,21 @@ public sealed partial class MainWindow
                     row.Children.Add(Text(error));
                 if (Market.Blocked(plugin))
                     row.Children.Add(Text("Blocked plugin version"));
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
                 if (plugin.RemoveOnRestart || Market.NeedsRestart(plugin.Manifest.Id))
                     row.Children.Add(Text("Restart to complete the pending operation"));
                 else
                 {
                     if (plugin.Enabled && !Market.Blocked(plugin) && !Market.Store.SafeMode)
-                        row.Children.Add(MarketButton(plugin.Error is null ? "Open" : "Retry", () => OpenPluginRoute(plugin.Manifest.Id)));
-                    row.Children.Add(MarketButton(plugin.Enabled ? "Disable" : "Enable",
+                        actions.Children.Add(MarketButton(plugin.Error is null ? "Open" : "Retry", () => OpenPluginRoute(plugin.Manifest.Id)));
+                    actions.Children.Add(MarketButton(plugin.Enabled ? "Disable" : "Enable",
                         () => RunMarketAsync(token => Market.SetEnabledAsync(plugin, !plugin.Enabled, token))));
-                    row.Children.Add(PluginRemoveButton(plugin));
+                    actions.Children.Add(PluginRemoveButton(plugin));
                 }
                 if (Market.Catalog.Any(p => p.Id == plugin.Manifest.Id))
-                    row.Children.Add(MarketButton("View details", () => { Market.Selected = plugin.Manifest.Id; DrawMarket(); }));
+                    actions.Children.Add(MarketButton("View details", () => { Market.Selected = plugin.Manifest.Id; DrawMarket(); }));
+                if (actions.Children.Count > 0)
+                    row.Children.Add(actions);
                 list.Children.Add(CreateCard(row, new Thickness(12), 8));
             }
         }

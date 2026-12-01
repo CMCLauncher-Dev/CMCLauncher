@@ -26,7 +26,7 @@ public sealed partial class MainWindow
     // 两种布局使用相同筛选和排序，切换视图不会改变版本顺序。
     void Instances()
     {
-        Header("切换版本", "");
+        Header("Instances", "");
         var directoryPaths = store
             .Config.Instances.Select(store.StorageDirectory)
             .Append(store.MinecraftRoot)
@@ -420,7 +420,35 @@ public sealed partial class MainWindow
                 menu.Items.Add(openItem);
                 menu.Items.Add(new MenuFlyoutSeparator());
                 menu.Items.Add(deleteItem);
-                var actions = Buttons(favorite, more);
+                var launch = Action("Launch game", async (_, _) => await Launch(instance));
+                launch.Tag = "instance-launch";
+                launch.Content = new FontIcon { Glyph = "\uE768", FontSize = 13 };
+                launch.Width = launch.MinWidth = 32;
+                launch.Height = launch.MinHeight = 32;
+                launch.Padding = new Thickness(0);
+                launch.Opacity = 0;
+                launch.IsHitTestVisible = false;
+                launch.IsEnabled = task == null && HomeButtonAvailable(launch);
+                ToolTipService.SetToolTip(launch, Ui("Launch game"));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(launch, Ui("Launch game"));
+                var launchItem = new MenuFlyoutItem { Text = Ui("Launch game") };
+                launchItem.Click += async (_, _) =>
+                {
+                    if (launch.IsEnabled)
+                    {
+                        try
+                        {
+                            await Launch(instance);
+                        }
+                        catch (Exception ex)
+                        {
+                            await Error(ex);
+                        }
+                    }
+                };
+                menu.Items.Insert(0, launchItem);
+                menu.Opening += (_, _) => launchItem.IsEnabled = launch.IsEnabled;
+                var actions = Buttons(launch, favorite, more);
                 actions.AddHandler(
                     UIElement.TappedEvent,
                     new Microsoft.UI.Xaml.Input.TappedEventHandler((_, e) => e.Handled = true),
@@ -487,6 +515,25 @@ public sealed partial class MainWindow
                             card.Height = e.NewSize.Width;
                     };
                 }
+                var pointerOver = false;
+                void UpdateLaunchVisibility()
+                {
+                    var visible = pointerOver || launch.FocusState != FocusState.Unfocused;
+                    launch.Opacity = visible ? 1 : 0;
+                    launch.IsHitTestVisible = visible;
+                }
+                card.PointerEntered += (_, _) =>
+                {
+                    pointerOver = true;
+                    UpdateLaunchVisibility();
+                };
+                card.PointerExited += (_, _) =>
+                {
+                    pointerOver = false;
+                    UpdateLaunchVisibility();
+                };
+                launch.GotFocus += (_, _) => UpdateLaunchVisibility();
+                launch.LostFocus += (_, _) => UpdateLaunchVisibility();
                 card.Tag = "instance-card";
                 if (instance == selected)
                     card.BorderBrush = Brush(

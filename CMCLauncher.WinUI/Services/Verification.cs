@@ -331,8 +331,8 @@ public sealed partial class MainWindow
                 .Select(button =>
                     button.Content is Grid row ? row.Children.OfType<TextBlock>().Single().Text : ""
                 )
-                .SequenceEqual(new[] { "主页", "下载", "设置", "更多" }),
-            "primary sidebar keeps four menu entries visible"
+                .SequenceEqual(new[] { "主页", "实例", "下载", "设置", "更多" }),
+            "primary sidebar includes the Instances entry"
         );
         Check(
             navigationIndicators["root:home"].Opacity == 1
@@ -699,9 +699,7 @@ public sealed partial class MainWindow
         Check(store.Config.Settings.HomeCards[0].Id == "game", "home cards can be reordered");
         var removePerformance = Descendants(PageBody)
             .OfType<Button>()
-            .Single(b =>
-                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b) == "移除卡片"
-            );
+            .Single(b => b.Tag?.ToString() == "home-remove:performance");
         (
             (IInvokeProvider)
                 new ButtonAutomationPeer(removePerformance).GetPattern(PatternInterface.Invoke)
@@ -710,6 +708,32 @@ public sealed partial class MainWindow
         Check(
             !store.Config.Settings.HomeCards.Any(c => c.Id == "performance"),
             "optional home cards can be removed"
+        );
+        var removeLaunch = Descendants(PageBody)
+            .OfType<Button>()
+            .Single(b => b.Tag?.ToString() == "home-remove:game");
+        (
+            (IInvokeProvider)
+                new ButtonAutomationPeer(removeLaunch).GetPattern(PatternInterface.Invoke)
+        ).Invoke();
+        await Task.Delay(200);
+        Check(
+            store.Config.Settings.HomeCards.All(c => c.Id != "game"),
+            "the home launch card can be removed"
+        );
+        OpenHomeCardDrawer(homeAddCardButton!);
+        await Task.Delay(100);
+        var addLaunch = Descendants(CommunityFilterDrawerBody)
+            .OfType<Button>()
+            .Single(b => b.Tag?.ToString() == "home-add:game");
+        (
+            (IInvokeProvider)
+                new ButtonAutomationPeer(addLaunch).GetPattern(PatternInterface.Invoke)
+        ).Invoke();
+        await Task.Delay(250);
+        Check(
+            store.Config.Settings.HomeCards.Any(c => c.Id == "game"),
+            "the home launch card can be restored"
         );
         store.Config.Settings.HomeCards =
         [
