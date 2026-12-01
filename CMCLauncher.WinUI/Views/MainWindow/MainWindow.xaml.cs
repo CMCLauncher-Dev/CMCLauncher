@@ -17,48 +17,110 @@ using WinRT.Interop;
 
 namespace CMCLauncher.WinUI;
 
+/// <summary>
+/// The main application window for the WinUI (Windows App SDK) front-end.
+/// <para>
+/// Responsibilities:
+/// <list type="bullet">
+/// <item>Owns the core services (<see cref="LauncherCore"/>, Modrinth, CurseForge,
+///     community aggregation, Microsoft auth) and wires their status/progress
+///     events into the task drawer and log view.</item>
+/// <item>Manages window chrome: transparent layered backdrop, DWM rounded
+///     corners, custom caption buttons, and window size/position persistence.</item>
+/// <item>Hosts the navigation sidebar, page frame, task drawer, and the
+///     drag-and-drop modpack import surface.</item>
+/// <item>Supports a headless "verification" mode used by CI to capture UI
+///     screenshots without showing the window on a desktop.</item>
+/// </list>
+/// </para>
+/// <para>
+/// This partial class holds service wiring, window styling, logging, and
+/// window-placement persistence. Navigation building and page rendering live
+/// in <c>MainWindow.Navigation.cs</c>.
+/// </para>
+/// </summary>
 public sealed partial class MainWindow : Window
 {
+    /// <summary>Persistent settings/data store (instances, accounts, settings).</summary>
     readonly Store store;
+    /// <summary>Core launcher engine: version catalog, downloads, game launch.</summary>
     readonly LauncherCore core;
+    /// <summary>Modrinth API client (search, project details, downloads).</summary>
     readonly ModrinthService modrinth;
+    /// <summary>CurseForge API client (search, project details, downloads).</summary>
     readonly CurseForgeCommunityService curseforge;
+    /// <summary>Aggregates Modrinth + CurseForge into a unified community view.</summary>
     readonly CommunityService community;
+    /// <summary>Microsoft OAuth flow for Minecraft Java accounts.</summary>
     readonly MicrosoftAuth auth;
+
+    /// <summary>Identifier of the currently displayed page (e.g. "home", "download-mod").</summary>
     string page = "home",
+        /// <summary>Kind of resource being browsed on the current download page.</summary>
         kind = "resourcepack";
+
+    /// <summary>Instance filter label shown in the instance picker ("all instances" by default).</summary>
     string instanceFilter = "全部实例",
+        /// <summary>Free-text query applied to the instance filter list.</summary>
         instanceQuery = "",
+        /// <summary>Mod filter label shown in the mod list ("all mods" by default).</summary>
         modFilter = "全部 Mods",
+        /// <summary>Free-text query applied to the mod list.</summary>
         modQuery = "";
+
+    /// <summary>The instance currently selected in the sidebar (null = none).</summary>
     Instance? selected;
+    /// <summary>World (save) currently selected for world-scoped operations, if any.</summary>
     string? world;
+    /// <summary>Monotonically increasing counter bumped on every Render() call;
+    /// pages compare it to detect stale async results.</summary>
     int renderVersion;
 
-    // 暴露给 CMCPage 子类的内部属性
+    // ---- Internal properties exposed to CMCPage subclasses ----
+
+    /// <summary>Settings/data store, shared with page implementations.</summary>
     internal Store Store => store;
+    /// <summary>Core launcher engine, shared with page implementations.</summary>
     internal LauncherCore Core => core;
+    /// <summary>Modrinth service, shared with page implementations.</summary>
     internal ModrinthService ModrinthService => modrinth;
+    /// <summary>Microsoft auth service, shared with page implementations.</summary>
     internal MicrosoftAuth Auth => auth;
+    /// <summary>The instance currently selected in the sidebar.</summary>
     internal Instance? SelectedInstance => selected;
+    /// <summary>Identifier of the currently displayed page.</summary>
     internal string CurrentPage
     {
         get => page;
         set => page = value;
     }
+    /// <summary>Top-level navigation group currently expanded in the sidebar.</summary>
     internal string ExpandedNavigation
     {
         get => expandedNavigation;
         set => expandedNavigation = value;
     }
+    /// <summary>Version counter of the last Render() call; used by pages to
+    /// discard results that arrived after a navigation change.</summary>
     internal int RenderVersion => renderVersion;
+    /// <summary>Active cancellation source for the in-flight community resource search.</summary>
     internal CancellationTokenSource? resourceSearch;
+    /// <summary>Community project currently selected in the project detail view.</summary>
     SearchResult? selectedProject;
+    /// <summary>Page to return to after the project detail view is closed.</summary>
     string resourceReturnPage = "download-mod";
+
+    // ---- Delegated fetchers (assigned in the constructor once services exist) ----
+
+    /// <summary>Fetches full details for a community project by id.</summary>
     Func<string, CancellationToken, Task<CommunityProject>> fetchProject = null!;
+    /// <summary>Fetches the version list for a community project by id.</summary>
     Func<string, CancellationToken, Task<List<CommunityVersion>>> fetchProjectVersions = null!;
+    /// <summary>Fetches one page of versions for a CurseForge project (paged listing).</summary>
     Func<string, int, int, CancellationToken, Task<CommunityVersionPage>>? fetchProjectVersionPage;
+    /// <summary>Game category filter currently applied to community search ("all" by default).</summary>
     string communityGameCategory = "全部";
+    /// <summary>Executes a paged community search across the aggregated sources.</summary>
     Func<
         string,
         string,
@@ -68,26 +130,40 @@ public sealed partial class MainWindow : Window
         CommunitySearchFilters?,
         Task<CommunitySearchPage>
     > searchResourcePage = null!;
+    /// <summary>Lists local content files (mods/packs) for a directory, off the UI thread.</summary>
     Func<string, string, string?, Task<List<ContentItem>>> listContent = (
         directory,
         type,
         targetWorld
     ) => Task.Run(() => ContentManager.ListFiles(directory, type, targetWorld));
+    /// <summary>Completion task for the in-flight local content listing.</summary>
     Task contentLoad = Task.CompletedTask;
+    /// <summary>Completion task for the in-flight imported-instance metadata load.</summary>
     Task importedMetadataLoad = Task.CompletedTask;
+
+    /// <summary>Ring buffer of the most recent log lines (capped at 1000).</summary>
     internal readonly Queue<string> logs = new();
+    /// <summary>The log TextBox on the "logs" page, if it is currently realized.</summary>
     internal TextBox? logView;
+    /// <summary>True while a modal ContentDialog is open; suppresses some UI updates.</summary>
     bool dialogOpen;
+    // ---- Win32 interop for custom window chrome (layered window, DWM frame) ----
+
+    /// <summary>Reads a window long (extended style, etc.) from the window handle.</summary>
     [DllImport("user32.dll", SetLastError = true)]
     static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
+    /// <summary>Writes a window long (extended style, etc.) to the window handle.</summary>
     [DllImport("user32.dll")]
     static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+    /// <summary>Sets color-key or alpha transparency on a layered window.</summary>
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint crKey, byte bAlpha, uint dwFlags);
 
+    /// <summary>Moves/resizes the window; used here only to force a frame refresh
+    /// (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED).</summary>
     [DllImport("user32.dll")]
     static extern bool SetWindowPos(
         IntPtr hWnd,
@@ -99,14 +175,21 @@ public sealed partial class MainWindow : Window
         uint uFlags
     );
 
+    /// <summary>SetWindowPos flag: force the non-client frame to be rebuilt.</summary>
     const uint SWP_FRAMECHANGED = 0x0020;
+    /// <summary>SetWindowPos flag: keep the current position.</summary>
     const uint SWP_NOMOVE = 0x0002;
+    /// <summary>SetWindowPos flag: keep the current size.</summary>
     const uint SWP_NOSIZE = 0x0001;
+    /// <summary>SetWindowPos flag: keep the current Z order.</summary>
     const uint SWP_NOZORDER = 0x0004;
 
+    /// <summary>Extends the DWM-drawn frame into the client area by the given margins
+    /// (a value of -1 means "extend to the edge").</summary>
     [DllImport("dwmapi.dll")]
     static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
 
+    /// <summary>Sets a DWM window attribute (corner preference, cloak, etc.).</summary>
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(
         IntPtr hWnd,
@@ -115,6 +198,7 @@ public sealed partial class MainWindow : Window
         int cbAttribute
     );
 
+    /// <summary>DWM frame margins: negative values extend the frame into the client area.</summary>
     [StructLayout(LayoutKind.Sequential)]
     struct MARGINS
     {
@@ -124,19 +208,35 @@ public sealed partial class MainWindow : Window
         public int cyBottomHeight;
     }
 
+    /// <summary>GetWindowLong index for the extended window style (WS_EX_*).</summary>
     const int GWL_EXSTYLE = -20;
+    /// <summary>WS_EX_LAYERED: marks the window as layered (enables per-pixel alpha).</summary>
     const int WS_EX_LAYERED = 0x80000;
-    // 透明 Backdrop 不提供系统材质，DWM 不会自动绘制圆角，需显式指定四角圆角。
+    // A transparent backdrop provides no system material, so DWM will not draw
+    // rounded corners automatically; the corner preference must be set explicitly.
+    /// <summary>DWM attribute: window corner preference.</summary>
     const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    /// <summary>Corner preference value: round all four corners.</summary>
     const int DWMWCP_ROUND = 2;
+    /// <summary>Corner preference value: no rounding.</summary>
     const int DWMWCP_DONOTROUND = 1;
+    /// <summary>SetLayeredWindowAttributes flag: use a color key for transparency.</summary>
     const uint LWA_COLORKEY = 0x1;
+    /// <summary>SetLayeredWindowAttributes flag: use a per-window alpha value.</summary>
     const uint LWA_ALPHA = 0x2;
 
-    // 验证模式运行在 CI 无交互会话，仅跳过透明样式处理以避免不稳定。
+    /// <summary>True when running in headless UI-verification mode (CI). In this mode
+    /// the transparent/layered styling is skipped because it is unstable in a
+    /// non-interactive session.</summary>
     internal bool Verifying;
+    /// <summary>Container panel that page implementations fill with their content.</summary>
     internal StackPanel PageBody = new() { Spacing = 11 };
 
+    /// <summary>
+    /// Shows the window in verification mode: the HWND is created and fully laid out
+    /// (so screenshots can be captured) but cloaked from the desktop and hidden from
+    /// the task switcher.
+    /// </summary>
     internal void ShowVerificationWindow()
     {
         const int DwmwaCloak = 13;
@@ -148,15 +248,28 @@ public sealed partial class MainWindow : Window
         AppWindow.Show(false);
     }
 
-    // UI 验证使用单独的数据目录，避免改动日常使用的实例和账号配置。
+    /// <summary>
+    /// Main window constructor. Wires up all services, applies the custom window
+    /// chrome (layered + DWM rounded corners + full-client frame), builds the
+    /// navigation, and starts the log/task timers.
+    /// <para>
+    /// When launched with <c>--verify-ui</c> (or <c>--verify-cms-ui</c> /
+    /// <c>--verify-datapack-ui</c>) plus a directory argument, a separate data
+    /// directory is used so CI verification never touches the user's real
+    /// instances or account configuration.
+    /// </para>
+    /// </summary>
     public MainWindow(string[] args)
     {
+        // --- Custom window chrome: layered window + DWM rounded corners ---
         try
         {
             var hWnd = WindowNative.GetWindowHandle(this);
+            // Add WS_EX_LAYERED so the window supports per-pixel transparency.
             var exStyle = GetWindowLong(hWnd, GWL_EXSTYLE);
             SetWindowLong(hWnd, GWL_EXSTYLE, exStyle | WS_EX_LAYERED);
-            // TransparentBackdrop 不含系统材质，DWM 不会自动圆角窗口，显式开启圆角。
+            // TransparentBackdrop has no system material, so DWM will not round the
+            // window automatically; request rounded corners explicitly.
             var corner = DWMWCP_ROUND;
             DwmSetWindowAttribute(
                 hWnd,
@@ -164,7 +277,9 @@ public sealed partial class MainWindow : Window
                 ref corner,
                 sizeof(int)
             );
-            // 延伸客户区到整个窗口，使 XAML 内容铺满四边，避免半透明层相对底层内缩。
+            // Extend the DWM frame into the entire client area so XAML content fills
+            // all four edges and the translucent layer is not inset relative to the
+            // window bounds.
             var extend = new MARGINS
             {
                 cxLeftWidth = -1,
@@ -173,7 +288,8 @@ public sealed partial class MainWindow : Window
                 cyBottomHeight = -1,
             };
             DwmExtendFrameIntoClientArea(hWnd, ref extend);
-            // 强制刷新窗口框架，让 DwmExtendFrame 立即生效并移除内容内缩。
+            // Force a frame rebuild so DwmExtendFrame takes effect immediately and
+            // removes the content inset.
             SetWindowPos(
                 hWnd,
                 IntPtr.Zero,
@@ -186,8 +302,13 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            // Non-fatal: the window still works without the custom chrome.
             RuntimeLog.Write("ERROR", "Failed to set layered window style: " + ex);
         }
+        // --- Verification mode detection ---
+        // When launched with --verify-ui / --verify-cms-ui / --verify-datapack-ui
+        // plus a directory argument, a separate data directory is used so CI
+        // verification never touches the user's real instances or accounts.
         Verifying = args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui");
         store = new Store(
             args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui")
@@ -198,13 +319,19 @@ public sealed partial class MainWindow : Window
             store.Config.Settings.MicaEffect = false;
         sidebarCollapsed = store.Config.Settings.SidebarCollapsed;
         InitializeComponent();
-        // 透明 Backdrop 无系统材质，DWM 只圆角最底层；上层半透明背景是直角矩形，
-        // 对根内容施加匹配半径的 Composition RectangleClip 裁剪，与 DWM 圆角对齐。
+
+        // --- Root content rounded-corner clip ---
+        // The transparent backdrop has no system material, so DWM only rounds the
+        // bottom-most layer; the upper translucent background is a sharp rectangle.
+        // Apply a Composition RectangleClip with a matching 8 px radius to the root
+        // content so it aligns with the DWM-drawn corners.
         var rootVisual = ElementCompositionPreview.GetElementVisual(ModpackDropRoot);
         var compositor = rootVisual.Compositor;
         var rectClip = compositor.CreateRectangleClip();
         rectClip.TopLeftRadius = rectClip.TopRightRadius =
             rectClip.BottomLeftRadius = rectClip.BottomRightRadius = new Vector2(8, 8);
+        // Re-sync the clip rectangle whenever the window is loaded or resized.
+        // When maximized, the clip is removed (DWM handles corners in that state).
         void SyncClip()
         {
             if (IsZoomed(WindowNative.GetWindowHandle(this)))
@@ -221,13 +348,21 @@ public sealed partial class MainWindow : Window
         ModpackDropRoot.Loaded += (_, _) => SyncClip();
         ModpackDropRoot.SizeChanged += (_, _) => SyncClip();
         rootVisual.Clip = rectClip;
+
+        // --- Sub-system initialization ---
         InitializeCommunityFilterDrawer();
         InitializeFeedback();
         RuntimeLog.DebugEnabled = store.Config.Settings.DebugLogging;
+
+        // --- Runtime log flush timer (150 ms) ---
+        // Batches log lines from the file writer into the in-memory ring buffer
+        // and the live log view, keeping the UI thread responsive.
         runtimeLogTimer.Interval = TimeSpan.FromMilliseconds(150);
         runtimeLogTimer.Tick += (_, _) => FlushRuntimeLogs();
         runtimeLogTimer.Start();
         RuntimeLog.Written += RuntimeLogWritten;
+
+        // --- Drag-and-drop modpack import handlers ---
         ModpackDropRoot.AddHandler(
             UIElement.DragEnterEvent,
             new DragEventHandler(Modpack_DragOver),
@@ -239,6 +374,8 @@ public sealed partial class MainWindow : Window
             true
         );
         ModpackDropRoot.AddHandler(UIElement.DropEvent, new DragEventHandler(Modpack_Drop), true);
+
+        // --- Task drawer wiring ---
         TaskDrawer.RegisterPropertyChangedCallback(
             SplitView.IsPaneOpenProperty,
             (_, _) => SyncTaskDrawerOverlay()
@@ -250,22 +387,32 @@ public sealed partial class MainWindow : Window
         PageSubtitle.Text = Ui(PageSubtitle.Text);
         ToolTipService.SetToolTip(TaskDrawerBackButton, Ui("Back"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TaskDrawerBackButton, Ui("Back"));
+
+        // --- Title bar and caption buttons ---
         ExtendsContentIntoTitleBar = true;
         InitializeCaptionButtons();
         InitializeFullClientFrame();
-        // 启动即挂透明背景，不等 Activated 事件：激活前默认系统材质在分层窗口
-        // 路径下会退化为不透明白底。真正提升液态玻璃由 ApplyBackdrop 接管。
+
+        // --- System backdrop ---
+        // Attach a transparent backdrop immediately at startup rather than waiting
+        // for the Activated event: before activation, the default system material
+        // degrades to an opaque white background on the layered-window path.
+        // The actual liquid-glass upgrade is handled by ApplyBackdrop later.
         if (!Verifying)
             SystemBackdrop = new TransparentBackdrop();
         Activated += InitializeVisibleBackdrop;
-        // Frame 加载前先缓存正文，等它准备好后再执行首次导航。
+        // --- Page frame: defer first navigation until the frame is loaded ---
+        // The page body may be set before the frame is ready; it is cached in
+        // pendingPageBody and navigated to once PageFrame fires Loaded.
         var startupUpdateChecked = false;
         PageFrame.Loaded += async (_, _) =>
         {
             pageFrameReady = true;
+            // One-time startup checks (only when not in verification mode).
             if (!startupUpdateChecked && args.Length == 0)
             {
                 startupUpdateChecked = true;
+                // Notify the user if the settings file was corrupted and recovered.
                 if (store.RecoveredSettingsPath is { } backup)
                 {
                     var message = Text("The settings file was damaged. Default settings are now in use. The original file is saved at:");
@@ -279,6 +426,8 @@ public sealed partial class MainWindow : Window
                         CloseButtonText = Ui("OK"),
                     }.ShowAsync();
                 }
+                // Offer to remove launcher records for imported instances whose
+                // version files could not be read (game files are kept).
                 if (store.NewlyHiddenImportedInstances.Count is > 0 and var count)
                 {
                     var message = Text("");
@@ -295,24 +444,31 @@ public sealed partial class MainWindow : Window
                     if (await dialog.ShowAsync() == ContentDialogResult.Primary)
                         await store.ForgetHiddenImportedInstances();
                 }
+                // First-run: prompt for the Minecraft directory if not yet set.
                 if (store.Config.Settings.MinecraftDirectorySetupPending)
                     await SetupMinecraftDirectory();
                 await ShowStartupOptionsRecoveries();
+                // Check for launcher updates in the background.
                 if (store.Config.Settings.CheckLauncherUpdates)
                     _ = CheckLauncherUpdate(true);
             }
+            // Navigate to the cached initial page now that the frame is ready.
             if (pendingPageBody is { } initial)
             {
                 pendingPageBody = null;
                 NavigatePage(initial);
             }
         };
+
+        // --- Navigation, title, and icon ---
         BuildNavigation();
         Title = "CMCLauncher";
         TitleIcon.Source = new BitmapImage(
             new Uri(Path.Combine(AppContext.BaseDirectory, "assets", "cmc-logo.png"))
         );
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "assets", "cmc-logo.ico"));
+
+        // --- Core service instantiation and wiring ---
         core = new LauncherCore(store);
         InitializeTerracotta();
         importedMetadataLoad = LoadImportedMetadata();
@@ -325,6 +481,9 @@ public sealed partial class MainWindow : Window
         curseforge = new(core, store, modrinth);
         community = new(modrinth, curseforge);
         auth = new MicrosoftAuth(core);
+
+        // Assign the delegated fetchers so page implementations can call them
+        // without holding direct references to the services.
         fetchPfpSkin = FindPfpSkin;
         fetchVersions = ct => core.VersionCatalog(ct);
         fetchDownloadLoaderBuilds = core.LoaderBuilds;
@@ -334,9 +493,13 @@ public sealed partial class MainWindow : Window
         searchResourcePage = community.SearchPage;
         fetchCommunityFilters = modrinth.FilterCatalog;
         fetchCurseForgeFilters = curseforge.FilterCatalog;
+
+        // --- Status and download-byte events ---
+        // All services report status through Report(), which updates the task drawer.
         core.Status += Report;
         modrinth.Status += Report;
         curseforge.Status += Report;
+        // Accumulate downloaded bytes into the active work item for progress display.
         curseforge.DownloadBytes += bytes =>
         {
             if (activeWork is { } work)
@@ -347,11 +510,16 @@ public sealed partial class MainWindow : Window
             if (activeWork is { } work)
                 Interlocked.Add(ref work.Bytes, bytes);
         };
+
+        // --- Task metrics refresh timer (200 ms) ---
         taskViewTimer = DispatcherQueue.CreateTimer();
         taskViewTimer.Interval = TimeSpan.FromMilliseconds(200);
         taskViewTimer.Tick += (_, _) => RefreshTaskMetrics();
         taskViewTimer.Start();
-        // 捕获回调所属任务，排队期间任务若已结束或更换，就丢弃这次进度。
+
+        // --- Download progress with stale-result guard ---
+        // Capture the task/work/phase at callback time; if the task has ended or
+        // been replaced by the time the queued UI update runs, discard it.
         core.DownloadProgress += value =>
         {
             var activeTask = task;
@@ -370,13 +538,19 @@ public sealed partial class MainWindow : Window
                     UpdateDownloadProgress(value);
             });
         };
-        // Process output is already on a worker thread; disk logging must stay off the UI queue.
+
+        // --- Log wiring ---
+        // Process output is already on a worker thread; disk logging must stay
+        // off the UI queue to avoid deadlocks.
         core.Log += AddLog;
         core.DebugLog += RuntimeLog.Debug;
+
+        // --- Initial render and window placement ---
         ApplyTheme();
         Render();
         RestoreWindowSize();
 
+        // Restore maximized state if the user last closed the window maximized.
         if (
             AppWindow.Presenter is OverlappedPresenter presenter
             && store.Config.Settings.StartMaximized
@@ -388,6 +562,8 @@ public sealed partial class MainWindow : Window
         InitializeWindowSizeSaving();
         systemUi.ColorValuesChanged += SystemThemeChanged;
         RuntimeLog.Write("INFO", "应用启动 · 程序目录=" + AppContext.BaseDirectory);
+
+        // --- Cleanup on window close ---
         Closed += (_, _) =>
         {
             debugWindow?.CloseSafe();
@@ -404,6 +580,7 @@ public sealed partial class MainWindow : Window
             resourceSearch?.Cancel();
             systemUi.ColorValuesChanged -= SystemThemeChanged;
             task?.Cancel();
+            // Cancel all in-flight background work items.
             foreach (var entry in backgroundWork.Values.ToArray())
                 entry.Cancellation.Cancel();
             StopWallpaperVideo();
@@ -413,7 +590,11 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    // 日志始终记录，但只有仍属于当前任务的消息才能更新任务阶段。
+    /// <summary>
+    /// Reports a status message from any service thread. The message is always
+    /// appended to the log, but the task-drawer stage is only updated if the
+    /// reporting task/work/phase is still the current one (stale-result guard).
+    /// </summary>
     internal void Report(string message)
     {
         var reportingTask = task;
@@ -422,6 +603,8 @@ public sealed partial class MainWindow : Window
         void Apply()
         {
             AddLog(message);
+            // Discard if the task, work item, or phase has changed since the
+            // callback was captured (the work is no longer current).
             if (
                 reportingTask == null
                 || reportingTask != task
@@ -430,6 +613,7 @@ public sealed partial class MainWindow : Window
                 || phase != Volatile.Read(ref activeWork.Phase)
             )
                 return;
+            // A new stage message resets the progress bar (it was for the old stage).
             if (activeWork.Stage != message)
                 activeWork.Progress = null;
             activeWork.Stage = message;
@@ -441,14 +625,23 @@ public sealed partial class MainWindow : Window
             DispatcherQueue.TryEnqueue(Apply);
     }
 
+    /// <summary>Appends a line to the runtime log (file + in-memory buffer).</summary>
     internal void AddLog(string line) => RuntimeLog.Write("INFO", line);
 
+    /// <summary>Lock guarding the pending runtime log queue.</summary>
     readonly object runtimeLogGate = new();
+    /// <summary>Queue of log lines waiting to be flushed to the UI (max 500).</summary>
     readonly Queue<string> pendingRuntimeLogs = new();
+    /// <summary>Dispatcher timer that flushes pending log lines every 150 ms.</summary>
     readonly Microsoft.UI.Dispatching.DispatcherQueueTimer runtimeLogTimer = Microsoft
         .UI.Dispatching.DispatcherQueue.GetForCurrentThread()
         .CreateTimer();
 
+    /// <summary>
+    /// Called from the file-writer thread whenever a log line is written.
+    /// Enqueues the line (truncated to 16 KB) into the pending queue, dropping
+    /// the oldest lines if the queue exceeds 500 entries.
+    /// </summary>
     void RuntimeLogWritten(string line)
     {
         lock (runtimeLogGate)
@@ -460,6 +653,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Flushes the pending log batch into the in-memory ring buffer (capped at
+    /// 1000 lines) and, if the "logs" page is visible, appends to the TextBox
+    /// (capped at 250 KB of text).
+    /// </summary>
     void FlushRuntimeLogs()
     {
         string[] batch;
@@ -483,13 +681,17 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // 切换界面语言后需重建导航栏和所有文本
+    /// <summary>
+    /// Switches the UI language: reloads the localization resource, persists the
+    /// choice, rebuilds the navigation sidebar, and re-renders the current page.
+    /// </summary>
     internal async Task SwitchLanguage(string lang)
     {
         localization.Reload();
         store.Config.Settings.LauncherLanguage = lang;
         await store.Save();
         LocalizeStaticChrome();
+        // Tear down all navigation visuals and rebuild from scratch.
         NavigationMenu.Children.Clear();
         StopPageTransition();
         displayedPageRoute = null;
@@ -505,9 +707,20 @@ public sealed partial class MainWindow : Window
         Render();
     }
 
+    /// <summary>Debounced timer (500 ms) that saves window geometry after a change.</summary>
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? windowSizeSaveTimer;
+    /// <summary>The presenter state last observed; used to detect state transitions.</summary>
     OverlappedPresenterState? observedWindowState;
 
+    /// <summary>
+    /// Restores the window size and position from persisted settings.
+    /// <para>
+    /// If a saved position exists, the window is placed on the display nearest
+    /// to that point (clamped to the work area). Otherwise it is centered on
+    /// the primary display. Width/height are clamped to [800, 3000] × [500, 2000]
+    /// and further limited to the display work area.
+    /// </para>
+    /// </summary>
     private void RestoreWindowSize()
     {
         var settings = store.Config.Settings;
@@ -517,12 +730,14 @@ public sealed partial class MainWindow : Window
 
         var savedPosition = settings.WindowX.HasValue && settings.WindowY.HasValue;
         var point = new Windows.Graphics.PointInt32(settings.WindowX ?? 0, settings.WindowY ?? 0);
+        // Use the display nearest to the saved point, or the primary display.
         var display = savedPosition
             ? DisplayArea.GetFromPoint(point, DisplayAreaFallback.Nearest)
             : DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         var area = display.WorkArea;
         width = Math.Min(width, area.Width);
         height = Math.Min(height, area.Height);
+        // Clamp the position to the work area, or center if no position was saved.
         var x = savedPosition
             ? Math.Clamp(point.X, area.X, area.X + area.Width - width)
             : area.X + (area.Width - width) / 2;
@@ -532,6 +747,16 @@ public sealed partial class MainWindow : Window
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, width, height));
     }
 
+    /// <summary>
+    /// Sets up debounced window-geometry saving:
+    /// <list type="bullet">
+    /// <item>A 500 ms non-repeating timer saves the placement after any
+    ///     size/position/presenter change.</item>
+    /// <item>The <c>AppWindow.Closing</c> handler cancels the close, saves the
+    ///     final geometry, then re-issues <c>Close()</c> so the save is not
+    ///     lost on an immediate close after a drag.</item>
+    /// </list>
+    /// </summary>
     private void InitializeWindowSizeSaving()
     {
         observedWindowState =
@@ -563,6 +788,7 @@ public sealed partial class MainWindow : Window
         {
             if (closingSaved)
                 return;
+            // Cancel the close so we can save first, then re-issue Close().
             args.Cancel = true;
             if (closingSaving)
                 return;
@@ -584,6 +810,7 @@ public sealed partial class MainWindow : Window
             }
         };
 
+        // Debounce: restart the 500 ms timer on every size/position/presenter change.
         AppWindow.Changed += (sender, args) =>
         {
             var state = (sender.Presenter as OverlappedPresenter)?.State;
@@ -599,6 +826,15 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    /// <summary>
+    /// Captures the current window geometry into settings.
+    /// <para>
+    /// Only updates <c>StartMaximized</c> on an actual state transition (so
+    /// closing an unchanged window does not overwrite a user-selected mode).
+    /// Size/position are only saved when the window is in the Restored state
+    /// and meets the minimum size threshold.
+    /// </para>
+    /// </summary>
     void CaptureWindowPlacement()
     {
         if (
