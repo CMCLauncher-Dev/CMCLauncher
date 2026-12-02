@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Terracotta  状态：提供  Terracotta  相关状态查询。
+//
+// Terracotta  status:  provides  Terracotta-related  status  queries.
+// ============================================================================
+
 using System.Text.Json.Nodes;
 
 namespace CMCLauncher;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：任务抽屉（Task  Shell）的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  the  task  drawer  (task 
+// shell).
+// ============================================================================
+
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;

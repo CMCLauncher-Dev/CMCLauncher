@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：崩溃报告部分，收集与展示崩溃报告信息。
+//
+// Main  window  (partial):  the  crash  report  part,  collecting  and 
+// displaying  crash  report  information.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Text;
 using Microsoft.UI.Xaml;

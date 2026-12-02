@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：筛选抽屉的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  the  filter  drawer.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;

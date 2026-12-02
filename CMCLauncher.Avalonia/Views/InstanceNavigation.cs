@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：实例导航部分，管理实例之间的切换与导航。
+//
+// Main  window  (partial):  the  instance  navigation,  managing  switching 
+// and  navigation  between  instances.
+// ============================================================================
+
 using Avalonia.Controls;
 
 namespace CMCLauncher.Avalonia.Views;

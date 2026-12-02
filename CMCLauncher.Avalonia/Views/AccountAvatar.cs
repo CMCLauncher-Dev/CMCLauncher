@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：账户头像（Account  Avatar）部分，负责账户头像的展示与相关交互。
+//
+// Main  window  (partial):  the  account  avatar  part,  responsible  for 
+// displaying  the  account  avatar  and  related  interactions.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;

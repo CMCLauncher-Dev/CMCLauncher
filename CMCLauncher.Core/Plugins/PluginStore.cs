@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 插件存储：管理已安装插件记录与本地插件索引。
+//
+// Plugin  store:  manages  installed  plugin  records  and  the  local  plugin 
+// index.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Metadata;

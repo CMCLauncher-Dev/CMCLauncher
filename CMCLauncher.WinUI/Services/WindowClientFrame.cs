@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：窗口客户区框架部分，处理无边框窗口的客户区与框架几何。
+//
+// Main  window  (partial):  the  window  client  frame  part,  handling  the 
+// client  area  and  frame  geometry  of  the  borderless  window.
+// ============================================================================
+
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using WinRT.Interop;

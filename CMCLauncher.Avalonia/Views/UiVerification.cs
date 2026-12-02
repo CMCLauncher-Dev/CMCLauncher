@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：UI  验证部分，提供界面自动化验证的支撑逻辑。
+//
+// Main  window  (partial):  the  UI  verification  part,  providing 
+// supporting  logic  for  automated  UI  verification.
+// ============================================================================
+
 using System.Net;
 using System.Net.Http;
 using Avalonia;

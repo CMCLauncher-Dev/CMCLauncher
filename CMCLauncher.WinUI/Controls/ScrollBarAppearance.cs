@@ -1,3 +1,19 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 滚动条外观控制器：通过附加属性（Attached 
+// Property）统一管理所有滚动条的显示/隐藏，用于实现"悬停时才显示滚动条"的交互效果——默认隐藏滚动条，鼠标悬停到可滚动区域时显示，离开后隐藏。使
+// 用弱引用（WeakReference）持有
+// ScrollBar，避免阻止已回收的列表项被垃圾回收。
+//
+// Scrollbar  appearance  controller:  uniformly  manages  the  show/hide  of 
+// all  scrollbars  via  an  attached  property,  implementing  the  "show 
+// scrollbar  only  on  hover"  interaction  —  scrollbars  are  hidden  by 
+// default,  shown  when  the  mouse  hovers  over  a  scrollable  area,  and 
+// hidden  when  the  mouse  leaves.  Holds  ScrollBars  via  weak  references 
+// to  avoid  preventing  garbage  collection  of  recycled  list  items.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls.Primitives;
 

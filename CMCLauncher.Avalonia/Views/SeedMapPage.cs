@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：种子地图页面部分，输入世界种子后离线渲染生物群系与结构分布。
+//
+// Main  window  (partial):  the  seed  map  page,  offline-rendering  biome 
+// and  structure  distribution  after  entering  a  world  seed.
+// ============================================================================
+
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Avalonia;

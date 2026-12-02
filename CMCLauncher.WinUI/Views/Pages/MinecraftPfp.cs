@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：Minecraft  玩家头像页面部分，用于展示与更换玩家头像。
+//
+// Main  window  (partial):  the  Minecraft  player  pfp  page,  for 
+// displaying  and  changing  the  player  avatar.
+// ============================================================================
+
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

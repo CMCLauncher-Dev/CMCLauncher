@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：CMS  蓝图页面部分，提供  CurseForge  Modpack  System  蓝图的浏览界面。
+//
+// Main  window  (partial):  the  CMS  blueprints  page,  providing  browsing 
+// UI  for  CurseForge  Modpack  System  blueprints.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;

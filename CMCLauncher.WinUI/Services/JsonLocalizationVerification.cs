@@ -1,4 +1,12 @@
-﻿using System.Text.Json.Nodes;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：JSON  本地化的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  JSON  localization.
+// ============================================================================
+
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CMCLauncher.WinUI;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：本地化部分，管理界面语言的切换与应用。
+//
+// Main  window  (partial):  the  localization  part,  managing  switching  and 
+// applying  interface  languages.
+// ============================================================================
+
 using Microsoft.UI.Xaml.Controls;
 
 namespace CMCLauncher.WinUI;

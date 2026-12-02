@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 插件运行时：管理插件的加载作用域与页面租约，控制插件生命周期。
+//
+// Plugin  runtime:  manages  plugin  load  scopes  and  page  leases, 
+// controlling  the  plugin  lifecycle.
+// ============================================================================
+
 using System.Reflection;
 using System.Runtime.Loader;
 using CMCLauncher.Plugin;

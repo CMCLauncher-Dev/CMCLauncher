@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 安装清理测试：验证安装失败后的清理逻辑。
+//
+// Installation  cleanup  tests:  verify  cleanup  logic  after  installation 
+// failure.
+// ============================================================================
+
 using System.Net;
 using System.Text.Json.Nodes;
 using CMCLauncher;

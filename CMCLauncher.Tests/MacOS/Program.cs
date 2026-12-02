@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// macOS  测试入口程序：macOS  平台测试套件的入口与测试平台桩。
+//
+// macOS  test  entry  point  program:  the  entry  point  and  test  platform 
+// stubs  for  the  macOS  platform  test  suite.
+// ============================================================================
+
 using System.Text;
 using System.Text.Json.Nodes;
 using CMCLauncher;

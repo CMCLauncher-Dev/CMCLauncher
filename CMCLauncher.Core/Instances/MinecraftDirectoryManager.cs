@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Minecraft  目录管理器：解析和管理  .minecraft  目录结构，定位游戏、版本、模组等子目录。
+//
+// Minecraft  directory  manager:  resolves  and  manages  the  .minecraft 
+// directory  structure,  locating  subdirectories  for  games,  versions, 
+// mods,  etc.
+// ============================================================================
+
 using System.Security.Cryptography;
 
 namespace CMCLauncher;

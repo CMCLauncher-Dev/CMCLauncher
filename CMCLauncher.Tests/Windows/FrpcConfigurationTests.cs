@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// frpc  配置测试：验证  frpc  配置管理逻辑。
+//
+// frpc  configuration  tests:  verify  frpc  configuration  management  logic.
+// ============================================================================
+
 using System.Net;
 using System.Net.Http;
 using System.Text.Json.Nodes;

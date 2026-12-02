@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：frpc  内网穿透页面部分，用于配置和管理  frpc  隧道。
+//
+// Main  window  (partial):  the  frpc  tunnel  page,  for  configuring  and 
+// managing  frpc  tunnels.
+// ============================================================================
+
 using System.Collections.Specialized;
 using Avalonia.Controls;
 using Avalonia.Layout;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Minecraft  玩家头像（Pfp）获取：从服务端获取玩家头像图片。
+//
+// Minecraft  player  pfp  fetching:  retrieves  the  player  avatar  image 
+// from  the  server.
+// ============================================================================
+
 namespace CMCLauncher;
 
 // Skin coordinates are defined on a 64-pixel atlas. Scale whole texels rather

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Minecraft  皮肤获取：从服务端获取玩家皮肤资源。
+//
+// Minecraft  skin  fetching:  retrieves  player  skin  resources  from  the 
+// server.
+// ============================================================================
+
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;

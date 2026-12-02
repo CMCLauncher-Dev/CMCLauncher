@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：玩家头像（Pfp）页面部分，用于展示与更换玩家头像。
+//
+// Main  window  (partial):  the  player  pfp  page,  for  displaying  and 
+// changing  the  player  avatar.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;

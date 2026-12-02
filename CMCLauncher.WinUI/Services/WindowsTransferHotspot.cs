@@ -1,3 +1,14 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows  平台下的实例传输热点实现：基于  Wi-Fi  Direct  技术创建一个临时的  Wi-Fi 
+// 热点，供其他设备连接以完成实例（Instance）的无线传输。
+//
+// Windows  platform  instance  transfer  hotspot  implementation:  creates  a 
+// temporary  Wi-Fi  hotspot  based  on  Wi-Fi  Direct  technology  for  other 
+// devices  to  connect  and  complete  wireless  instance  transfer.
+// ============================================================================
+
 using Windows.Devices.WiFiDirect;
 
 namespace CMCLauncher.WinUI;

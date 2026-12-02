@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：验证基础设施部分，提供  UI  自动化验证的公共支撑逻辑。
+//
+// Main  window  (partial):  the  verification  infrastructure  part, 
+// providing  common  supporting  logic  for  automated  UI  verification.
+// ============================================================================
+
 using System.IO.Compression;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;

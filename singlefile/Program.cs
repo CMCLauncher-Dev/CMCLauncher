@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 单文件发布入口程序：单文件（single-file）发布构建的入口。
+//
+// Single-file  publish  entry  point  program:  the  entry  point  for  the 
+// single-file  publish  build.
+// ============================================================================
+
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;

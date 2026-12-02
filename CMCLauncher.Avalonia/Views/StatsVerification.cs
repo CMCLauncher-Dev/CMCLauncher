@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：系统状态面板的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  the  system  status  panel.
+// ============================================================================
+
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;

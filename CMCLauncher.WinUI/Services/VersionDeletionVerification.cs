@@ -1,4 +1,18 @@
-﻿using System.Text.Json.Nodes;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口扩展（partial）：提供版本删除依赖关系的自动化验证方法。本文件验证当版本之间存在继承（inheritsFrom）依赖时，删除父版本会弹出依赖
+// 警告对话框，且对话框中的红色删除确认按钮保持圆角、红色文字/边框及原生按钮模板，取消操作不会删除版本及其文件。
+//
+// Main  window  (partial):  provides  automated  verification  methods  for 
+// version  deletion  dependencies.  Verifies  that  when  versions  have 
+// inheritance  (inheritsFrom)  dependencies,  deleting  a  parent  version 
+// shows  a  dependency  warning  dialog,  and  the  red  delete  confirmation 
+// button  retains  rounded  corners,  red  text/border,  and  the  native 
+// button  template;  cancel  does  not  delete  the  version  or  its  files.
+// ============================================================================
+
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

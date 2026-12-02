@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CMS  测试：验证  CurseForge  Modpack  System  相关逻辑。
+//
+// CMS  tests:  verify  CurseForge  Modpack  System-related  logic.
+// ============================================================================
+
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;

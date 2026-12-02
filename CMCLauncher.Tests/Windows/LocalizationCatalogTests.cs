@@ -1,4 +1,12 @@
-﻿using System.Text.Json;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 本地化目录测试：验证本地化目录逻辑。
+//
+// Localization  catalog  tests:  verify  localization  catalog  logic.
+// ============================================================================
+
+using System.Text.Json;
 using CMCLauncher;
 
 static class LocalizationCatalogTests

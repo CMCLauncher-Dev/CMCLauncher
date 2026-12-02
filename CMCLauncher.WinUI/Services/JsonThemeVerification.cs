@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：JSON  主题的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  JSON  themes.
+// ============================================================================
+
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：游戏下载页面部分，提供游戏文件的下载界面。
+//
+// Main  window  (partial):  the  game  downloads  page,  providing  download 
+// UI  for  game  files.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Microsoft.UI;

@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 皮肤导入与姿态：定义皮肤预览渲染可用的肢体动画姿态（站立、行走、奔跑、挥手）及皮肤导入逻辑。
+//
+// Skin  import  and  poses:  defines  limb  animation  poses  (standing, 
+// walking,  running,  waving)  available  for  the  skin  preview  renderer, 
+// plus  skin  import  logic.
+// ============================================================================
+
 using System.Buffers.Binary;
 using System.Net.Http.Headers;
 

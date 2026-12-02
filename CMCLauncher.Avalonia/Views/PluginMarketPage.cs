@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：插件市场页面部分，用于浏览与安装插件。
+//
+// Main  window  (partial):  the  plugin  market  page,  for  browsing  and 
+// installing  plugins.
+// ============================================================================
+
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CurseForge  社区测试：验证  CurseForge  社区资源逻辑。
+//
+// CurseForge  community  tests:  verify  CurseForge  community  resource 
+// logic.
+// ============================================================================
+
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;

@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：实例调试的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  instance  debugging.
+// ============================================================================
+
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

@@ -1,4 +1,13 @@
-﻿using Microsoft.UI.Xaml;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：社区筛选页面部分，提供社区资源的筛选控件。
+//
+// Main  window  (partial):  the  community  filters  page,  providing  filter 
+// controls  for  community  resources.
+// ============================================================================
+
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CMCLauncher.WinUI;

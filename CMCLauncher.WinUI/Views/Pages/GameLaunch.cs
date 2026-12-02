@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：游戏启动页面部分，提供游戏启动配置与启动操作。
+//
+// Main  window  (partial):  the  game  launch  page,  providing  game  launch 
+// configuration  and  launch  actions.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;

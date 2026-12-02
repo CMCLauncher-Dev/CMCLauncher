@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 外部启动器迁移测试：验证从其他启动器迁移实例的逻辑。
+//
+// Foreign  launcher  migration  tests:  verify  the  logic  for  migrating 
+// instances  from  other  launchers.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Text;
 using CMCLauncher;

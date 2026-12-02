@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：数据包的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  data  packs.
+// ============================================================================
+
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;

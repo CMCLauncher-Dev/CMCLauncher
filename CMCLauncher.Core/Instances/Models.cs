@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 核心数据模型：定义设置、实例、账户、商店、Java  安装、首页卡片布局等核心类型与枚举。
+//
+// Core  data  models:  defines  core  types  and  enums  such  as  settings, 
+// instances,  accounts,  store,  Java  installations,  and  home  card 
+// layout.
+// ============================================================================
+
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;

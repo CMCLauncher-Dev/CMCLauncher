@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：frpc  配置页面部分，用于管理  frpc  隧道配置。
+//
+// Main  window  (partial):  the  frpc  configuration  page,  for  managing 
+// frpc  tunnel  configurations.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;

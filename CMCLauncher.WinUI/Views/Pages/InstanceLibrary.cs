@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：实例库页面部分，管理实例库。
+//
+// Main  window  (partial):  the  instance  library  page,  managing  the 
+// instance  library.
+// ============================================================================
+
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

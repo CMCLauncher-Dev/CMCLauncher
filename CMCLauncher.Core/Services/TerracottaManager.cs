@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Terracotta  管理器：管理  Terracotta  相关发布与安装记录。
+//
+// Terracotta  manager:  manages  Terracotta-related  releases  and 
+// installation  records.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Net.Http;
 using System.Security.Cryptography;

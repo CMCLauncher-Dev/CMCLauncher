@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 平台环境抽象：定义  GPU/网络使用情况记录与平台环境查询接口。
+//
+// Platform  environment  abstraction:  defines  GPU/network  usage  records 
+// and  the  platform  environment  query  interface.
+// ============================================================================
+
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：实例页面部分，提供实例列表与实例详情界面。
+//
+// Main  window  (partial):  the  instance  pages,  providing  instance  list 
+// and  instance  detail  UI.
+// ============================================================================
+
 using System.IO.Compression;
 using Avalonia;
 using Avalonia.Controls;

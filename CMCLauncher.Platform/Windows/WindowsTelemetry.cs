@@ -1,3 +1,15 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows  平台启动器实现（遥测部分）：提供  Windows  特有的  CPU  使用率和  GPU  适配器信息获取功能。本类为 
+// partial，与  WindowsLauncherPlatform  的其他部分（凭据存储、回收站等）组合。
+//
+// Windows  platform  launcher  implementation  (telemetry  part):  provides 
+// Windows-specific  CPU  usage  and  GPU  adapter  information  retrieval. 
+// This  class  is  partial,  combined  with  other  parts  of 
+// WindowsLauncherPlatform  (credential  store,  recycle  bin,  etc.).
+// ============================================================================
+
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using CMCLauncher.Platform;

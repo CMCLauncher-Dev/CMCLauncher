@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：横幅设计器页面部分，提供游戏横幅的可视化编辑界面。
+//
+// Main  window  (partial):  the  banner  designer  page,  providing  a  visual 
+// editing  interface  for  game  banners.
+// ============================================================================
+
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;

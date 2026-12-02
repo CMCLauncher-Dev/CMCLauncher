@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 下方弹出  ComboBox  控件：下拉列表显示在控件下方的自定义  ComboBox。
+//
+// Below  ComboBox  control:  a  custom  ComboBox  whose  dropdown  appears 
+// below  the  control.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;

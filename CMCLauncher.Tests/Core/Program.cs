@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 核心测试入口程序：核心测试套件的宿主与测试平台桩。
+//
+// Core  test  entry  point  program:  the  host  and  test  platform  stubs 
+// for  the  core  test  suite.
+// ============================================================================
+
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;

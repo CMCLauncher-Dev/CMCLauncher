@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 投影（Schematic）文件管理：管理世界投影文件的导入、导出与列表。
+//
+// Schematic  file  management:  manages  importing,  exporting,  and  listing 
+// world  schematic  files.
+// ============================================================================
+
 using System.Text.RegularExpressions;
 
 namespace CMCLauncher;

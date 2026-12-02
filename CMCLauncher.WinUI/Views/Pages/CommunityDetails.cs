@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：社区详情页面部分，展示社区资源的详细信息。
+//
+// Main  window  (partial):  the  community  details  page,  showing  detailed 
+// information  for  community  resources.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

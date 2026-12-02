@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 实例传输热点抽象：定义跨设备无线传输实例所需的热点能力接口。
+//
+// Instance  transfer  hotspot  abstraction:  defines  the  hotspot  capability 
+// interface  required  for  cross-device  wireless  instance  transfer.
+// ============================================================================
+
 using System.Security.Cryptography;
 using QRCoder;
 

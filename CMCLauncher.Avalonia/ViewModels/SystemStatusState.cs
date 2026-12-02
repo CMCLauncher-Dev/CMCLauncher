@@ -1,3 +1,17 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 系统状态监视器：周期性采样  CPU、内存、GPU、网络和磁盘使用情况，供  UI  状态面板/趋势图显示。采样在后台线程执行（每秒一次），结果通过 
+// dispatch  调度到  UI  线程更新。所有采样均为可选——任何采样失败都不会中断启动器主流程。
+//
+// System  status  monitor:  periodically  samples  CPU,  memory,  GPU, 
+// network,  and  disk  usage  for  display  in  the  UI  status  panel  / 
+// trend  charts.  Sampling  runs  on  a  background  thread  (once  per 
+// second);  results  are  dispatched  to  the  UI  thread.  All  sampling  is 
+// optional  —  any  failure  will  not  interrupt  the  launcher's  main 
+// flow.
+// ============================================================================
+
 using CMCLauncher.Platform;
 
 namespace CMCLauncher.Avalonia.ViewModels;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：社区资源筛选的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  community  resource 
+// filtering.
+// ============================================================================
+
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;

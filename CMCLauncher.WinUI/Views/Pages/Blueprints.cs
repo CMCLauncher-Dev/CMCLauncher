@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：蓝图页面部分，提供蓝图的浏览与安装界面。
+//
+// Main  window  (partial):  the  blueprints  page,  providing  blueprint 
+// browsing  and  installation  UI.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;

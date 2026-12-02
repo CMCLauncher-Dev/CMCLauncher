@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：滚动条外观部分，管理滚动条的显示与隐藏行为。
+//
+// Main  window  (partial):  the  scrollbar  appearance,  managing  the 
+// show/hide  behavior  of  scrollbars.
+// ============================================================================
+
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;

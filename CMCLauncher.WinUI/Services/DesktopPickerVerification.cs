@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 桌面选择器验证：验证桌面文件/文件夹选择器行为。
+//
+// Desktop  picker  verification:  verifies  desktop  file/folder  picker 
+// behavior.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using WinRT.Interop;

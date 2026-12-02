@@ -1,4 +1,18 @@
-﻿using Microsoft.UI.Xaml;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口扩展（partial）：提供版本概览页的自动化验证方法。本文件验证版本设置"概览"标签页在不同窗口宽度下的卡片布局，以及名称、描述、图标三个独立编
+// 辑对话框的行为，确保各编辑操作互不干扰且取消操作不会修改实例数据。
+//
+// Main  window  (partial):  provides  automated  verification  methods  for 
+// the  version  overview  page.  Verifies  the  card  layout  of  the  version 
+// settings  "Overview"  tab  at  different  window  widths,  and  the 
+// behavior  of  the  three  independent  edit  dialogs  (name,  description, 
+// icon),  ensuring  edit  operations  don't  interfere  with  each  other  and 
+// cancel  doesn't  modify  instance  data.
+// ============================================================================
+
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CMCLauncher.WinUI;

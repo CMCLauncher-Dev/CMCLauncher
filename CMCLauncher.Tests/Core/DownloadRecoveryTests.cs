@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 下载恢复测试：验证下载中断后的恢复逻辑。
+//
+// Download  recovery  tests:  verify  download  recovery  logic  after 
+// interruption.
+// ============================================================================
+
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;

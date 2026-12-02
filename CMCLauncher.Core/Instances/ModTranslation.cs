@@ -1,3 +1,18 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 模组"列表显示名称"的本地翻译器，思路对齐  HMCL。只翻译列表里展示的名称，不改动模组任何  Java 
+// 文件与内容。名称是专有名词，优先查本地映射表，避免把  Sodium  机译成"钠"；未命中的名称保留原文。映射表可扩展，并支持从外部  JSON 
+// 补充。
+//
+// Local  translator  for  the  "list  display  name"  of  mods,  aligned  with 
+// HMCL.  Only  translates  the  name  shown  in  the  list,  without 
+// modifying  any  mod  Java  files  or  content.  Names  are  proper  nouns, 
+// so  it  prefers  a  local  mapping  table  to  avoid  machine-translating 
+// "Sodium"  into  "sodium";  unmatched  names  are  kept  as-is.  The  mapping 
+// table  is  extensible  and  can  be  supplemented  from  external  JSON.
+// ============================================================================
+
 using System.Globalization;
 using System.IO.Compression;
 using System.Net.Http.Json;

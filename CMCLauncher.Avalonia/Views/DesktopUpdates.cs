@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：桌面更新部分，处理启动器桌面版本的更新检查与安装。
+//
+// Main  window  (partial):  the  desktop  updates  part,  handling  launcher 
+// desktop  version  update  checking  and  installation.
+// ============================================================================
+
 namespace CMCLauncher.Avalonia.Views;
 
 public sealed partial class MainWindow

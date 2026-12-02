@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：内联确认部分，提供就地确认交互（替代模态对话框）。
+//
+// Main  window  (partial):  the  inline  confirmation,  providing  in-place 
+// confirmation  interactions  (instead  of  modal  dialogs).
+// ============================================================================
+
 using Avalonia.Controls;
 
 namespace CMCLauncher.Avalonia.Views;

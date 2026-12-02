@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// JSON  恢复测试：验证损坏  JSON  的恢复逻辑。
+//
+// JSON  recovery  tests:  verify  recovery  logic  for  corrupted  JSON.
+// ============================================================================
+
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;

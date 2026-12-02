@@ -1,3 +1,14 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Linux  平台  GPU  信息读取工具：通过读取  /sys/class/drm  下的  DRM（Direct  Rendering 
+// Manager）接口，枚举所有显卡适配器并获取其  GPU  使用率。
+//
+// Linux  platform  GPU  information  reader:  reads  the  DRM  (Direct 
+// Rendering  Manager)  interfaces  under  /sys/class/drm  to  enumerate  all 
+// graphics  adapters  and  obtain  their  GPU  usage.
+// ============================================================================
+
 using System.Globalization;
 using System.Text.RegularExpressions;
 using CMCLauncher.Platform;

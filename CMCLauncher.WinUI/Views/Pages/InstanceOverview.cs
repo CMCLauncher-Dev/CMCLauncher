@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（MainWindow）的部分类  ——  实例概览页面。展示单个实例的身份信息、游戏目录、版本管理选项、选项备份以及已保存的服务器列表。
+//
+// Partial  class  of  MainWindow  —  instance  overview  page.  Displays  a 
+// single  instance's  identity  information,  game  directory,  version 
+// management  options,  options  backups,  and  the  saved  servers  list.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinRT.Interop;

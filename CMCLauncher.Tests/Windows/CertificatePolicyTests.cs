@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 证书策略测试：验证  TLS  证书策略逻辑。
+//
+// Certificate  policy  tests:  verify  TLS  certificate  policy  logic.
+// ============================================================================
+
 using System.IO;
 using System.Net.Security;
 using System.Security.Cryptography;

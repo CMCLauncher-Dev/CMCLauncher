@@ -1,3 +1,16 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Linux  启动器平台实现：提供种子地图原生渲染、基于  NetworkManager  的  Wi-Fi  传输热点、基于 
+// systemd-inhibit  的空闲休眠抑制、基于  Secret  Service/KWallet  的凭据存储，以及来自  /proc 
+// 的系统信息查询。
+//
+// Linux  launcher  platform  implementation:  provides  seed-map  native 
+// rendering,  Wi-Fi  transfer  hotspot  via  NetworkManager,  idle-sleep 
+// inhibition  via  systemd-inhibit,  credential  storage  via  Secret 
+// Service/Kwallet,  and  system  information  queries  from  /proc.
+// ============================================================================
+
 using System.Diagnostics;
 using System.ComponentModel;
 using System.Runtime.InteropServices;

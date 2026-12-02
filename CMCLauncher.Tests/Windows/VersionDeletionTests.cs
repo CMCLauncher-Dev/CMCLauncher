@@ -1,4 +1,12 @@
-﻿using System.Text.Json.Nodes;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 版本删除测试：验证版本删除逻辑。
+//
+// Version  deletion  tests:  verify  version  deletion  logic.
+// ============================================================================
+
+using System.Text.Json.Nodes;
 using CMCLauncher;
 
 static class VersionDeletionTests
