@@ -1,3 +1,21 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 游戏退出看门狗：启动一个独立的监视进程来跟踪游戏进程的生命周期。当游戏退出时，看门狗检测启动器（UI）是否仍然存活：若  UI 
+// 已关闭或用户确认退出（通过确认文件），则静默退出；若  UI  仍存活（可能因游戏崩溃而挂起），则终止  UI  并重启启动器。这样即使  UI 
+// 在游戏运行期间挂起或被关闭，游戏退出仍能被正确观测和处理。
+//
+// Game  Exit  Watchdog:  spawns  an  independent  monitor  process  to  track 
+// the  game  process's  lifecycle.  When  the  game  exits,  the  watchdog 
+// checks  whether  the  launcher  (UI)  is  still  alive:  if  the  UI  has 
+// closed  or  the  user  confirmed  the  exit  (via  an  acknowledgment 
+// file),  it  exits  silently;  if  the  UI  is  still  alive  (possibly  hung 
+// due  to  a  game  crash),  it  terminates  the  UI  and  restarts  the 
+// launcher.  This  ensures  the  game  exit  is  correctly  observed  and 
+// handled  even  if  the  UI  hangs  or  is  closed  while  the  game  is 
+// running.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Globalization;
 

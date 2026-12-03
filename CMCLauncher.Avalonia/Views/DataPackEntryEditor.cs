@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：数据包条目编辑器部分，用于编辑数据包中的条目。
+//
+// Main  window  (partial):  the  data  pack  entry  editor,  for  editing 
+// entries  within  a  data  pack.
+// ============================================================================
+
 using Avalonia.Controls;
 using CMCLauncher.Core.Minecraft.DataPacks;
 

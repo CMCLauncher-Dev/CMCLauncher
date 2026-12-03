@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：Linux  窗口标题栏部分，为  Linux  平台提供自定义窗口标题栏。
+//
+// Main  window  (partial):  the  Linux  window  caption,  providing  a  custom 
+// window  title  bar  for  the  Linux  platform.
+// ============================================================================
+
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;

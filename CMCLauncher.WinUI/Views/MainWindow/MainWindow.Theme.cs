@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：主题部分，管理主窗口的主题应用与切换。
+//
+// Main  window  (partial):  the  theme  part,  managing  theme  application 
+// and  switching  for  the  main  window.
+// ============================================================================
+
 using System.IO;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;

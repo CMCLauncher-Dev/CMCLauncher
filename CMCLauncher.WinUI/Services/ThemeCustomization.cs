@@ -1,3 +1,15 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主题定制：定义基础主题色值常量，供配色映射等代码复用；部分  UI  仍直接传入相同的  hex。预设色值保存在 
+// themes/*.json；这里的常量保留控件使用的颜色标识。
+//
+// Theme  customization:  defines  base  theme  color  value  constants  for 
+// reuse  in  color  mapping  code;  some  UI  still  passes  the  same  hex 
+// directly.  Preset  color  values  are  stored  in  themes/*.json;  the 
+// constants  here  retain  the  color  identifiers  used  by  controls.
+// ============================================================================
+
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

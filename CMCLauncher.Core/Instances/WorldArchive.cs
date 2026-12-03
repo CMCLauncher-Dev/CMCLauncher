@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 世界存档压缩/解压：将世界目录打包为归档，或从归档恢复世界。
+//
+// World  archive  compression/extraction:  packs  a  world  directory  into 
+// an  archive,  or  restores  a  world  from  an  archive.
+// ============================================================================
+
 using System.IO.Compression;
 
 namespace CMCLauncher;

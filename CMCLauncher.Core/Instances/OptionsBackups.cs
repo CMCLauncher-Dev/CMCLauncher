@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 选项备份管理：备份与恢复游戏选项文件，并提供恢复状态与结果记录。
+//
+// Options  backup  management:  backs  up  and  restores  game  options 
+// files,  and  provides  recovery  state  and  result  records.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;

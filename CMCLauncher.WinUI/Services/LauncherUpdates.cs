@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：启动器更新部分，处理启动器更新的检查与安装交互。
+//
+// Main  window  (partial):  the  launcher  updates  part,  handling  the 
+// interaction  for  checking  and  installing  launcher  updates.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

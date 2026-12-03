@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 桌面剪贴板：封装桌面剪贴板的读写操作。
+//
+// Desktop  clipboard:  encapsulates  read/write  operations  on  the  desktop 
+// clipboard.
+// ============================================================================
+
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;

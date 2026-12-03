@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 已保存服务器列表管理：读取、写入和维护已保存的  Minecraft  服务器列表。
+//
+// Saved  servers  list  management:  reads,  writes,  and  maintains  the 
+// saved  Minecraft  servers  list.
+// ============================================================================
+
 using System.Buffers.Binary;
 using System.Text;
 

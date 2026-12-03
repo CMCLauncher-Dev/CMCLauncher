@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：标题栏按钮部分，提供自定义窗口标题栏按钮。
+//
+// Main  window  (partial):  the  caption  buttons  part,  providing  custom 
+// window  caption  buttons.
+// ============================================================================
+
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;

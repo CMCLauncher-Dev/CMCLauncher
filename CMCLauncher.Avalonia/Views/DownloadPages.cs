@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：下载页面部分，提供游戏与资源的下载界面。
+//
+// Main  window  (partial):  the  download  pages,  providing  download  UI 
+// for  games  and  resources.
+// ============================================================================
+
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;

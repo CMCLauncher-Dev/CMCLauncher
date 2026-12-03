@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CurseForge  客户端测试：验证  CurseForge  API  客户端逻辑。
+//
+// CurseForge  client  tests:  verify  CurseForge  API  client  logic.
+// ============================================================================
+
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;

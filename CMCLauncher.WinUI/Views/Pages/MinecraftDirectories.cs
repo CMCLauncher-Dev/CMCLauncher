@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：Minecraft  目录页面部分，管理  Minecraft  相关目录。
+//
+// Main  window  (partial):  the  Minecraft  directories  page,  managing 
+// Minecraft-related  directories.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

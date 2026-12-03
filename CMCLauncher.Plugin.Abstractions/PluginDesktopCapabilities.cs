@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 插件桌面能力：定义剪贴板、文件选择器与实例访问等桌面能力接口及实例信息记录。
+//
+// Plugin  desktop  capabilities:  defines  desktop  capability  interfaces 
+// such  as  clipboard,  file  picker,  and  instance  access,  plus  the 
+// instance  info  record.
+// ============================================================================
+
 namespace CMCLauncher.Plugin;
 
 /// <summary>向系统剪贴板复制文本。 Copies text to the system clipboard.</summary>

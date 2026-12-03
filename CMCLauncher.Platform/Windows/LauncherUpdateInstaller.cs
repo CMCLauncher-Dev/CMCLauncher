@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows  启动器更新安装器：在  Windows  上执行启动器更新的安装流程。
+//
+// Windows  launcher  update  installer:  performs  the  launcher  update 
+// installation  flow  on  Windows.
+// ============================================================================
+
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;

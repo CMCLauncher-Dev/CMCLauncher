@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：CMS（CurseForge  Modpack  System）的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  CMS  (CurseForge  Modpack 
+// System).
+// ============================================================================
+
 using System.Net;
 using System.Text;
 using Microsoft.UI.Xaml;

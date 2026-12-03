@@ -1,4 +1,20 @@
-﻿using Microsoft.UI.Xaml;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：社区资源筛选抽屉部分。提供从窗口右侧滑出的筛选面板，用于在社区资源页面（Mod、资源包等）中组合多个筛选条件以缩小资源范围。抽
+// 屉支持
+// Escape  键、遮罩点击、关闭按钮三种关闭方式，并在关闭后将键盘焦点归还给打开抽屉的按钮。
+//
+// Main  window  (partial):  the  Community  Filter  Drawer  part.  Provides  a 
+// filter  panel  that  slides  out  from  the  right  side  of  the  window, 
+// used  on  community  resource  pages  (Mods,  resource  packs,  etc.)  to 
+// combine  multiple  filter  conditions  to  narrow  down  the  resource 
+// scope.  The  drawer  supports  three  ways  to  close  (the  Escape  key, 
+// clicking  the  scrim,  and  the  close  button),  and  returns  keyboard 
+// focus  to  the  button  that  opened  the  drawer  after  closing.
+// ============================================================================
+
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 

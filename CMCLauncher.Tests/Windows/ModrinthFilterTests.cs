@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Modrinth  过滤测试：验证  Modrinth  资源过滤逻辑。
+//
+// Modrinth  filter  tests:  verify  Modrinth  resource  filtering  logic.
+// ============================================================================
+
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;

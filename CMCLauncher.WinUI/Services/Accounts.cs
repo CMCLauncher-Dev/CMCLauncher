@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：账户管理部分，管理登录账户的增删与切换。
+//
+// Main  window  (partial):  the  accounts  part,  managing  adding,  removing, 
+// and  switching  logged-in  accounts.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Microsoft.UI;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：选项恢复部分，用于从备份恢复游戏选项文件。
+//
+// Main  window  (partial):  the  options  recovery,  for  restoring  game 
+// options  files  from  backups.
+// ============================================================================
+
 using Avalonia.Controls;
 
 namespace CMCLauncher.Avalonia.Views;

@@ -1,3 +1,15 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：实例"内容"页面部分，实现模组、数据包、世界、投影和模组包导出等页面。各页面以编程方式（无  XAML）构建，使用 
+// Stack、Row、Btn、Card、Input、Choice  等辅助方法。
+//
+// Main  window  (partial):  the  instance  "content"  pages,  implementing 
+// mods,  data  packs,  worlds,  schematics,  and  modpack  export.  Each  page 
+// is  built  programmatically  (no  XAML)  using  helper  methods  such  as 
+// Stack,  Row,  Btn,  Card,  Input,  and  Choice.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 using Avalonia;

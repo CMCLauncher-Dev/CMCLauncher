@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：控件部分，提供主窗口使用的各类控件构建逻辑。
+//
+// Main  window  (partial):  the  controls  part,  providing  the  construction 
+// logic  for  various  controls  used  by  the  main  window.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Microsoft.UI;

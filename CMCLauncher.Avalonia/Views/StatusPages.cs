@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：状态页面部分，展示系统状态与运行信息。
+//
+// Main  window  (partial):  the  status  pages,  showing  system  status  and 
+// runtime  information.
+// ============================================================================
+
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;

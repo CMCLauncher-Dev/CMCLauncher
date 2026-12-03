@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 动画导航指示器控件：为导航项提供动画指示效果。
+//
+// Animated  navigation  indicator  control:  provides  an  animated  indicator 
+// effect  for  navigation  items.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;

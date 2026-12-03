@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 模组包导出引用解析：解析导出时引用的远程资源（如  Modrinth  项目/版本），用于生成引用型清单条目。
+//
+// Modpack  export  reference  resolution:  resolves  remote  resources 
+// referenced  during  export  (e.g.  Modrinth  project/version)  to  generate 
+// reference-type  manifest  entries.
+// ============================================================================
+
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 

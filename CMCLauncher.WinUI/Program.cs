@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// WinUI（Windows  App  SDK）前端的入口程序：负责应用初始化与  CMCApp  构建。
+//
+// Entry  point  program  for  the  WinUI  (Windows  App  SDK)  frontend: 
+// responsible  for  application  initialization  and  CMCApp  construction.
+// ============================================================================
+
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;

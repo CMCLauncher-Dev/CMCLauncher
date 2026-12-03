@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：已安装内容页面部分，展示实例已安装的内容。
+//
+// Main  window  (partial):  the  installed  content  page,  showing  the 
+// installed  content  of  an  instance.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Microsoft.UI;

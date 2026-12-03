@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主题目录：管理主题预设与主题定义，用于界面主题切换。
+//
+// Theme  catalog:  manages  theme  presets  and  theme  definitions,  used 
+// for  UI  theme  switching.
+// ============================================================================
+
 using System.Text.Json;
 using System.Text.RegularExpressions;
 

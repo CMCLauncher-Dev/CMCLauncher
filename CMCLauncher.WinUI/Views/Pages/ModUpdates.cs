@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：模组更新页面部分，检查并更新已安装的模组。
+//
+// Main  window  (partial):  the  mod  updates  page,  checking  and  updating 
+// installed  mods.
+// ============================================================================
+
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

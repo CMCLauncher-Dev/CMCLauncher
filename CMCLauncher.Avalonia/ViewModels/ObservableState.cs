@@ -1,3 +1,17 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 可观察状态基类：实现 INotifyPropertyChanged，为 Avalonia UI 数据绑定提供
+// 属性变更通知能力（Changed 手动通知 / Set 值变化时通知）；并包含
+// OperationState 操作状态类，用于 UI 操作历史列表的任务进度绑定。
+//
+// Observable state base class: implements INotifyPropertyChanged to provide
+// property change notifications for Avalonia UI data binding (Changed for
+// manual notification / Set for value-change notification); also contains the
+// OperationState class for binding task progress in the UI operation history
+// list.
+// ============================================================================
+
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 

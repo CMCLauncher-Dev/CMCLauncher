@@ -1,4 +1,12 @@
-﻿using Microsoft.UI.Xaml;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CMC  页面基类：WinUI  前端页面的基础类型。
+//
+// CMC  page  base  class:  the  base  type  for  WinUI  frontend  pages.
+// ============================================================================
+
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 

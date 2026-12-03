@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// macOS  启动器平台实现：提供  macOS  特有的平台能力。
+//
+// macOS  launcher  platform  implementation:  provides  macOS-specific 
+// platform  capabilities.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using System.Text;
 using CMCLauncher.Platform;

@@ -1,3 +1,15 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 模组包导出器：将实例的游戏内容（模组、配置、资源包等）导出为  Modrinth  或  CurseForge 
+// 格式的模组包归档，支持内嵌与引用两种方式，并对路径做安全校验。
+//
+// Modpack  exporter:  exports  an  instance's  game  content  (mods,  configs, 
+// resource  packs,  etc.)  into  a  Modrinth  or  CurseForge  format  modpack 
+// archive,  supporting  both  embedded  and  referenced  files,  with  path 
+// security  validation.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 

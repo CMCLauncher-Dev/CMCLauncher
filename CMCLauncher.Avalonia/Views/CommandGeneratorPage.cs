@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：命令生成器页面部分，用于可视化生成  Minecraft  服务器命令。
+//
+// Main  window  (partial):  the  command  generator  page,  for  visually 
+// generating  Minecraft  server  commands.
+// ============================================================================
+
 using Avalonia.Controls;
 
 namespace CMCLauncher.Avalonia.Views;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：实例文件页面部分，浏览实例目录中的文件。
+//
+// Main  window  (partial):  the  instance  files  page,  browsing  files  in 
+// the  instance  directory.
+// ============================================================================
+
 using System.Diagnostics;
 using CMCLauncher;
 using Microsoft.UI.Xaml;

@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Terracotta  测试：验证  Terracotta  相关逻辑。
+//
+// Terracotta  tests:  verify  Terracotta-related  logic.
+// ============================================================================
+
 using System.Collections.Concurrent;
 using System.Formats.Tar;
 using System.IO.Compression;

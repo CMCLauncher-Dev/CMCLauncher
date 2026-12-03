@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：实例传输页面部分，用于在设备之间无线传输实例。
+//
+// Main  window  (partial):  the  instance  transfer  page,  for  wirelessly 
+// transferring  instances  between  devices.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

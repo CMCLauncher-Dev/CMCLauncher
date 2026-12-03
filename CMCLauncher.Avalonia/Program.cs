@@ -1,3 +1,17 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Avalonia 前端（Linux/macOS）的入口程序：处理启动参数（桌面更新安装器、
+// 游戏退出看门狗、平台运行时校验）、平台初始化（Windows 内存优化 worker、
+// Linux OpenSSL 依赖检查）、启动失败诊断日志，以及 Avalonia App 构建。
+//
+// Entry point for the Avalonia frontend (Linux/macOS): handles startup
+// arguments (desktop update installer, game exit watchdog, platform runtime
+// verification), platform initialization (Windows memory optimization worker,
+// Linux OpenSSL dependency checks), startup failure diagnostics, and the
+// Avalonia App builder.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;

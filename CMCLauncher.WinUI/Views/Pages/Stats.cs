@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：系统状态页面部分，展示  CPU、内存、GPU  等系统状态信息。
+//
+// Main  window  (partial):  the  stats  page,  showing  system  status 
+// information  such  as  CPU,  memory,  and  GPU.
+// ============================================================================
+
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;

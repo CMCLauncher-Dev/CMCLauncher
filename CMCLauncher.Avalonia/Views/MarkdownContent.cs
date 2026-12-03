@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：Markdown  内容渲染部分，用于在界面中渲染  Markdown  文本。
+//
+// Main  window  (partial):  the  Markdown  content  rendering,  for  rendering 
+// Markdown  text  in  the  UI.
+// ============================================================================
+
 using Avalonia.Controls;
 using Markdig;
 using Markdig.Syntax;

@@ -1,3 +1,14 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 平台命令执行工具类：用于调用系统级外部命令（如凭据存储、桌面工具等），提供安全的环境变量清理、标准输入传递、超时控制和错误诊断。
+//
+// Platform  command  execution  utility  class:  used  to  invoke 
+// system-level  external  commands  (e.g.  credential  stores,  desktop 
+// tools),  providing  safe  environment  variable  cleanup,  standard  input 
+// passing,  timeout  control,  and  error  diagnostics.
+// ============================================================================
+
 using System.Diagnostics;
 
 namespace CMCLauncher.Platform;

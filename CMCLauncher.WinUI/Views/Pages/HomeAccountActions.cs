@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：首页账户操作部分，提供首页的账户相关操作。
+//
+// Main  window  (partial):  the  home  account  actions  part,  providing 
+// account-related  actions  on  the  home  page.
+// ============================================================================
+
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

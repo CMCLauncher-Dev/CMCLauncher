@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows  路径兼容性测试：验证  Windows  路径兼容性逻辑。
+//
+// Windows  path  compatibility  tests:  verify  Windows  path  compatibility 
+// logic.
+// ============================================================================
+
 using CMCLauncher;
 
 static class WindowsPathCompatibilityTests

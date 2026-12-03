@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 流式布局面板控件：按行自动换行排列子元素的自定义面板。
+//
+// Flow  layout  panel  control:  a  custom  panel  that  arranges  child 
+// elements  in  rows  with  automatic  wrapping.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Foundation;

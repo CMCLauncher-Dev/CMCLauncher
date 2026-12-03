@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 数据包生成器测试：验证数据包生成逻辑。
+//
+// Data  pack  generator  tests:  verify  data  pack  generation  logic.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Text.Json;
 using CMCLauncher.Core.Minecraft.DataPacks;

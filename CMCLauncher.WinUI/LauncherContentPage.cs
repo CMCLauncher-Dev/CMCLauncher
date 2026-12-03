@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器内容页面：承载启动器内容区域的页面类型。
+//
+// Launcher  content  page:  the  page  type  hosting  the  launcher  content 
+// area.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;

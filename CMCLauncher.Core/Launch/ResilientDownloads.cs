@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 弹性下载（partial  LauncherCore）：实现批量下载、中断恢复与下载范围校验等健壮下载逻辑。
+//
+// Resilient  downloads  (partial  LauncherCore):  implements  robust  download 
+// logic  such  as  batch  downloads,  interruption  recovery,  and  download 
+// range  validation.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;

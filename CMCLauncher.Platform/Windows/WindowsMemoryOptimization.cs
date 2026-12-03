@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows  内存优化（partial  WindowsLauncherPlatform）：提供  Windows 
+// 内存操作与内存列表命令等优化能力。
+//
+// Windows  memory  optimization  (partial  WindowsLauncherPlatform):  provides 
+// Windows  memory  operations  and  memory  list  commands  for  optimization.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Security.Principal;
 using System.Runtime.InteropServices;

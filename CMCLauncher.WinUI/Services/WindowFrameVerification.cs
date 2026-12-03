@@ -1,3 +1,15 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// MainWindow  的部分类：窗口框架（Window  Frame）验证逻辑。在验证模式下运行，检查  WinUI 
+// 无边框窗口的客户区覆盖、原生缩放命中测试、玻璃（Mica/Glass）背景切换以及最大化/还原行为。
+//
+// Partial  class  of  MainWindow:  Window  Frame  verification  logic.  Runs 
+// in  verification  mode,  checking  client  area  coverage,  native  resize 
+// hit-testing,  glass  (Mica/Glass)  backdrop  switching,  and 
+// maximize/restore  behavior  of  the  WinUI  borderless  window.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.UI.Xaml.Hosting;

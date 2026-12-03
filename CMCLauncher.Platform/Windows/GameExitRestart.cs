@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows  游戏退出重启逻辑：处理游戏退出后启动器的重启行为。
+//
+// Windows  game  exit  restart  logic:  handles  the  launcher  restart 
+// behavior  after  the  game  exits.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Text;
 

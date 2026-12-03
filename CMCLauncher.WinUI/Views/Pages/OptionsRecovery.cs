@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：选项恢复页面部分，用于从备份恢复游戏选项文件。
+//
+// Main  window  (partial):  the  options  recovery  page,  for  restoring 
+// game  options  files  from  backups.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：控件外观设置部分，用于调整界面控件的显示样式。
+//
+// Main  window  (partial):  the  control  appearance  settings,  for 
+// adjusting  the  display  style  of  UI  controls.
+// ============================================================================
+
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;

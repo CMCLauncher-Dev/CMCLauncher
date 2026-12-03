@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：frpc  内网穿透的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  frpc  tunneling.
+// ============================================================================
+
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;

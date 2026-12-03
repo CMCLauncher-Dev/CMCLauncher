@@ -1,3 +1,14 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：侧栏导航与页面渲染部分。构建侧栏导航菜单、同步选中状态、处理侧栏折叠/展开动画，并将页面内容渲染到页面框架中。
+//
+// Main  window  (partial):  the  sidebar  navigation  and  page  rendering 
+// part.  Builds  the  sidebar  navigation  menu,  syncs  selection  state, 
+// handles  sidebar  collapse/expand  animation,  and  renders  page  content 
+// into  the  page  frame.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Microsoft.UI;

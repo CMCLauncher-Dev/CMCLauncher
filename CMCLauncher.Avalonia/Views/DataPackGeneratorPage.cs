@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：数据包生成器页面部分，用于生成自定义数据包。
+//
+// Main  window  (partial):  the  data  pack  generator  page,  for  generating 
+// custom  data  packs.
+// ============================================================================
+
 using Avalonia.Controls;
 using CMCLauncher.Core.Minecraft.DataPacks;
 

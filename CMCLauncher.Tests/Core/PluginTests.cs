@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 插件测试：验证插件加载与运行时行为。
+//
+// Plugin  tests:  verify  plugin  loading  and  runtime  behavior.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows  原生语言资源：访问  Windows  原生语言资源。
+//
+// Windows  native  language  resources:  accesses  Windows  native  language 
+// resources.
+// ============================================================================
+
 using System.Security.Cryptography;
 using System.Text;
 

@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 导出树节点：表示导出对话框中文件/目录树的一个条目，支持层级结构与
+// 选中状态向下级联（"全选/全不选"交互），并继承 ObservableState 以支持
+// UI 数据绑定。
+//
+// Export tree node: represents an entry in the file/directory tree of the
+// export dialog, supporting a hierarchical structure and downward cascading
+// of the selected state ("select all / deselect all" interaction), and
+// inheriting from ObservableState for UI data binding.
+// ============================================================================
+
 namespace CMCLauncher.Avalonia.ViewModels;
 
 /// <summary>

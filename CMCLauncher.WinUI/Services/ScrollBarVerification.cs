@@ -1,3 +1,16 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口扩展（partial）：提供界面外观相关的自动化验证方法。本文件包含针对透明度、滚动条外观、玻璃效果（Liquid  Glass）等个性化设置的 
+// UI  验证逻辑，用于确保设置项在界面上正确生效并持久化。
+//
+// Main  window  (partial):  provides  automated  verification  methods  for 
+// interface  appearance.  Contains  UI  verification  logic  for 
+// personalization  settings  such  as  transparency,  scrollbar  appearance, 
+// and  glass  effects  (Liquid  Glass),  ensuring  settings  take  effect  and 
+// persist.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;

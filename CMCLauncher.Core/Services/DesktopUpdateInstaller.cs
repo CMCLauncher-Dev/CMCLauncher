@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 桌面更新安装器：处理启动器桌面版本的更新下载与安装流程。
+//
+// Desktop  update  installer:  handles  the  update  download  and 
+// installation  flow  for  the  launcher  desktop  version.
+// ============================================================================
+
 using System.Diagnostics;
 
 namespace CMCLauncher;

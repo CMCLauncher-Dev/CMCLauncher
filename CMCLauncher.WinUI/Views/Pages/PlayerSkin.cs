@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：玩家皮肤页面部分，用于展示与导入玩家皮肤。
+//
+// Main  window  (partial):  the  player  skin  page,  for  displaying  and 
+// importing  player  skins.
+// ============================================================================
+
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Graphics.Imaging;
 using Microsoft.UI.Xaml;

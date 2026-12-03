@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器平台抽象：定义跨平台启动器能力接口及内存优化相关类型。
+//
+// Launcher  platform  abstraction:  defines  cross-platform  launcher 
+// capability  interfaces  and  memory-optimization  related  types.
+// ============================================================================
+
 // ============================================================================
 // 平台宿主基类：由宿主程序（WinUI/Avalonia 等）提供操作系统集成能力。
 // Platform host base class: provides operating-system integration capabilities,

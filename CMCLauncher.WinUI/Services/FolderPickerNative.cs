@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 原生文件夹/文件选择器：通过  COM  互操作调用  Windows  原生文件/文件夹选择对话框。
+//
+// Native  folder/file  pickers:  invoke  Windows  native  file/folder 
+// selection  dialogs  via  COM  interop.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using WinRT.Interop;

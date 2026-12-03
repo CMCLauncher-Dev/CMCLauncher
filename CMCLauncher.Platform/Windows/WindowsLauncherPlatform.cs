@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows  启动器平台实现：提供凭据存储、回收站等  Windows  特有平台能力。
+//
+// Windows  launcher  platform  implementation:  provides  Windows-specific 
+// platform  capabilities  such  as  the  credential  store  and  recycle  bin.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32;

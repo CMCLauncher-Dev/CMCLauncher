@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：数据包条目编辑器页面部分，用于编辑数据包中的条目。
+//
+// Main  window  (partial):  the  data  pack  entry  editor  page,  for 
+// editing  entries  within  a  data  pack.
+// ============================================================================
+
 using CMCLauncher.Core.Minecraft.DataPacks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

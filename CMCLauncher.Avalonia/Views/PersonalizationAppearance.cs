@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：个性化外观设置部分，提供文字大小、按钮大小等个性化选项。
+//
+// Main  window  (partial):  the  personalization  appearance  settings, 
+// providing  options  such  as  text  size  and  button  size.
+// ============================================================================
+
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Avalonia;

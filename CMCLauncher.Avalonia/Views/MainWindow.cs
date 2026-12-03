@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Avalonia  前端的主窗口主类：承载导航、页面框架与各功能页面的组装入口。
+//
+// The  main  window  class  of  the  Avalonia  frontend:  hosts  the 
+// navigation,  page  frame,  and  the  assembly  entry  point  for  all 
+// feature  pages.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Avalonia;

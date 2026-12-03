@@ -1,3 +1,17 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 可移植数据目录解析工具：用于在首选数据目录和备用数据目录之间选择可写的那个。本类被  WinUI 
+// 主进程和独立引导程序（bootstrapper）共用，引导程序不依赖平台程序集，因此此工具类不放在平台项目中。
+//
+// Portable  data  directory  resolution  utility:  used  to  select  the 
+// writable  one  between  a  preferred  data  directory  and  a  fallback 
+// data  directory.  This  class  is  shared  by  the  WinUI  main  process 
+// and  the  standalone  bootstrapper;  the  bootstrapper  does  not  depend 
+// on  the  platform  assembly,  so  this  utility  class  is  not  placed  in 
+// the  platform  project.
+// ============================================================================
+
 namespace CMCLauncher;
 
 /// <summary>

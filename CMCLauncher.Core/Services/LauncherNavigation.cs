@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器导航定义：定义导航条目与导航分组，用于构建侧边导航菜单。
+//
+// Launcher  navigation  definitions:  defines  navigation  entries  and 
+// navigation  groups,  used  to  build  the  sidebar  navigation  menu.
+// ============================================================================
+
 // ============================================================================
 // 导航菜单定义：为 WinUI 与 Avalonia 两套桌面前端提供统一的导航结构。
 // Navigation menu definition: provides a unified navigation structure for

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：首页仪表盘页面部分，展示实例概览与快捷操作卡片。
+//
+// Main  window  (partial):  the  home  dashboard  page,  showing  instance 
+// overview  and  quick-action  cards.
+// ============================================================================
+
 using System.Text.Json.Nodes;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;

@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（MainWindow）的部分类  ——  首页卡片编辑功能。负责首页卡片的拖拽排序、添加新卡片以及拖拽交互的完整生命周期管理。
+//
+// Partial  class  of  MainWindow  —  home  card  editing.  Responsible  for 
+// drag-and-drop  reordering  of  home  cards,  adding  new  cards,  and  the 
+// full  lifecycle  management  of  drag  interactions.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;

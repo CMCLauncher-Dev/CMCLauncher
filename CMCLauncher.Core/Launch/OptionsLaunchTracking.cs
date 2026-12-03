@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 选项启动跟踪（partial  LauncherCore）：记录与跟踪游戏选项在启动过程中的变化。
+//
+// Options  launch  tracking  (partial  LauncherCore):  records  and  tracks 
+// changes  to  game  options  during  launch.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 

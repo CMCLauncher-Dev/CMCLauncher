@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：导航菜单部分，构建侧边导航菜单及其分组与视觉元素。
+//
+// Main  window  (partial):  the  navigation  menu,  building  the  sidebar 
+// navigation  menu  and  its  groups  and  visual  elements.
+// ============================================================================
+
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;

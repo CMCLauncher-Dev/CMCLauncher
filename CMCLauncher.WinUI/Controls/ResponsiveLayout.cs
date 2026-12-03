@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：响应式布局部分，根据窗口尺寸调整布局。
+//
+// Main  window  (partial):  the  responsive  layout  part,  adjusting  the 
+// layout  based  on  window  size.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

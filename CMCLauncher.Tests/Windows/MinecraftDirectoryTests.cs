@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Minecraft  目录测试：验证  Minecraft  目录管理逻辑。
+//
+// Minecraft  directory  tests:  verify  Minecraft  directory  management 
+// logic.
+// ============================================================================
+
 using CMCLauncher;
 
 static class MinecraftDirectoryTests

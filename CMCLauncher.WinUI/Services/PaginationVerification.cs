@@ -1,4 +1,12 @@
-﻿using Microsoft.UI.Xaml;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：分页的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  pagination.
+// ============================================================================
+
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;

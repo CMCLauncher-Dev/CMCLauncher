@@ -1,4 +1,13 @@
-﻿using Microsoft.UI.Xaml;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：安装目标页面部分，用于选择游戏安装目录。
+//
+// Main  window  (partial):  the  install  destination  page,  for  selecting 
+// the  game  installation  directory.
+// ============================================================================
+
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CMCLauncher.WinUI;

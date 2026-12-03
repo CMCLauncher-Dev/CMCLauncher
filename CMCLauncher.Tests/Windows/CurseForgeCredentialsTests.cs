@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// CurseForge  凭据测试：验证  CurseForge  凭据管理逻辑。
+//
+// CurseForge  credentials  tests:  verify  CurseForge  credential  management 
+// logic.
+// ============================================================================
+
 using System.Net.Http;
 using System.Text.Json.Nodes;
 using CMCLauncher;

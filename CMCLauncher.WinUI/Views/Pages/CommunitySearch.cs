@@ -1,4 +1,13 @@
-﻿using System.Diagnostics;
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：社区搜索页面部分，提供社区资源的搜索与浏览界面。
+//
+// Main  window  (partial):  the  community  search  page,  providing  search 
+// and  browsing  UI  for  community  resources.
+// ============================================================================
+
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.UI;

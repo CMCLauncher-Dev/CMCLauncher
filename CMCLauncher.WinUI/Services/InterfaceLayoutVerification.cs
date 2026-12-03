@@ -1,3 +1,11 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：界面布局的  UI  验证部分。
+//
+// Main  window  (partial):  UI  verification  for  the  interface  layout.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -123,12 +131,12 @@ public sealed partial class MainWindow
                 check(
                     CommunityFilterDrawer.IsPaneOpen
                         && CommunityFilterDrawerFooter.Visibility == Visibility.Collapsed
-                        && available.Length == 2
+                        && available.Length == 3
                         && Descendants(CommunityFilterDrawerBody)
                             .OfType<Border>()
                             .Count(b =>
                                 b.CanDrag && b.Tag?.ToString()?.StartsWith("home-drag:") == true
-                            ) == 2,
+                            ) == 3,
                     "drawer shows only unadded cards with drag support at " + width
                 );
                 CloseCommunityFilterDrawer();

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：设置页面部分，提供启动器的各项设置界面。
+//
+// Main  window  (partial):  the  settings  pages,  providing  the  launcher's 
+// various  settings  UI.
+// ============================================================================
+
 using Avalonia.Platform.Storage;
 using System.Text.Json;
 using Avalonia;

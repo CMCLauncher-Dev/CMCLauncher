@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 安装器依赖测试：验证安装器依赖解析逻辑。
+//
+// Installer  dependency  tests:  verify  installer  dependency  resolution 
+// logic.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;

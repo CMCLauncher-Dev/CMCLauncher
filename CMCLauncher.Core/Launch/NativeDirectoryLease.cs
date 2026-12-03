@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 原生目录租约管理：管理启动过程中对原生目录的占用与释放。
+//
+// Native  directory  lease  management:  manages  acquisition  and  release 
+// of  native  directories  during  launch.
+// ============================================================================
+
 using System.Diagnostics;
 
 namespace CMCLauncher;

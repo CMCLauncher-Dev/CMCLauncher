@@ -1,3 +1,15 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Java  管理页面：查看、导入、扫描、下载、更新、迁移和删除本机  Java  运行时。每个已注册的  Java 
+// 以卡片形式展示（版本/厂商/架构/路径），并提供  更新  /  迁移  /  移除  /  删除文件  四个图标操作。
+//
+// Java  management  page:  view,  import,  scan,  download,  update,  migrate, 
+// and  delete  local  Java  runtimes.  Each  registered  Java  is  displayed 
+// as  a  card  (version/vendor/architecture/path),  with  four  icon 
+// operations:  update  /  migrate  /  remove  /  delete  files.
+// ============================================================================
+
 using CMCLauncher;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;

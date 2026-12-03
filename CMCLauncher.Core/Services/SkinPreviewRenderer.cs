@@ -1,3 +1,16 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 皮肤  3D  预览渲染器：以  CPU  软件方式从  2D  纹理图集绘制  Minecraft  皮肤的  3D 
+// 预览，执行正交投影、逐像素深度测试与叠加层（帽子、外套、袖子、裤子）的  alpha  混合，无  GPU  依赖。
+//
+// Skin  3D  preview  renderer:  a  CPU  software  renderer  that  draws  a  3D 
+// preview  of  a  Minecraft  skin  from  its  2D  texture  atlas,  performing 
+// orthographic  projection,  per-pixel  depth  testing,  and  alpha  blending 
+// for  overlay  layers  (hat,  jacket,  sleeves,  pants)  without  any  GPU 
+// dependency.
+// ============================================================================
+
 using System.Numerics;
 
 namespace CMCLauncher;

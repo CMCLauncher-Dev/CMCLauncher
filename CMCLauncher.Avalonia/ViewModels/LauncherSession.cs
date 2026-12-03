@@ -1,3 +1,19 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Avalonia 前端的主会话（LauncherSession）：作为整个启动器 UI 的核心
+// ViewModel，持有并协调所有服务实例（下载、认证、实例管理、网络代理等），
+// 管理前台/后台任务执行、日志记录、游戏启动/退出生命周期与崩溃报告导出，
+// 并通过 ObservableState 的变更通知机制驱动 UI 刷新。
+//
+// The main session for the Avalonia frontend: serves as the core ViewModel
+// for the entire launcher UI, holding and coordinating all service instances
+// (downloads, authentication, instance management, network proxy, etc.),
+// managing foreground/background task execution, logging, the game
+// launch/exit lifecycle and crash report export, and driving UI refreshes
+// through the ObservableState change notification mechanism.
+// ============================================================================
+
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Net.Http;

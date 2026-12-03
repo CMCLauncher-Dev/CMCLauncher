@@ -1,3 +1,16 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口扩展（partial）：提供代理（网络）设置页面的自动化验证方法。本文件验证设置页中代理输入组、游戏下载源、代理模式以及高级网络设置（密码、主机绕
+// 过规则）的布局与交互行为。
+//
+// Main  window  (partial):  provides  automated  verification  methods  for 
+// the  proxy  (network)  settings  page.  Verifies  the  layout  and 
+// interaction  behavior  of  the  proxy  input  group,  game  download 
+// source,  proxy  mode,  and  advanced  network  settings  (password,  host 
+// bypass  rules).
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：世界备份页面部分，用于备份与恢复世界存档。
+//
+// Main  window  (partial):  the  world  backups  page,  for  backing  up  and 
+// restoring  world  saves.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：模组包导出页面部分，用于将实例导出为模组包。
+//
+// Main  window  (partial):  the  modpack  export  page,  for  exporting  an 
+// instance  as  a  modpack.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;

@@ -1,3 +1,13 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 插件宿主能力：定义平台、存储、日志与  UI  调度等宿主能力接口及日志级别枚举。
+//
+// Plugin  host  capabilities:  defines  host  capability  interfaces  such  as 
+// platform,  storage,  logging,  and  UI  dispatch,  plus  the  log  level 
+// enum.
+// ============================================================================
+
 namespace CMCLauncher.Plugin;
 
 /// <summary>宿主平台能力，通过 IPluginHost 转型获取。 Optional platform capability available by casting IPluginHost.</summary>

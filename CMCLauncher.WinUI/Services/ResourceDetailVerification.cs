@@ -1,3 +1,17 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口扩展（partial）：提供资源详情页加载行为的自动化验证方法。本文件验证资源详情页在异步请求、超时、分页、取消、导航切换等各种场景下的正确行为，
+// 确保
+// UI  响应性与数据一致性。
+//
+// Main  window  (partial):  provides  automated  verification  methods  for 
+// resource  detail  page  loading  behavior.  Verifies  correct  behavior 
+// under  async  requests,  timeouts,  pagination,  cancellation,  and 
+// navigation  switching,  ensuring  UI  responsiveness  and  data 
+// consistency.
+// ============================================================================
+
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;

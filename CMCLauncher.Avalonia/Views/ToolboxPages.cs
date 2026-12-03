@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：工具箱页面部分，聚合各类实用工具入口。
+//
+// Main  window  (partial):  the  toolbox  pages,  aggregating  entries  for 
+// various  utility  tools.
+// ============================================================================
+
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;

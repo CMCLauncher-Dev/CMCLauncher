@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：Markdown  渲染部分，将  Markdown  文本渲染为界面内容。
+//
+// Main  window  (partial):  the  Markdown  rendering  part,  rendering 
+// Markdown  text  into  UI  content.
+// ============================================================================
+
 using Markdig;
 using Markdig.Extensions.Tables;
 using Markdig.Syntax;

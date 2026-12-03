@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 动画子菜单控件：提供带动画的子菜单展开效果。
+//
+// Animated  submenu  control:  provides  an  animated  submenu  expansion 
+// effect.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;

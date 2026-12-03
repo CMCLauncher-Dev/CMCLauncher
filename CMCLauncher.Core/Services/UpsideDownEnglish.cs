@@ -1,3 +1,17 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 文字"倒置"（180°  旋转）转换：用于趣味彩蛋显示模式。转换会反转字符顺序并将每个可识别字形映射到其旋转后的  Unicode 
+// 等价字符，未识别字符保持原样，同时保护格式化标记（占位符、格式说明符、URL、换行）使其在输出中仍可用。
+//
+// Transforms  text  into  "upside-down"  (180°-rotated)  text,  for  a 
+// playful  easter-egg  display  mode.  The  transformation  reverses  the 
+// character  order  and  maps  each  recognizable  glyph  to  its  rotated 
+// Unicode  equivalent;  unrecognized  characters  are  kept  as-is,  while 
+// formatting  tokens  (placeholders,  format  specifiers,  URLs,  line 
+// breaks)  are  protected  so  they  remain  functional  in  the  output.
+// ============================================================================
+
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;

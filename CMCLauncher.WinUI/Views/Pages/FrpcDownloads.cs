@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 主窗口（partial）：frpc  下载页面部分，用于下载  frpc  可执行文件。
+//
+// Main  window  (partial):  the  frpc  downloads  page,  for  downloading  the 
+// frpc  executable.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

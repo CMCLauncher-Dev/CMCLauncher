@@ -1,3 +1,14 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 种子地图页面：输入世界种子后离线渲染生物群系分布与预测结构位置。支持版本/维度/结构类型筛选、地图平移缩放、结构搜索与跳转命令复制。
+//
+// Seed  map  page:  after  entering  a  world  seed,  offline-renders  biome 
+// distribution  and  predicted  structure  locations.  Supports 
+// version/dimension/structure  type  filtering,  map  pan/zoom,  structure 
+// search,  and  teleport  command  copying.
+// ============================================================================
+
 using System.Globalization;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;

@@ -1,3 +1,12 @@
+﻿// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Linux  测试入口程序：Linux  平台测试套件的入口。
+//
+// Linux  test  entry  point  program:  the  entry  point  for  the  Linux 
+// platform  test  suite.
+// ============================================================================
+
 using CMCLauncher;
 
 var root = Path.Combine(Path.GetTempPath(), "cmcl-linux-graphics-" + Guid.NewGuid().ToString("N"));
