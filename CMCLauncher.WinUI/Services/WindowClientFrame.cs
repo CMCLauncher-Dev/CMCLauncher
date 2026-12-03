@@ -9,6 +9,10 @@ public sealed partial class MainWindow
     const uint FrameNcCalcSize = 0x0083;
     const uint FrameNcHitTest = 0x0084;
     const uint FrameNcDestroy = 0x0082;
+    const uint FrameNcLeftButtonDown = 0x00A1;
+    const uint FrameSystemCommand = 0x0112;
+    const nuint FrameSystemMove = 0xF010;
+    const int FrameHitCaption = 2;
     const nuint FullClientSubclassId = 0x434D434C;
     FrameSubclassProc? fullClientCallback;
     bool? glassClientFrame;
@@ -38,6 +42,9 @@ public sealed partial class MainWindow
 
     [DllImport("comctl32.dll")]
     static extern nint DefSubclassProc(nint hwnd, uint message, nuint wParam, nint lParam);
+
+    [DllImport("user32.dll", EntryPoint = "DefWindowProcW")]
+    static extern nint FrameDefWindowProc(nint hwnd, uint message, nuint wParam, nint lParam);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -147,29 +154,36 @@ public sealed partial class MainWindow
             Marshal.StructureToPtr(proposed, lParam, false);
             return 0;
         }
-        var result = DefSubclassProc(hwnd, message, wParam, lParam);
+        // WinUI handles its own drag region. A caption hit supplied by this subclass
+        // also needs default Win32 processing to start the native move loop.
         if (
-            message == FrameNcHitTest
-            && (result == 1 || result == 2 || result == 11 || result == 12 || result == 14)
-            && !IsZoomed(hwnd)
+            (message == FrameNcLeftButtonDown && wParam == FrameHitCaption)
+            || (message == FrameSystemCommand && (wParam & 0xFFF0) == FrameSystemMove)
+        )
+            return FrameDefWindowProc(hwnd, message, wParam, lParam);
+
+        var result = DefSubclassProc(hwnd, message, wParam, lParam);
+        if (message != FrameNcHitTest)
+            return result;
+
+        var dpi = GetDpiForWindow(hwnd);
+        var position = lParam.ToInt64();
+        var x = unchecked((short)position);
+        var y = unchecked((short)(position >> 16));
+        if (
+            !IsZoomed(hwnd)
             && (GetWindowLong(hwnd, -16) & 0x00040000) != 0
             && FrameGetWindowRect(hwnd, out var rect)
         )
         {
-            var dpi = GetDpiForWindow(hwnd);
             var horizontal = GetSystemMetricsForDpi(32, dpi) + GetSystemMetricsForDpi(92, dpi);
             var vertical = GetSystemMetricsForDpi(33, dpi) + GetSystemMetricsForDpi(92, dpi);
-            var position = lParam.ToInt64();
-            var x = unchecked((short)position);
-            var y = unchecked((short)(position >> 16));
             var captionWidth = Math.Max(138, CaptionButtonInset.ActualWidth) * dpi / 96.0;
             if (
                 x >= rect.Right - captionWidth && x < rect.Right
                 && y >= rect.Top + 1 && y < rect.Top + CaptionButtonInset.Height * dpi / 96.0
             )
                 return 1;
-            if (result != 1 && result != 2)
-                return result;
             var hit = FrameResizeHit(
                 rect,
                 x,
@@ -177,8 +191,23 @@ public sealed partial class MainWindow
                 horizontal,
                 vertical
             );
-            if (hit != 0)
+            if (hit != 0 && (result == 1 || result == FrameHitCaption))
                 return hit;
+        }
+
+        // The drag region starts at the client origin. Resolve its native hit test
+        // independently of the translucent XAML background and keep buttons in the client area.
+        var origin = new FramePoint();
+        if (FrameClientToScreen(hwnd, ref origin))
+        {
+            var clientX = x - origin.X;
+            var clientY = y - origin.Y;
+            if (
+                clientX >= 0 && clientX < TitleDragRegion.ActualWidth * dpi / 96.0
+                && clientY >= 0 && clientY < TitleDragRegion.ActualHeight * dpi / 96.0
+                && (result == -1 || result == 0 || result == 1)
+            )
+                return FrameHitCaption;
         }
         return result;
     }

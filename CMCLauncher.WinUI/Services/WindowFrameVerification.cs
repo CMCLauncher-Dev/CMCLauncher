@@ -114,13 +114,22 @@ public sealed partial class MainWindow
         var settings = store.Config.Settings;
         var savedGlass = settings.MicaEffect;
         var savedBlur = settings.GlassBackgroundBlur;
+        var savedOpacity = settings.GlassOpacityPercent;
+        var savedBackground = settings.CustomBackground;
         try
         {
+            settings.GlassOpacityPercent = 0;
             object? stableBackdrop = null;
             // 反复切换玻璃背景，验证合成器路径稳定
-            foreach (var glass in new[] { false, true, false, true, false })
+            foreach (var (glass, customBackground) in new[]
+            {
+                (false, false), (true, false), (false, true), (true, true), (false, false)
+            })
             {
                 settings.MicaEffect = glass;
+                settings.CustomBackground = customBackground
+                    ? Path.Combine(AppContext.BaseDirectory, "assets", "cmc-logo.png")
+                    : "";
                 // 背景模糊由系统材质接管后会改变合成器路径，验证窗口骨架时
                 // 保持纯透明路径，确保该断言覆盖 compositor 本身的稳定性。
                 settings.GlassBackgroundBlur = false;
@@ -158,6 +167,13 @@ public sealed partial class MainWindow
                     );
                 // 自定义标题栏按钮布局：32-DIP 高度，对齐顶部和右边缘
                 CustomTitleBar.UpdateLayout();
+                var titleY = window.Top + (int)Math.Round(24 * GetDpiForWindow(hwnd) / 96.0);
+                var titlePoint = (nint)((long)(ushort)centerX | ((long)(ushort)titleY << 16));
+                check(
+                    (backgroundBrush.ImageSource != null) == customBackground
+                        && FrameSendMessage(hwnd, FrameNcHitTest, 0, titlePoint) == FrameHitCaption,
+                    $"the title bar receives native drag input with glass={glass}, custom background={customBackground}"
+                );
                 var closeEdge = CaptionClose.TransformToVisual(CustomTitleBar).TransformPoint(
                     new Windows.Foundation.Point(CaptionClose.ActualWidth, 0)
                 );
@@ -253,6 +269,8 @@ public sealed partial class MainWindow
             // 恢复验证前的玻璃/模糊设置
             settings.GlassBackgroundBlur = savedBlur;
             settings.MicaEffect = savedGlass;
+            settings.GlassOpacityPercent = savedOpacity;
+            settings.CustomBackground = savedBackground;
             var verifying = Verifying;
             try
             {
