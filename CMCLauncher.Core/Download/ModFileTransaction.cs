@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// MOD 文件事务：负责 MOD 安装/更新时的文件替换事务，包括已安装 MOD 的
+// 枚举、语义化版本比较、带回滚机制的原子提交（失败时恢复原文件），
+// 以及将旧文件移入回收站。
+//
+// Mod file transaction: handles file replacement transactions during mod
+// installation/updates, including enumeration of installed mods, semantic
+// version comparison, atomic commit with rollback (restoring original files
+// on failure), and moving old files to the trash.
+// ============================================================================
+
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CMCLauncher.Platform;

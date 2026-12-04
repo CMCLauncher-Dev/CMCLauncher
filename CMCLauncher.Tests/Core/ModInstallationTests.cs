@@ -1,3 +1,14 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// MOD 安装测试：使用模拟的 Modrinth API 与本地文件，验证 MOD 安装、
+// 依赖复用、依赖升级替换、更新回收以及提交失败回滚等场景的正确性。
+//
+// Mod installation tests: uses a mocked Modrinth API and local files to
+// verify the correctness of mod installation, dependency reuse, dependency
+// upgrade replacement, update recycling, and rollback on commit failure.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;

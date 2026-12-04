@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 插件更新日志提取：从插件的 Markdown 更新日志中按版本标题切分章节，
+// 并根据目标版本与已安装版本筛选出本次更新涉及的新增内容，
+// 用于在插件更新时向用户展示相关变更说明。
+//
+// Plugin changelog extraction: splits a plugin's Markdown changelog into
+// sections by version headings, and selects the entries relevant to the
+// current update based on the target and installed versions, so the user
+// can see the applicable changes when a plugin is updated.
+// ============================================================================
+
 using System.Text.RegularExpressions;
 
 namespace CMCLauncher.Plugins;

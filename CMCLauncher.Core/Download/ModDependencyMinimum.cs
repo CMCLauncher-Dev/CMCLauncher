@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// MOD 依赖最低版本要求：从 MOD 元数据（quilt.mod.json、fabric.mod.json、
+// Forge/NeoForge mods.toml）中解析出依赖的最低版本约束，并提供版本比较、
+// 升级判定与依赖文件校验能力。
+//
+// Mod dependency minimum requirements: parses minimum version constraints
+// for dependencies from mod metadata (quilt.mod.json, fabric.mod.json,
+// Forge/NeoForge mods.toml), and provides version comparison, upgrade
+// detection, and dependency file validation.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
