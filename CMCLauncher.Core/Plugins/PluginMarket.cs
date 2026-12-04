@@ -127,12 +127,13 @@ public sealed class PluginHostContext(
     public async ValueTask<string?> PickSaveFileAsync(string suggestedFileName, string extension,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(suggestedFileName);
+        if (string.IsNullOrWhiteSpace(suggestedFileName))
+            throw new ArgumentException("Expected a non-blank file name.", nameof(suggestedFileName));
         if (suggestedFileName is "." or ".." || suggestedFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             suggestedFileName.IndexOfAny(['/', '\\']) >= 0 || suggestedFileName.Any(char.IsControl))
             throw new ArgumentException("Expected a file name without directory components.", nameof(suggestedFileName));
         if (string.IsNullOrEmpty(extension) || extension.Length < 2 || extension[0] != '.' ||
-            extension.Skip(1).Any(character => !char.IsAsciiLetterOrDigit(character)))
+            extension.Skip(1).Any(character => !(character is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9')))
             throw new ArgumentException("Expected a dot followed by ASCII letters or digits.", nameof(extension));
         var pick = pickSaveFile ?? throw new InvalidOperationException("The host save file picker is unavailable.");
         Task<string?>? operation = null;
@@ -146,7 +147,8 @@ public sealed class PluginHostContext(
     public async ValueTask<string?> ReadLatestGameLogAsync(string instanceId, int maxCharacters = 32_000,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        if (string.IsNullOrWhiteSpace(instanceId))
+            throw new ArgumentException("Expected a non-blank instance ID.", nameof(instanceId));
         if (maxCharacters is < 1 or > 32_000)
             throw new ArgumentOutOfRangeException(nameof(maxCharacters));
         var instances = launcherStore ?? throw new InvalidOperationException("The host instance list is unavailable.");
