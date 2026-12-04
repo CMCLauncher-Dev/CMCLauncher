@@ -36,6 +36,13 @@ public interface IPluginStorage
     string CacheDirectory { get; }
 }
 
+/// <summary>Access to the JSON configuration stored beside the plugin DLL.</summary>
+public interface IPluginConfiguration
+{
+    /// <summary>The absolute path to config.json for this running version of the plugin.</summary>
+    string ConfigurationFilePath { get; }
+}
+
 /// <summary>支持严重级别及异常信息的插件日志。 Plugin logging with severity levels and optional exception details.</summary>
 public interface IPluginLogger
 {

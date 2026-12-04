@@ -113,8 +113,12 @@ internal static class PluginTests
         await market.RefreshAsync(ct);
         await market.InstallAsync(detail, release, null, ct);
         var installed = store.Installed.Single();
+        var legacyConfig = Path.Combine(store.InstallDirectory(installed), "config.json");
+        File.Delete(legacyConfig); // Simulate an installed plugin from an older host.
         await using (var lease = await market.OpenAsync(installed.Manifest.Id, ct))
             Check(lease.Control?.ToString() == "Fixture page", "Plugin DLL uses the shared API and isolated dependency state");
+        Check(File.ReadAllText(legacyConfig) == "{}", "Existing plugin receives config.json on open");
+        await File.WriteAllTextAsync(legacyConfig, """{"keep":"legacy"}""", ct);
         var log = Path.Combine(store.DataDirectory("fixture"), "lifecycle.txt");
         Check(File.ReadAllLines(log).TakeLast(8).SequenceEqual(new[]
             {
@@ -155,7 +159,9 @@ internal static class PluginTests
         var restart = new PluginMarket<object>(nextStore, plugin => new PluginHostContext(plugin, nextStore,
             () => "en_us", () => "light", () => { }, _ => { }, (_, _, _) => ValueTask.FromResult(true)));
         await restart.InitializeAsync(ct);
-        Check(nextStore.Installed.Single().Manifest.Version == "1.0.0", "Failed plugin update rolls back on startup");
+        Check(nextStore.Installed.Single().Manifest.Version == "1.0.0" &&
+            File.ReadAllText(legacyConfig) == """{"keep":"legacy"}""",
+            "Failed plugin update rolls back the DLL and preserves the configuration");
         market = restart;
         store = nextStore;
         installed = store.Installed.Single();
@@ -236,9 +242,9 @@ internal static class PluginTests
         await direct.InstallAsync(directDetail, directRelease, null, ct);
         var directPath = Path.Combine(root, "direct", "plugins", "FixturePlugin");
         Check(direct.InstallDirectory(direct.Installed.Single()) == directPath &&
-            Directory.GetFiles(directPath).Select(Path.GetFileName).Order().SequenceEqual(new[] { entry.Assembly, "info.json" }) &&
+            Directory.GetFiles(directPath).Select(Path.GetFileName).ToHashSet().SetEquals([entry.Assembly, "config.json", "info.json"]) &&
             File.Exists(Path.Combine(root, "direct", "plugins", "index.json")),
-            "Direct install uses the repository directory, info.json and one DLL");
+            "Direct install places config.json and info.json beside the DLL");
         // 验证旧宿主接口可发现新增的可选能力。 Verify optional capabilities are available through the original host interface.
         Action? queued = null;
         CMCLauncher.Plugin.IPluginHost host = new PluginHostContext(direct.Installed.Single(), direct,
@@ -247,6 +253,11 @@ internal static class PluginTests
         Check(host is CMCLauncher.Plugin.IPluginPlatform platform && platform.UiFramework == "avalonia" &&
             platform.ApiVersion == "0.1" && platform.ProcessArchitecture == "x64" && platform.OperatingSystem == "windows",
             "Plugin host exposes platform identifiers");
+        var pluginConfig = (CMCLauncher.Plugin.IPluginConfiguration)host;
+        var directConfig = Path.Combine(directPath, "config.json");
+        Check(pluginConfig.ConfigurationFilePath == directConfig && File.ReadAllText(directConfig) == "{}",
+            "Plugin configuration interface exposes its initialized local JSON file");
+        await File.WriteAllTextAsync(directConfig, """{"theme":"dark"}""", ct);
         var storage = (CMCLauncher.Plugin.IPluginStorage)host;
         Check(Directory.Exists(storage.ConfigurationDirectory) && Directory.Exists(storage.CacheDirectory) &&
             Path.GetDirectoryName(storage.CacheDirectory) == host.DataDirectory,
@@ -318,9 +329,21 @@ internal static class PluginTests
         await direct.InstallAsync(updateDetail, environment.Select(updateDetail, "alpha")!, null, ct);
         Check((await direct.ReadManifestAsync(directPath, ct)).Version == nextVersion &&
             direct.Installed.Single().Previous is { Archived: true }, "Direct updates retain the previous DLL outside the active directory");
+        var stagedPlugin = direct.Installed.Single();
+        var previousConfig = Path.Combine(direct.InstallDirectory(stagedPlugin.Previous!), "config.json");
+        Check(pluginConfig.ConfigurationFilePath == previousConfig &&
+            File.ReadAllText(directConfig) == """{"theme":"dark"}""",
+            "A staged update copies preferences and the previous version points to its own config");
+        await File.WriteAllTextAsync(previousConfig, """{"theme":"light"}""", ct);
+        await direct.PrepareConfigurationAsync(stagedPlugin, ct);
+        Check(File.ReadAllText(directConfig) == """{"theme":"light"}""",
+            "Activation picks up settings changed while restart was pending");
         await direct.ChangeAsync("fixture", current => current.Previous, ct);
         Check((await direct.ReadManifestAsync(directPath, ct)).Version == directInfo.Version &&
             direct.Installed.Single().Previous is null, "Direct rollback restores the original info.json and DLL");
+        Check(pluginConfig.ConfigurationFilePath == directConfig &&
+            File.ReadAllText(directConfig) == """{"theme":"light"}""",
+            "Rollback restores the previous version and its config");
         var toolbox = new PluginMarket<object>(direct, _ => throw new InvalidOperationException("Toolbox enumeration must not load plugins"));
         Check(toolbox.Tools.Single().Manifest.Id == "fixture", "Installed direct preview appears in the toolbox on the stable market channel");
         var reopenedStore = new PluginStore(Path.Combine(root, "direct"), http, environment);

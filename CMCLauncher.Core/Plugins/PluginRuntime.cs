@@ -65,6 +65,7 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
                 (dependency.MaxVersion is { } max && new SemVersion(installed.Manifest.Version).CompareTo(new(max)) > 0))
                 throw new InvalidOperationException($"Missing compatible dependency: {dependency.Id}");
         }
+        await store.PrepareConfigurationAsync(plugin, token);
         var entry = store.GetEntry(manifest);
         var path = Path.GetFullPath(Path.Combine(directory, entry.Assembly));
         var scope = new LoadScope(path);

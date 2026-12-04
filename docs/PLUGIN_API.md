@@ -14,6 +14,10 @@
 
 Hosts also expose the optional `IPluginPlatform`, `IPluginStorage`, `IPluginLogger` and `IPluginUiDispatcher` capabilities. Plugins can detect support with type checks such as `host is IPluginStorage storage`. Older hosts continue to support the original interfaces.
 
+插件可通过可选接口 `IPluginConfiguration.ConfigurationFilePath` 获取 DLL 同目录的 `config.json` 路径。安装新插件时，宿主会创建空 JSON 对象，或保留安装包自带的配置。此前安装的插件会在下次打开时补齐。更新时会复制旧版配置，实际启用新版前再同步一次，以保留等待重启期间的编辑。回滚会恢复旧版及其配置。原有 `IPluginStorage.ConfigurationDirectory` 继续可用。
+
+The optional `IPluginConfiguration.ConfigurationFilePath` points to `config.json` next to the entry DLL. The host creates it at install time, or on the first subsequent open for existing plugins. Updates carry over configuration from the running version, including changes made while a restart is pending. Rollback restores the previous version and its configuration. Existing `IPluginStorage.ConfigurationDirectory` paths remain available.
+
 `IPluginClipboard` 复制文本，`IPluginFilePicker` 返回用户选中的本地路径，`IPluginInstances` 返回实例摘要快照。文件选择器在用户关闭系统对话框后处理调用取消。
 
 `IPluginClipboard` copies text, `IPluginFilePicker` returns the local path selected by the user, and `IPluginInstances` returns a snapshot of instance summaries. The file picker observes cancellation after the native dialog closes.

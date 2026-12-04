@@ -91,6 +91,55 @@ public sealed class PluginStore
         return plugin.Archived ? Path.Combine(root, ".rollback", PluginFiles.Id(plugin.Folder)) : Path.Combine(root, name);
     }
 
+    private const string ConfigurationFileName = "config.json";
+
+    internal string ConfigurationFilePath(InstalledPlugin plugin)
+    {
+        var installedVersion = installed.FirstOrDefault(item => item.Manifest.Id == plugin.Manifest.Id);
+        var version = installedVersion?.Folder == plugin.Folder ? installedVersion :
+            installedVersion?.Previous is { } previous && previous.Folder == plugin.Folder ? previous : plugin;
+        return Path.Combine(InstallDirectory(version), ConfigurationFileName);
+    }
+
+    internal async Task PrepareConfigurationAsync(InstalledPlugin plugin, CancellationToken token)
+    {
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await PrepareConfigurationFileAsync(ConfigurationFilePath(plugin), plugin.Previous, token).ConfigureAwait(false);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task PrepareConfigurationFileAsync(string path, InstalledPlugin? previous, CancellationToken token)
+    {
+        var source = previous is null ? null : ConfigurationFilePath(previous);
+        if (source is not null && File.Exists(source))
+        {
+            // The previous version may still be used before restart. Copy its latest
+            // configuration into the new directory before loading the new DLL.
+            var temporary = path + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true))
+                await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, 81920, useAsync: true))
+                {
+                    await input.CopyToAsync(output, token).ConfigureAwait(false);
+                    output.Flush(flushToDisk: true);
+                }
+                token.ThrowIfCancellationRequested();
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally { File.Delete(temporary); }
+        }
+        else if (!File.Exists(path))
+        {
+            await PluginFiles.WriteAsync(path, new Dictionary<string, object>(), token).ConfigureAwait(false);
+        }
+    }
+
     private void ValidateRecord(InstalledPlugin plugin)
     {
         if (plugin?.Manifest is null || !Guid.TryParseExact(plugin.Folder, "N", out _) ||
@@ -188,6 +237,7 @@ public sealed class PluginStore
                 DirectoryName = package.DirectInfo is null ? null :
                     package.DirectoryName ?? throw new InvalidDataException("Missing direct plugin directory")
             };
+            await PrepareConfigurationFileAsync(Path.Combine(content, ConfigurationFileName), old, token).ConfigureAwait(false);
             var target = InstallDirectory(next);
             if (next.DirectoryName is not null && old?.DirectoryName is not null)
             {

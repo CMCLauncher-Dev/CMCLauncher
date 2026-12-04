@@ -31,7 +31,7 @@ public sealed class PluginHostContext(
     Func<string, Task>? copyText = null, Func<Task<string?>>? pickFile = null, Store? launcherStore = null,
     Func<string, string, Task<string?>>? pickSaveFile = null)
     : IPluginHost, IPluginPlatform, IPluginStorage, IPluginLogger, IPluginUiDispatcher,
-        IPluginClipboard, IPluginFilePicker, IPluginInstances, IPluginSaveFilePicker, IPluginGameLogs
+        IPluginClipboard, IPluginFilePicker, IPluginInstances, IPluginSaveFilePicker, IPluginGameLogs, IPluginConfiguration
 {
     // 插件 ID。/ The plugin ID.
     public string PluginId => plugin.Manifest.Id;
@@ -77,6 +77,9 @@ public sealed class PluginHostContext(
     // Configuration directory (created if it does not exist).
     /// <inheritdoc />
     public string ConfigurationDirectory => Directory.CreateDirectory(Path.Combine(DataDirectory, "config")).FullName;
+    /// <inheritdoc />
+    public string ConfigurationFilePath => store.ConfigurationFilePath(plugin);
+
     // 缓存目录（不存在时自动创建）。
     // Cache directory (created if it does not exist).
     /// <inheritdoc />
