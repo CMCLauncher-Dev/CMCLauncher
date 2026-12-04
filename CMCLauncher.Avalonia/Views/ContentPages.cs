@@ -750,14 +750,15 @@ public sealed partial class MainWindow
                                             captured.Version,
                                             token,
                                             CurseForgeCommunityService.IsProject(captured.Project)
-                                                ? (temporary, inner) =>
+                                                ? (temporary, retire, inner) =>
                                                     session.CurseForge.InstallContent(
                                                         temporary,
                                                         captured.Project,
                                                         captured.Version,
                                                         "mod",
                                                         null,
-                                                        inner
+                                                        inner,
+                                                        retire
                                                     )
                                                 : null
                                         );
@@ -765,7 +766,7 @@ public sealed partial class MainWindow
                                     }
                                 );
                                 if (completed)
-                                    status.Text = Ui("Updated. Old files are in mod-backups.");
+                                    status.Text = Ui("Updated. Old files were moved to the recycle bin.");
                             }
                         );
                         // Disable the button after a successful update.

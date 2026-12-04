@@ -427,7 +427,7 @@
               x:Name="PageSurface"
               Grid.Column="1"
               Padding="34,16,34,20"
-              RowDefinitions="Auto,* ,Auto"
+              RowDefinitions="Auto,* ,Auto,Auto"
             >
               <Grid
                 x:Name="PageHeader"
@@ -514,6 +514,12 @@
                 IsHitTestVisible="False"
                 IsTabStop="False"
                 AutomationProperties.AccessibilityView="Raw"
+                Visibility="Collapsed"
+              />
+              <ContentControl
+                x:Name="ModSelectionFooter"
+                Grid.Row="3"
+                HorizontalContentAlignment="Stretch"
                 Visibility="Collapsed"
               />
               <StackPanel

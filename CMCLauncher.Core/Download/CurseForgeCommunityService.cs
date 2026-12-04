@@ -651,7 +651,8 @@ public sealed class CurseForgeCommunityService : IDisposable
         string version,
         string type,
         string? world,
-        CancellationToken ct
+        CancellationToken ct,
+        Func<string, string, Task>? retire = null
     )
     {
         if (type == "mod" && ContentManager.ModInstallUnsupportedReason(instance) is { } reason)
@@ -670,33 +671,43 @@ public sealed class CurseForgeCommunityService : IDisposable
         )
             throw new InvalidOperationException("Select a valid target world for the data pack.");
         var stage = Store.SafePath(store.Library, "curseforge-stage/" + Guid.NewGuid());
-        Directory.CreateDirectory(stage);
-        var visited = new HashSet<int>();
+        var visited = new HashSet<(int Project, int File)>();
         var pending = new List<string>();
-        var installed =
-            type == "mod"
-                ? ContentManager
-                    .List(store.GameDirectory(instance), "mod")
-                    .SelectMany(m =>
-                        ContentManager.ModIds(
-                            ContentManager.Locate(
-                                store.GameDirectory(instance),
-                                "mod",
-                                null,
-                                m.File
-                            )
-                        )
-                    )
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase)
-                : [];
-        var stagedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var game = store.GameDirectory(instance);
+        var modRoot = ContentManager.Folder(game, "mod");
+        var records = type == "mod"
+            ? await ModrinthService.ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct)
+            : new JsonArray();
+        var installed = type == "mod" ? ModFileTransaction.ReadInstalled(game) : [];
+        var mods = new Dictionary<int, (int File, string Source, string Target,
+            HashSet<string> Ids, ModFileTransaction.Installed[] Replaced)>();
+        var rootProject = Number(project);
+        ModFileTransaction.Installed[] Tracked(int id) => installed.Where(mod =>
+            records.Items().Any(record => record.S("project") == Id(id) && mod.MatchesRecord(record))
+        ).ToArray();
         // 递归访问依赖：去重、限制数量、校验类型与兼容性、下载文件。
         // Recursively visits dependencies: deduplicates, limits the count,
         // validates type and compatibility, and downloads files.
-        async Task Visit(int projectId, int fileId, bool root)
+        async Task Visit(int projectId, int fileId, bool root, bool pinned = false,
+            IReadOnlyList<ModDependencyMinimum>? minimums = null)
         {
-            if (!visited.Add(projectId))
+            minimums ??= [];
+            if (!root && (projectId == rootProject
+                || mods.TryGetValue(projectId, out var staged) && (!pinned || staged.File >= fileId)))
                 return;
+            if (!visited.Add((projectId, fileId)))
+                return;
+            var tracked = Tracked(projectId);
+            if (tracked.Length > 0)
+            {
+                if (root)
+                    throw new InvalidOperationException("This mod is already installed or disabled.");
+                if (tracked.Any(mod => !ModDependencyMinimum.RequiresUpgrade(minimums, mod)
+                    && (!pinned || records.Items().Any(record =>
+                        record.S("project") == Id(projectId) && mod.MatchesRecord(record)
+                        && record.S("version") == Id(fileId)))))
+                    return;
+            }
             if (visited.Count > 100)
                 throw new InvalidDataException("Too many CurseForge dependencies.");
             var file = await File(projectId, fileId, ct);
@@ -713,31 +724,6 @@ public sealed class CurseForgeCommunityService : IDisposable
                 throw new InvalidOperationException(
                     "The selected CurseForge file is incompatible with the game version or loader."
                 );
-            if (type == "mod")
-                foreach (
-                    var dep in file["dependencies"].Items().Where(d => d.Int("relationType") == 3)
-                )
-                {
-                    var depId = dep.Int("modId");
-                    var response = await Query(
-                        $"mods/{depId}/files?gameVersion={Uri.EscapeDataString(instance.GameVersion)}&modLoaderType={Loader(instance.Loader)}&pageSize=50",
-                        ct
-                    );
-                    var candidate =
-                        response["data"]
-                            .Items()
-                            .FirstOrDefault(f =>
-                                f.S("isAvailable") == "true"
-                                && f.S("isEarlyAccessContent") != "true"
-                                && f.S("isServerPack") != "true"
-                                && Version(f).GameVersions.Contains(instance.GameVersion)
-                                && Version(f).Loaders.Contains(instance.Loader)
-                            )
-                        ?? throw new InvalidOperationException(
-                            "A compatible required CurseForge dependency is unavailable."
-                        );
-                    await Visit(depId, candidate.Int("id"), false);
-                }
             var name = FileName(file);
             if (
                 !(
@@ -747,35 +733,87 @@ public sealed class CurseForgeCommunityService : IDisposable
                 )
             )
                 throw new InvalidDataException("Unexpected CurseForge file extension.");
-            var target = Store.SafePath(stage, name);
+            var target = Store.SafePath(stage, Guid.NewGuid().ToString("N") + "/" + name);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             await DownloadFile(projectId, fileId, target, ct);
             if (type == "mod")
             {
                 var ids = ContentManager.ModIds(target);
-                if (ids.Overlaps(installed))
+                var replaced = installed.Where(mod => tracked.Contains(mod) || mod.Ids.Overlaps(ids)).ToArray();
+                if (replaced.Length > 0)
                 {
                     if (root)
                         throw new InvalidOperationException(
                             "This mod is already installed or disabled."
                         );
-                    System.IO.File.Delete(target);
-                    return;
+                    var required = pinned ? ContentManager.Inspect(target, "mod").Version : "";
+                    if (replaced.Any(mod =>
+                        !(pinned && ModFileTransaction.IsNewer(required, ContentManager.Inspect(mod.Path, "mod").Version))
+                        && !ModDependencyMinimum.RequiresUpgrade(minimums, mod)))
+                        return;
+                    if (replaced.Any(mod => !mod.Ids.IsSubsetOf(ids)))
+                        throw new InvalidDataException("The required update would remove another installed mod identity.");
                 }
-                if (ids.Overlaps(stagedIds))
+                ModDependencyMinimum.Validate(minimums, ids, target);
+                var destination = Store.SafePath(replaced.Length > 0 && replaced.All(mod => !mod.Enabled)
+                    ? modRoot + ".craft-disabled" : modRoot, name);
+                if (mods.Any(item => item.Key != projectId &&
+                    (item.Value.Ids.Overlaps(ids) || JavaManager.PathComparer.Equals(item.Value.Target, destination))))
                     throw new InvalidDataException(
                         "Duplicate mod identities in CurseForge dependencies."
                     );
-                stagedIds.UnionWith(ids);
+                mods[projectId] = (fileId, target, destination, ids, replaced);
+                var requiredMinimums = ModDependencyMinimum.Read(target, instance.Loader);
+                foreach (var dep in file["dependencies"].Items().Where(d => d.Int("relationType") == 3))
+                {
+                    var depId = dep.Int("modId");
+                    var requiredFile = dep.Int("fileId");
+                    if (requiredFile > 0)
+                    {
+                        await Visit(depId, requiredFile, false, pinned: true, minimums: requiredMinimums);
+                        continue;
+                    }
+                    if (depId == rootProject || mods.ContainsKey(depId)
+                        || Tracked(depId).Any(mod => !ModDependencyMinimum.RequiresUpgrade(requiredMinimums, mod)))
+                        continue;
+                    var response = await Query(
+                        $"mods/{depId}/files?gameVersion={Uri.EscapeDataString(instance.GameVersion)}&modLoaderType={Loader(instance.Loader)}&pageSize=50",
+                        ct);
+                    var candidate = response["data"].Items().FirstOrDefault(f =>
+                        f.S("isAvailable") == "true" && f.S("isEarlyAccessContent") != "true"
+                        && f.S("isServerPack") != "true"
+                        && Version(f).GameVersions.Contains(instance.GameVersion)
+                        && Version(f).Loaders.Contains(instance.Loader))
+                        ?? throw new InvalidOperationException("A compatible required CurseForge dependency is unavailable.");
+                    await Visit(depId, candidate.Int("id"), false, minimums: requiredMinimums);
+                }
+                return;
             }
             pending.Add(target);
         }
+        Directory.CreateDirectory(stage);
         try
         {
-            await Visit(Number(project), Number(version), true);
+            await Visit(rootProject, Number(version), true);
             ct.ThrowIfCancellationRequested();
-            var rootMetadata =
-                type == "mod" ? await File(Number(project), Number(version), ct) : null;
-            if (type == "world")
+            if (type == "mod")
+            {
+                var replaced = mods.Values.SelectMany(mod => mod.Replaced).Distinct().ToArray();
+                var projects = mods.Keys.Select(Id).ToHashSet(StringComparer.Ordinal);
+                var updated = new JsonArray(records.Items()
+                    .Where(record => !projects.Contains(record.S("project")) && !replaced.Any(mod => mod.MatchesRecord(record)))
+                    .Select(record => record.DeepClone()).ToArray());
+                foreach (var (id, mod) in mods)
+                    updated.Add(new JsonObject
+                    {
+                        ["project"] = Id(id),
+                        ["version"] = Id(mod.File),
+                        ["file"] = Path.GetFileName(mod.Target),
+                    });
+                await ModFileTransaction.Commit(game, mods.Values.Select(mod => (mod.Source, mod.Target)),
+                    replaced.Select(mod => mod.Path), updated, ct, retire ?? ModFileTransaction.Recycle);
+            }
+            else if (type == "world")
             {
                 var archive = pending.Single();
                 using var zip = System.IO.Compression.ZipFile.OpenRead(archive);
@@ -808,23 +846,6 @@ public sealed class CurseForgeCommunityService : IDisposable
             }
             else
                 ContentManager.Import(store.GameDirectory(instance), type, world, pending);
-            if (type == "mod")
-            {
-                var recordFile = Path.Combine(
-                    store.GameDirectory(instance),
-                    ".craft-mods-native.json"
-                );
-                var records = await ModrinthService.ReadModRecords(recordFile, ct);
-                records.Add(
-                    new JsonObject
-                    {
-                        ["project"] = project,
-                        ["version"] = version,
-                        ["file"] = FileName(rootMetadata!),
-                    }
-                );
-                await Store.AtomicJson(recordFile, records);
-            }
         }
         finally
         {

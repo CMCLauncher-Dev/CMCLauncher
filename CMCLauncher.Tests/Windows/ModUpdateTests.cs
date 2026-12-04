@@ -12,9 +12,20 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using CMCLauncher;
+using CMCLauncher.Platform;
 
 static class ModUpdateTests
 {
+    sealed class TestTrash(string directory) : LauncherPlatform
+    {
+        public override Task MoveToTrash(string path)
+        {
+            Directory.CreateDirectory(directory);
+            File.Move(path, Path.Combine(directory, Path.GetFileName(path)));
+            return Task.CompletedTask;
+        }
+    }
+
     sealed class Handler(byte[] jar) : HttpMessageHandler
     {
         public bool BadHash;
@@ -117,18 +128,21 @@ static class ModUpdateTests
         }
         if (!File.Exists(old))
             throw new Exception("Cancellation removed the installed mod");
-        await mods.UpdateMod(instance, "old.jar", "fixture", "new", default);
+        var trash = Path.Combine(root, "trash");
+        var platform = LauncherPlatform.Current;
+        try
+        {
+            LauncherPlatform.Current = new TestTrash(trash);
+            await mods.UpdateMod(instance, "old.jar", "fixture", "new", default);
+        }
+        finally
+        {
+            LauncherPlatform.Current = platform;
+        }
         if (File.Exists(old) || !File.Exists(Path.Combine(folder, "updated.jar")))
             throw new Exception("Update did not replace root mod");
-        if (
-            !Directory
-                .GetFiles(
-                    Path.Combine(instance.Directory, "mod-backups"),
-                    "old.jar",
-                    SearchOption.AllDirectories
-                )
-                .Any()
-        )
-            throw new Exception("Old mod backup missing");
+        if (await File.ReadAllTextAsync(Path.Combine(trash, "old.jar")) != "old-file"
+            || Directory.Exists(Path.Combine(instance.Directory, "mod-backups")))
+            throw new Exception("The old mod was not recycled");
     }
 }

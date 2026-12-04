@@ -12,7 +12,9 @@ using System.Text.Json.Nodes;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -24,6 +26,26 @@ namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
+    enum ModStatusFilter { All, Updates, Disabled }
+    ModStatusFilter modStatusFilter;
+
+    Button ModIconAction(string label, Symbol symbol, Func<object, RoutedEventArgs, Task> click)
+    {
+        var button = Action(label, click, personalizeOnLoad: false);
+        button.Content = new Viewbox
+        {
+            Width = 16,
+            Height = 16,
+            Child = new SymbolIcon(symbol),
+        };
+        button.MinWidth = 34;
+        button.MinHeight = 30;
+        button.Padding = new Thickness(6, 3, 6, 3);
+        AutomationProperties.SetName(button, Ui(label));
+        ToolTipService.SetToolTip(button, Ui(label));
+        return button;
+    }
+
     // 先建好页面，再逐项识别内容，让较大的 Mod 目录也能逐步显示结果。
     Task Manage(string contentType)
     {
@@ -40,6 +62,7 @@ public sealed partial class MainWindow
         var instance = selected;
         var gameDir = store.GameDirectory(instance);
         var version = renderVersion;
+        var isMod = contentType == "mod";
         if (
             contentType == "mod"
             && ContentManager.ModInstallUnsupportedReason(instance) is { } unsupported
@@ -73,7 +96,15 @@ public sealed partial class MainWindow
         }
         ComboBox? modCategory = null;
         TextBox? modSearch = null;
-        if (contentType == "mod")
+        var modRows = new List<(ContentItem Item, Grid Card, ToggleButton Selection, Button Update)>();
+        var updates = new Dictionary<string, ModUpdate>(StringComparer.OrdinalIgnoreCase);
+        if (isMod && !modUpdatesByDirectory.TryAdd(gameDir, updates))
+            updates = modUpdatesByDirectory[gameDir];
+        var loading = Text(isMod ? "Loading mods…" : "正在加载内容，识别结果将逐步显示…", 12);
+        var contentRows = new StackPanel { Spacing = 6 };
+        Action refreshSelection = () => { };
+        var changingSelection = false;
+        if (isMod)
         {
             var filterIds = new[]
             {
@@ -114,7 +145,7 @@ public sealed partial class MainWindow
                 if (modCategory.SelectedIndex >= 0)
                 {
                     modFilter = filterIds[modCategory.SelectedIndex];
-                    Render();
+                    RefreshModRows();
                 }
             };
             modSearch = new TextBox
@@ -128,7 +159,7 @@ public sealed partial class MainWindow
                 if (e.Key == Windows.System.VirtualKey.Enter)
                 {
                     modQuery = modSearch.Text.Trim();
-                    Render();
+                    RefreshModRows();
                 }
             };
             var filters = new Grid { ColumnSpacing = 8 };
@@ -224,17 +255,214 @@ public sealed partial class MainWindow
         var refresh = Action("刷新", (_, _) => Render());
         refresh.MinWidth = 52;
         actions.Children.Add(refresh);
-        if (contentType == "mod")
+        if (isMod)
+        {
             actions.Children.Add(
-                Action("Check mod updates", async (_, _) => await CheckModUpdates(instance))
+                Action("Check mod updates", async (_, _) =>
+                {
+                    await CheckModUpdates(instance, updates);
+                    if (version == renderVersion)
+                        RefreshModRows();
+                })
             );
+            var status = new BelowComboBox
+            {
+                ItemsSource = new[] { Ui("All"), Ui("Has updates"), Ui("Disabled") },
+                SelectedIndex = (int)modStatusFilter,
+                VerticalAlignment = VerticalAlignment.Center,
+                MinWidth = 96,
+            };
+            AutomationProperties.SetName(status, Ui("Filter"));
+            status.SelectionChanged += (_, _) =>
+            {
+                if (status.SelectedIndex < 0)
+                    return;
+                modStatusFilter = (ModStatusFilter)status.SelectedIndex;
+                RefreshModRows();
+            };
+            actions.Children.Add(status);
+            BuildSelectionFooter();
+        }
         PageBody.Children.Add(actions);
-        var loading = Text("正在加载内容，识别结果将逐步显示…", 12);
-        var contentRows = new StackPanel { Spacing = 6 };
         PageBody.Children.Add(loading);
         PageBody.Children.Add(contentRows);
         contentLoad = LoadContent();
         return Task.CompletedTask;
+
+        bool MatchesMod(ContentItem item, bool hasUpdate) =>
+            (modStatusFilter switch
+            {
+                ModStatusFilter.Updates => hasUpdate,
+                ModStatusFilter.Disabled => !item.Enabled,
+                _ => true,
+            })
+            && (modFilter switch
+            {
+                "已识别" => item.Recognized,
+                "未识别" => !item.Recognized,
+                "全部 Mods" => true,
+                _ => item.Loader.Equals(modFilter, StringComparison.OrdinalIgnoreCase),
+            })
+            && (modQuery.Length == 0
+                || item.Name.Contains(modQuery, StringComparison.OrdinalIgnoreCase)
+                || item.Version.Contains(modQuery, StringComparison.OrdinalIgnoreCase)
+                || item.File.Contains(modQuery, StringComparison.OrdinalIgnoreCase));
+
+        ModUpdate? AvailableUpdate(ContentItem item)
+        {
+            if (!item.Enabled || !updates.TryGetValue(item.File, out var update))
+                return null;
+            return update.Matches(new FileInfo(ContentManager.Locate(gameDir, "mod", null, item.File)))
+                ? update : null;
+        }
+
+        void RefreshModRows()
+        {
+            var visible = 0;
+            var recognized = 0;
+            changingSelection = true;
+            foreach (var (item, card, selection, updateButton) in modRows)
+            {
+                var update = AvailableUpdate(item);
+                ApplyModRowState(item, card, selection, updateButton, update);
+                if (card.Visibility == Visibility.Visible)
+                {
+                    visible++;
+                    if (item.Recognized)
+                        recognized++;
+                }
+            }
+            changingSelection = false;
+            loading.Text = UiFormat("Showing {0} mods · Recognized {1} · Unrecognized {2}",
+                visible, recognized, visible - recognized);
+            refreshSelection();
+        }
+
+        void ApplyModRowState(ContentItem item, Grid card, ToggleButton selection, Button updateButton, ModUpdate? update)
+        {
+            var visible = MatchesMod(item, update != null);
+            card.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            updateButton.Visibility = update != null ? Visibility.Visible : Visibility.Collapsed;
+            if (!visible)
+                selection.IsChecked = false;
+        }
+
+        ContentItem[] SelectedMods() => modRows
+            .Where(row => row.Card.Visibility == Visibility.Visible && row.Selection.IsChecked == true)
+            .Select(row => row.Item)
+            .ToArray();
+
+        async Task UpdateMods(IReadOnlyList<ModUpdate> requested)
+        {
+            try
+            {
+                await ApplyModUpdates(instance, updates, requested);
+            }
+            finally
+            {
+                if (version == renderVersion)
+                    Render();
+            }
+        }
+
+        void BuildSelectionFooter()
+        {
+            var count = Text("", 13, true);
+            count.VerticalAlignment = VerticalAlignment.Center;
+            var update = ModIconAction("Update selected", Symbol.Sync, (_, _) => UpdateMods(
+                SelectedMods().Select(AvailableUpdate).OfType<ModUpdate>().ToArray()));
+            var enable = ModIconAction("Enable selected", Symbol.Accept, (_, _) => ChangeSelected(true));
+            var disable = ModIconAction("Disable selected", Symbol.Cancel, (_, _) => ChangeSelected(false));
+            var remove = ModIconAction("Remove selected", Symbol.Delete, async (sender, _) =>
+            {
+                var chosen = SelectedMods();
+                if (chosen.Length == 0 || !await ConfirmPop((FrameworkElement)sender,
+                    Ui("Move to Recycle Bin?"), UiFormat("{0} mods selected", chosen.Length),
+                    Ui("Move to Recycle Bin")))
+                    return;
+                await ChangeMods(chosen, item => RecyclePath(
+                    ContentManager.Locate(gameDir, "mod", null, item.File)), "Remove selected");
+            });
+            var all = ModIconAction("Select all", Symbol.SelectAll, (_, _) =>
+            {
+                SetSelection(true);
+                return Task.CompletedTask;
+            });
+            var clear = ModIconAction("Clear selection", Symbol.ClearSelection, (_, _) =>
+            {
+                SetSelection(false);
+                return Task.CompletedTask;
+            });
+            var toolbar = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children = { count, all, clear, enable, disable, remove, update },
+            };
+            ModSelectionFooter.Content = CreateCard(toolbar, new Thickness(10, 6, 10, 6), 5);
+            refreshSelection = () =>
+            {
+                if (version != renderVersion)
+                    return;
+                var chosen = SelectedMods();
+                ModSelectionFooter.Visibility = chosen.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                count.Text = UiFormat("{0} mods selected", chosen.Length);
+                enable.Visibility = chosen.Any(item => !item.Enabled) ? Visibility.Visible : Visibility.Collapsed;
+                disable.Visibility = chosen.Any(item => item.Enabled) ? Visibility.Visible : Visibility.Collapsed;
+                update.Visibility = chosen.Any(item => AvailableUpdate(item) != null)
+                    ? Visibility.Visible : Visibility.Collapsed;
+            };
+        }
+
+        void SetSelection(bool value)
+        {
+            changingSelection = true;
+            foreach (var row in modRows)
+                if (row.Card.Visibility == Visibility.Visible)
+                    row.Selection.IsChecked = value;
+            changingSelection = false;
+            refreshSelection();
+        }
+
+        Task ChangeSelected(bool enable) => ChangeMods(
+            SelectedMods().Where(item => item.Enabled != enable).ToArray(),
+            item => ContentManager.Toggle(gameDir, "mod", null, item.File),
+            enable ? "Enable selected" : "Disable selected");
+
+        async Task ChangeMods(IReadOnlyList<ContentItem> chosen, Action<ContentItem> change, string name)
+        {
+            if (chosen.Count == 0)
+                return;
+            try
+            {
+                EnsureGameFilesIdle();
+                await Run(ct =>
+                {
+                    var failures = new List<string>();
+                    foreach (var item in chosen)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        try
+                        {
+                            change(item);
+                            updates.Remove(item.File);
+                        }
+                        catch (Exception ex)
+                        {
+                            failures.Add(item.File + ": " + ex.Message);
+                        }
+                    }
+                    if (failures.Count > 0)
+                        throw new IOException(string.Join(Environment.NewLine, failures));
+                    return Task.CompletedTask;
+                }, name);
+            }
+            finally
+            {
+                if (version == renderVersion)
+                    Render();
+            }
+        }
         // 整个加载过程记住实例和页面代次，切换页面后停止往旧容器追加。
         async Task LoadContent()
         {
@@ -247,7 +475,6 @@ public sealed partial class MainWindow
                 var total = items.Count;
                 var processed = 0;
                 var visible = 0;
-                var known = 0;
                 var projectByFile = new Dictionary<string, string>(
                     StringComparer.OrdinalIgnoreCase
                 );
@@ -289,12 +516,13 @@ public sealed partial class MainWindow
                     ContentInspectionCache.Result resolved;
                     try
                     {
-                        resolved = await ContentInspectionCache.GetAsync(
-                            path,
-                            contentType,
-                            pending.Enabled,
-                            store.Root
-                        );
+                        if (!isMod || !ContentInspectionCache.TryGetMemory(path, contentType, pending.Enabled, out resolved))
+                        {
+                            if (isMod)
+                                loading.Text = UiFormat("Recognizing mods {0}/{1}…", processed + 1, total);
+                            resolved = await ContentInspectionCache.GetAsync(
+                                path, contentType, pending.Enabled, store.Root);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -310,37 +538,7 @@ public sealed partial class MainWindow
                         return;
                     var item = resolved.Item with { File = pending.File };
                     processed++;
-                    var matches =
-                        contentType != "mod"
-                        || (
-                            (
-                                modFilter switch
-                                {
-                                    "已识别" => item.Recognized,
-                                    "未识别" => !item.Recognized,
-                                    "全部 Mods" => true,
-                                    _ => item.Loader.Equals(
-                                        modFilter,
-                                        StringComparison.OrdinalIgnoreCase
-                                    ),
-                                }
-                            )
-                            && (
-                                modQuery.Length == 0
-                                || item.Name.Contains(modQuery, StringComparison.OrdinalIgnoreCase)
-                                || item.Version.Contains(
-                                    modQuery,
-                                    StringComparison.OrdinalIgnoreCase
-                                )
-                                || item.File.Contains(modQuery, StringComparison.OrdinalIgnoreCase)
-                            )
-                        );
-                    if (!matches)
-                        continue;
                     visible++;
-                    if (item.Recognized)
-                        known++;
-                    loading.Text = $"正在识别 {processed}/{total} · 显示 {visible} 项";
                     var stack = new StackPanel
                     {
                         Spacing = 3,
@@ -377,11 +575,30 @@ public sealed partial class MainWindow
                         stack.Children.Add(description);
                     }
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                    Button RowAction(string label, Symbol symbol, Func<object, RoutedEventArgs, Task> click) =>
+                        isMod ? ModIconAction(label, symbol, click) : Action(label, click);
+                    Button? updateButton = null;
+                    if (isMod)
+                    {
+                        updateButton = ModIconAction("Update", Symbol.Sync, (_, _) =>
+                            AvailableUpdate(item) is { } update
+                                ? UpdateMods(new[] { update })
+                                : Task.CompletedTask);
+                        row.Children.Add(updateButton);
+                    }
                     row.Children.Add(
-                        Action(
-                            item.Enabled ? "停用" : "恢复",
+                        RowAction(
+                            isMod ? (item.Enabled ? "Disable" : "Enable") : (item.Enabled ? "停用" : "恢复"),
+                            item.Enabled ? Symbol.Cancel : Symbol.Accept,
                             async (_, _) =>
                             {
+                                if (isMod)
+                                {
+                                    await ChangeMods(new[] { item },
+                                        value => ContentManager.Toggle(gameDir, "mod", null, value.File),
+                                        item.Enabled ? "Disable" : "Enable");
+                                    return;
+                                }
                                 await Run(_ =>
                                 {
                                     ContentManager.Toggle(
@@ -397,8 +614,9 @@ public sealed partial class MainWindow
                         )
                     );
                     row.Children.Add(
-                        Action(
-                            "移除",
+                        RowAction(
+                            isMod ? "Remove" : "移除",
+                            Symbol.Delete,
                             async (sender, _) =>
                             {
                                 var path = ContentManager.Locate(
@@ -416,6 +634,11 @@ public sealed partial class MainWindow
                                     )
                                 )
                                     return;
+                                if (isMod)
+                                {
+                                    await ChangeMods(new[] { item }, _ => RecyclePath(path), "Remove");
+                                    return;
+                                }
                                 await Run(_ =>
                                 {
                                     RecyclePath(path);
@@ -431,8 +654,9 @@ public sealed partial class MainWindow
                         const string source = "en_us";
                         var target = store.Config.Settings.LauncherLanguage;
                         row.Children.Add(
-                        Action(
-                            Ui("Translate"),
+                        ModIconAction(
+                            "Translate",
+                            Symbol.Character,
                             async (sender, _) =>
                             {
                                 var anchor = (FrameworkElement)sender;
@@ -503,6 +727,7 @@ public sealed partial class MainWindow
                         )
                     );
                     }
+                    if (!isMod)
                     foreach (var button in row.Children.OfType<Button>())
                     {
                         button.MinWidth = 48;
@@ -528,6 +753,26 @@ public sealed partial class MainWindow
                             : RemoteIcon("");
                     if (version != renderVersion)
                         return;
+                    ToggleButton? selection = null;
+                    if (isMod)
+                    {
+                        selection = new ToggleButton
+                        {
+                            Template = (ControlTemplate)Application.Current.Resources["ModCardSelectionTemplate"],
+                            MinWidth = 0,
+                            MinHeight = 0,
+                            Padding = new Thickness(0),
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            VerticalAlignment = VerticalAlignment.Stretch,
+                        };
+                        AutomationProperties.SetName(selection, UiFormat("Select {0}", item.Name));
+                        ToolTipService.SetToolTip(selection, item.Description + "\n" + item.File);
+                        Grid.SetColumnSpan(selection, 3);
+                        Grid.SetRowSpan(selection, 2);
+                        compact.Children.Add(selection);
+                        icon.IsHitTestVisible = false;
+                        stack.IsHitTestVisible = false;
+                    }
                     compact.Children.Add(icon);
                     Grid.SetColumn(stack, 1);
                     compact.Children.Add(stack);
@@ -540,23 +785,52 @@ public sealed partial class MainWindow
                         compact.MinHeight = 52;
                     }
                     var contentCard = CompactCard(compact);
-                    if (contentType == "mod")
+                    if (selection != null && updateButton != null)
                     {
                         contentCard.Padding = new Thickness(6, 3, 6, 3);
                         contentCard.BorderBrush = Brush(
                             lightTheme ? ThemeTokens.LightBorder : ThemeTokens.DarkBorder
                         );
+                        var selector = selection;
+                        var outline = new Border
+                        {
+                            CornerRadius = contentCard.CornerRadius,
+                            BorderThickness = contentCard.BorderThickness,
+                            BorderBrush = ComboAccentBrush,
+                            IsHitTestVisible = false,
+                            Visibility = Visibility.Collapsed,
+                        };
+                        var card = new Grid { Children = { contentCard, outline } };
+                        selector.Checked += SelectionChanged;
+                        selector.Unchecked += SelectionChanged;
+                        contentCard.Tapped += (_, args) =>
+                        {
+                            if (ReferenceEquals(args.OriginalSource, contentCard))
+                                selector.IsChecked = selector.IsChecked != true;
+                        };
+                        modRows.Add((item, card, selector, updateButton));
+                        ApplyModRowState(item, card, selector, updateButton, AvailableUpdate(item));
+                        contentRows.Children.Add(card);
+
+                        void SelectionChanged(object sender, RoutedEventArgs args)
+                        {
+                            outline.Visibility = selector.IsChecked == true
+                                ? Visibility.Visible : Visibility.Collapsed;
+                            if (!changingSelection)
+                                refreshSelection();
+                        }
                     }
-                    contentRows.Children.Add(contentCard);
+                    else
+                        contentRows.Children.Add(contentCard);
                     // 每添加一项让出一次 UI 线程，避免连续构造卡片阻塞交互。
                     await Task.Yield();
                 }
                 if (version != renderVersion)
                     return;
-                loading.Text =
-                    contentType == "mod"
-                        ? $"显示 {visible} 个 Mod · 已识别 {known} · 未识别 {visible - known}"
-                        : $"显示 {visible} 项内容";
+                if (isMod)
+                    RefreshModRows();
+                else
+                    loading.Text = $"显示 {visible} 项内容";
             }
             catch (Exception ex)
             {

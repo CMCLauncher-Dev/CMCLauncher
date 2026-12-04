@@ -560,120 +560,90 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         return (project, latest.S("id"), latest.S("version_number"));
     }
 
-    // 更新实例中的 Mod：备份旧文件 → 暂存目录安装新版本 → 原子替换，失败时回滚。
-    // Updates a Mod in an instance: backs up the old file → installs the new
-    // version in a staging directory → atomic replacement, with rollback on
-    // failure.
+    // Stage the installation against the current instance, then commit only changed files.
     public async Task UpdateMod(
         Instance instance,
         string file,
         string project,
         string version,
         CancellationToken ct,
-        Func<Instance, CancellationToken, Task>? install = null
+        Func<Instance, Func<string, string, Task>, CancellationToken, Task>? install = null
     )
     {
         var game = store.GameDirectory(instance);
         var mods = ContentManager.Folder(game, "mod");
         var original = ContentManager.Locate(game, "mod", null, file);
-        if (!System.IO.File.Exists(original))
+        if (!File.Exists(original))
             throw new IOException("The mod file no longer exists.");
         var stage = Store.SafePath(game, ".mod-update-" + Guid.NewGuid().ToString("N"));
-        var backup = Store.SafePath(
-            game,
-            "mod-backups/"
-                + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")
-                + "-"
-                + Guid.NewGuid().ToString("N")
-        );
-        var record = Path.Combine(game, ".craft-mods-native.json");
+        var replacements = new HashSet<string>(JavaManager.PathComparer) { original };
+        var copied = new HashSet<string>(JavaManager.PathComparer);
+        var folders = new[] { mods, mods + ".craft-disabled" };
         Directory.CreateDirectory(Path.Combine(stage, "mods"));
         try
         {
-            foreach (var sourceFolder in new[] { mods, mods + ".craft-disabled" })
+            foreach (var folder in folders)
             {
-                if (!Directory.Exists(sourceFolder))
+                if (!Directory.Exists(folder))
                     continue;
-                if ((System.IO.File.GetAttributes(sourceFolder) & FileAttributes.ReparsePoint) != 0)
+                if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
                     throw new IOException("Linked mod folders cannot be updated.");
-                var targetFolder = Path.Combine(stage, Path.GetFileName(sourceFolder));
-                Directory.CreateDirectory(targetFolder);
-                if (Directory.GetDirectories(sourceFolder).Length > 0)
-                    throw new IOException(
-                        "Move nested mod folders out before updating this instance."
-                    );
-                foreach (var source in Directory.GetFiles(sourceFolder))
+                foreach (var source in Directory.EnumerateFiles(folder))
                 {
                     ct.ThrowIfCancellationRequested();
-                    if ((System.IO.File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+                    if (File.GetAttributes(source).HasFlag(FileAttributes.ReparsePoint))
                         throw new IOException("Linked mod files cannot be updated.");
-                    if (!string.Equals(source, original, StringComparison.OrdinalIgnoreCase))
-                        await Task.Run(
-                            () =>
-                                System.IO.File.Copy(
-                                    source,
-                                    Path.Combine(targetFolder, Path.GetFileName(source))
-                                ),
-                            ct
-                        );
+                    if (JavaManager.PathComparer.Equals(source, original))
+                        continue;
+                    var destination = Store.SafePath(stage, Path.GetRelativePath(game, source));
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    await Task.Run(() => File.Copy(source, destination), ct);
+                    copied.Add(source);
                 }
             }
-            var records = await ReadModRecords(record, ct);
-            await Store.AtomicJson(
-                Path.Combine(stage, ".craft-mods-native.json"),
-                new JsonArray(
-                    records
-                        .Items()
-                        .Where(r => r.S("project") != project && r.S("file") != file)
-                        .Select(r => r.DeepClone())
-                        .ToArray()
-                )
-            );
+            var records = await ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct);
+            var stageRecord = Path.Combine(stage, ".craft-mods-native.json");
+            await Store.AtomicJson(stageRecord, new JsonArray(records.Items()
+                .Where(record => record.S("project") != project && record.S("file") != file)
+                .Select(record => record.DeepClone()).ToArray()));
             var temporary = new Instance
             {
                 GameVersion = instance.GameVersion,
                 Loader = instance.Loader,
                 Directory = stage,
             };
+            Task RetireStaged(string stagedOriginal, string saved)
+            {
+                replacements.Add(Store.SafePath(game, Path.GetRelativePath(stage, stagedOriginal)));
+                File.Delete(saved);
+                return Task.CompletedTask;
+            }
             if (install == null)
-                await InstallMod(temporary, project, ct, selectedVersionId: version);
+                await InstallModCore(temporary, project, ct, "", version, RetireStaged);
             else
-                await install(temporary, ct);
-            ct.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(backup);
-            if (System.IO.File.Exists(record))
-                System.IO.File.Copy(record, Path.Combine(backup, ".craft-mods-native.json"));
-            Directory.Move(mods, Path.Combine(backup, "mods"));
-            try
+                await install(temporary, RetireStaged, ct);
+
+            var changes = new List<(string Source, string Target)>();
+            foreach (var folder in folders)
             {
-                Directory.Move(Path.Combine(stage, "mods"), mods);
-                await Store.AtomicJson(
-                    record,
-                    JsonNode.Parse(
-                        await System.IO.File.ReadAllTextAsync(
-                            Path.Combine(stage, ".craft-mods-native.json")
-                        )
-                    )!
-                );
+                var stagedFolder = Store.SafePath(stage, Path.GetRelativePath(game, folder));
+                if (!Directory.Exists(stagedFolder))
+                    continue;
+                foreach (var source in Directory.EnumerateFiles(stagedFolder))
+                {
+                    var target = Store.SafePath(folder, Path.GetFileName(source));
+                    if (replacements.Contains(target) || !copied.Contains(target))
+                        changes.Add((source, target));
+                }
             }
-            catch
-            {
-                if (Directory.Exists(mods))
-                    Directory.Move(mods, Path.Combine(stage, "failed-mods"));
-                Directory.Move(Path.Combine(backup, "mods"), mods);
-                if (System.IO.File.Exists(Path.Combine(backup, ".craft-mods-native.json")))
-                    System.IO.File.Copy(
-                        Path.Combine(backup, ".craft-mods-native.json"),
-                        record,
-                        true
-                    );
-                throw;
-            }
+            if (changes.Count == 0)
+                throw new InvalidDataException("The Mod update did not produce a replacement file.");
+            await ModFileTransaction.Commit(game, changes, replacements,
+                await ReadModRecords(stageRecord, ct), ct, ModFileTransaction.Recycle);
         }
         finally
         {
-            if (Directory.Exists(stage))
-                Directory.Delete(stage, true);
+            Directory.Delete(stage, true);
         }
     }
 
@@ -790,151 +760,158 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     // 先在暂存目录下载必要依赖，并按 Mod ID 检查重复，再复制到实例中。
     // First downloads required dependencies in a staging directory, checks
     // for duplicates by Mod ID, then copies them into the instance.
-    public async Task InstallMod(
+    public Task InstallMod(
         Instance instance,
         string project,
         CancellationToken ct,
         string iconUrl = "",
         string? selectedVersionId = null
+    ) => InstallModCore(instance, project, ct, iconUrl, selectedVersionId, ModFileTransaction.Recycle);
+
+    async Task InstallModCore(
+        Instance instance,
+        string project,
+        CancellationToken ct,
+        string iconUrl,
+        string? selectedVersionId,
+        Func<string, string, Task> retire
     )
     {
         var reason = ModInstallUnsupportedReason(instance);
         if (reason != null)
-            throw new Exception(reason);
+            throw new InvalidOperationException(reason);
         var game = store.GameDirectory(instance);
         var modRoot = ContentManager.Folder(game, "mod");
-        var recordFile = Path.Combine(game, ".craft-mods-native.json");
-        var records = await ReadModRecords(recordFile, ct);
-        var installedFiles = ContentManager
-            .List(game, "mod")
-            .Select(item => ContentManager.Locate(game, "mod", null, item.File))
-            .ToArray();
-        var installedIds = installedFiles
-            .SelectMany(ContentManager.ModIds)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        bool IsPresent(JsonNode? record) =>
-            File.Exists(Store.SafePath(modRoot, record.S("file")))
-            || File.Exists(Store.SafePath(modRoot + ".craft-disabled", record.S("file")));
-        if (records.Items().Any(r => r.S("project") == project && IsPresent(r)))
-            throw new Exception("此 Mod 已安装到当前实例");
+        var records = await ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct);
+        var installed = ModFileTransaction.ReadInstalled(game);
+        ModFileTransaction.Installed[] Tracked(string id) => installed.Where(mod =>
+            records.Items().Any(record => record.S("project") == id && mod.MatchesRecord(record))
+        ).ToArray();
+
+        if (Tracked(project).Length > 0)
+            throw new InvalidOperationException("此 Mod 已安装到当前实例");
         var stage = Store.SafePath(game, ".craft-stage-" + Guid.NewGuid());
         Directory.CreateDirectory(stage);
-        // 按项目去重以终止循环依赖，pending 记录这次真正需要安装的文件。
-        // Deduplicates by project to terminate circular dependencies;
-        // pending records the files that actually need to be installed this
-        // time.
-        var visited = new HashSet<string>();
-        var pending = new List<(string Project, string File)>();
-        async Task Visit(string? id, string? versionId = null, bool rootRequest = false)
+        var visited = new HashSet<(string Project, string Version)>();
+        var pending = new Dictionary<string, (JsonNode Version, string Source, string Target,
+            HashSet<string> Ids, ModFileTransaction.Installed[] Replaced)>();
+        string? rootProject = null;
+
+        bool RequiresUpgrade(JsonNode required, ModFileTransaction.Installed existing)
         {
-            var version =
-                versionId != null
-                    ? await core.Json(
-                        "https://api.modrinth.com/v2/version/" + Uri.EscapeDataString(versionId),
-                        ct
-                    )
-                    : await ProjectVersion(id!, instance.GameVersion, instance.Loader, ct);
-            if (!visited.Add(version.S("project_id")))
+            var tracked = records.Items().FirstOrDefault(record =>
+                record.S("project") == required.S("project_id") && existing.MatchesRecord(record));
+            if (tracked.S("version") == required.S("id"))
+                return false;
+            var current = tracked.S("versionNumber");
+            if (current.Length == 0)
+                current = ContentManager.Inspect(existing.Path, "mod").Version;
+            return ModFileTransaction.IsNewer(required.S("version_number"), current);
+        }
+
+        async Task Visit(JsonNode version, bool pinned, bool root = false,
+            IReadOnlyList<ModDependencyMinimum>? minimums = null)
+        {
+            minimums ??= [];
+            var id = version.S("project_id");
+            if (root)
+                rootProject = id;
+            else if (id == rootProject)
                 return;
-            var isRoot = rootRequest;
-            if (records.Items().Any(r => r.S("project") == version.S("project_id") && IsPresent(r)))
-            {
-                if (isRoot)
-                    throw new Exception("此 Mod 已安装到当前实例");
+            if (pending.TryGetValue(id, out var previous)
+                && (!pinned || !ModFileTransaction.IsNewer(
+                    version.S("version_number"), previous.Version.S("version_number"))))
                 return;
-            }
+            if (!visited.Add((id, version.S("id"))))
+                return;
             if (visited.Count > 100)
-                throw new Exception("Mod 依赖数量过多");
-            if (
-                !version["game_versions"].Items().Any(n => n.ToString() == instance.GameVersion)
-                || !version["loaders"].Items().Any(n => n.ToString() == instance.Loader)
-            )
-                throw new Exception("依赖与此实例不兼容：" + version.S("name"));
+                throw new InvalidOperationException("Mod 依赖数量过多");
+
+            var tracked = Tracked(id);
+            if (tracked.Length > 0)
+            {
+                if (root)
+                    throw new InvalidOperationException("此 Mod 已安装到当前实例");
+                if (tracked.Any(mod => !(pinned && RequiresUpgrade(version, mod))
+                    && !ModDependencyMinimum.RequiresUpgrade(minimums, mod)))
+                    return;
+            }
+            if (!version["game_versions"].Items().Any(n => n.ToString() == instance.GameVersion)
+                || !version["loaders"].Items().Any(n => n.ToString() == instance.Loader))
+                throw new InvalidOperationException("依赖与此实例不兼容：" + version.S("name"));
+
             var file = RequireDownloadFile(version);
             var filename = file.S("filename");
             if (!filename.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
-                throw new Exception("Mod 文件不是 JAR");
-            foreach (
-                var dep in version["dependencies"]
-                    .Items()
-                    .Where(d => d.S("dependency_type") == "required")
-            )
-            {
-                if (dep.S("project_id").Length == 0 && dep.S("version_id").Length == 0)
-                    throw new Exception("无法解析必要依赖");
-                await Visit(
-                    dep.S("project_id"),
-                    dep.S("version_id") is { Length: > 0 } exact ? exact : null
-                );
-            }
-            if (
-                File.Exists(Store.SafePath(modRoot, filename))
-                || File.Exists(Store.SafePath(modRoot + ".craft-disabled", filename))
-            )
-            {
-                if (isRoot)
-                    throw new Exception($"Mod 文件已存在：{filename}");
-                return;
-            }
-            var target = Store.SafePath(stage, filename);
+                throw new InvalidDataException("Mod 文件不是 JAR");
+            var source = Store.SafePath(stage, Guid.NewGuid().ToString("N") + "/" + filename);
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
             Status?.Invoke("下载 Mod 与依赖 · " + filename);
-            await DownloadFile(file, target, ct);
-            var ids = ContentManager.ModIds(target);
-            if (ids.Overlaps(installedIds))
+            await DownloadFile(file, source, ct);
+            var ids = ContentManager.ModIds(source);
+            var replaced = installed.Where(mod => tracked.Contains(mod) || mod.Ids.Overlaps(ids)).ToArray();
+            if (replaced.Length > 0)
             {
-                if (isRoot)
-                    throw new Exception(
-                        "此 Mod 已安装（可能是其他版本或已停用），请先在 Mod 管理中移除旧版本"
-                    );
-                return;
+                if (root)
+                    throw new InvalidOperationException("此 Mod 已安装（可能是其他版本或已停用），请先在 Mod 管理中移除旧版本");
+                if (replaced.Any(mod => !(pinned && RequiresUpgrade(version, mod))
+                    && !ModDependencyMinimum.RequiresUpgrade(minimums, mod)))
+                    return;
+                if (replaced.Any(mod => !mod.Ids.IsSubsetOf(ids)))
+                    throw new InvalidDataException("The required update would remove another installed mod identity.");
             }
-            if (
-                pending.Any(item =>
-                    ContentManager.ModIds(Store.SafePath(stage, item.File)).Overlaps(ids)
-                )
-            )
-                throw new Exception("依赖包含重复 Mod，请检查项目依赖声明");
-            pending.Add((version.S("project_id"), filename));
+            ModDependencyMinimum.Validate(minimums, ids, source);
+            var target = Store.SafePath(replaced.Length > 0 && replaced.All(mod => !mod.Enabled)
+                ? modRoot + ".craft-disabled" : modRoot, filename);
+            if (pending.Any(item => item.Key != id &&
+                (item.Value.Ids.Overlaps(ids) || JavaManager.PathComparer.Equals(item.Value.Target, target))))
+                throw new InvalidDataException("依赖包含重复 Mod，请检查项目依赖声明");
+            pending[id] = (version, source, target, ids, replaced);
+
+            var requiredMinimums = ModDependencyMinimum.Read(source, instance.Loader);
+            foreach (var dep in version["dependencies"].Items().Where(d => d.S("dependency_type") == "required"))
+            {
+                var depProject = dep.S("project_id");
+                var depVersion = dep.S("version_id");
+                if (depVersion.Length > 0)
+                {
+                    var required = await core.Json(
+                        "https://api.modrinth.com/v2/version/" + Uri.EscapeDataString(depVersion), ct);
+                    if (depProject.Length > 0 && required.S("project_id") != depProject)
+                        throw new InvalidDataException("The required Modrinth version belongs to another project.");
+                    await Visit(required, pinned: true, minimums: requiredMinimums);
+                }
+                else if (depProject.Length == 0)
+                    throw new InvalidDataException("无法解析必要依赖");
+                else if (!pending.ContainsKey(depProject) && depProject != rootProject
+                    && Tracked(depProject).All(mod => ModDependencyMinimum.RequiresUpgrade(requiredMinimums, mod)))
+                    await Visit(await ProjectVersion(depProject, instance.GameVersion, instance.Loader, ct),
+                        pinned: false, minimums: requiredMinimums);
+            }
         }
         try
         {
-            if (selectedVersionId != null)
-                await ExactVersion(project, selectedVersionId, ct);
-            await Visit(project, selectedVersionId, true);
-            var root = modRoot;
-            Directory.CreateDirectory(root);
-            foreach (var item in pending)
-            {
-                File.Copy(Store.SafePath(stage, item.File), Store.SafePath(root, item.File), false);
-                foreach (
-                    var previous in records
-                        .Items()
-                        .Where(r => r.S("project") == item.Project && r.S("file") != item.File)
-                )
-                foreach (var folder in new[] { root, root + ".craft-disabled" })
+            var version = selectedVersionId == null
+                ? await ProjectVersion(project, instance.GameVersion, instance.Loader, ct)
+                : await ExactVersion(project, selectedVersionId, ct);
+            await Visit(version, pinned: selectedVersionId != null, root: true);
+
+            var replaced = pending.Values.SelectMany(item => item.Replaced).Distinct().ToArray();
+            var updated = new JsonArray(records.Items()
+                .Where(record => !pending.ContainsKey(record.S("project")) && !replaced.Any(mod => mod.MatchesRecord(record)))
+                .Select(record => record.DeepClone()).ToArray());
+            foreach (var (id, item) in pending)
+                updated.Add(new JsonObject
                 {
-                    var old = Store.SafePath(folder, previous.S("file"));
-                    if (File.Exists(old))
-                        File.Delete(old);
-                }
-            }
-            var updated = new JsonArray(
-                records
-                    .Items()
-                    .Where(r => !pending.Any(p => p.Project == r.S("project")))
-                    .Select(r => r.DeepClone())
-                    .ToArray()
-            );
-            foreach (var item in pending)
-                updated.Add(
-                    new JsonObject
-                    {
-                        ["project"] = item.Project,
-                        ["file"] = item.File,
-                        ["iconUrl"] = item.Project == project ? iconUrl : "",
-                    }
-                );
-            await Store.AtomicJson(recordFile, updated);
+                    ["project"] = id,
+                    ["version"] = item.Version.S("id"),
+                    ["versionNumber"] = item.Version.S("version_number"),
+                    ["file"] = Path.GetFileName(item.Target),
+                    ["iconUrl"] = id == rootProject ? iconUrl : records.Items()
+                        .FirstOrDefault(record => record.S("project") == id).S("iconUrl"),
+                });
+            await ModFileTransaction.Commit(game, pending.Values.Select(item => (item.Source, item.Target)),
+                replaced.Select(mod => mod.Path), updated, ct, retire);
             if (iconUrl.StartsWith("https://cdn.modrinth.com/", StringComparison.OrdinalIgnoreCase))
             {
                 try

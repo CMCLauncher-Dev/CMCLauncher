@@ -96,6 +96,29 @@ public static class ContentInspectionCache
     public static Task<Result> GetAsync(string file, string kind, bool enabled, string cacheRoot) =>
         Task.Run(() => GetCore(file, kind, enabled, cacheRoot));
 
+    public static bool TryGetMemory(string file, string kind, bool enabled, out Result result)
+    {
+        result = null!;
+        if (!Fingerprints.TryGetValue(file, out var fingerprint))
+            return false;
+        var info = new FileInfo(file);
+        if (!info.Exists || info.Length != fingerprint.Length
+            || info.LastWriteTimeUtc.Ticks != fingerprint.Modified)
+            return false;
+        var key = kind + ":" + fingerprint.Hash;
+        if (!Pending.TryGetValue(key, out var inspection) || !inspection.IsValueCreated
+            || !inspection.Value.IsCompletedSuccessfully)
+            return false;
+        Icons.TryGetValue(key, out var icon);
+        result = new Result(ToItem(file, enabled, inspection.Value.Result), icon);
+        return true;
+    }
+
+    static ContentItem ToItem(string file, bool enabled, Entry entry) => new(
+        Path.GetFileName(file), entry.Name, entry.Version, entry.Loader,
+        entry.Description, enabled, entry.Recognized
+    );
+
     static async Task<Result> GetCore(string file, string kind, bool enabled, string cacheRoot)
     {
         // 已解包的整合包可能在不改变目录时间戳的情况下修改其中的单个文件。
@@ -123,16 +146,7 @@ public static class ContentInspectionCache
         try
         {
             var entry = await lazy.Value;
-            var item = new ContentItem(
-                Path.GetFileName(file),
-                entry.Name,
-                entry.Version,
-                entry.Loader,
-                entry.Description,
-                enabled,
-                entry.Recognized
-            );
-            return new Result(item, IconBytes(key, iconPath));
+            return new Result(ToItem(file, enabled, entry), IconBytes(key, iconPath));
         }
         catch
         {
@@ -153,7 +167,7 @@ public static class ContentInspectionCache
                 if (File.Exists(savedMetadata))
                 {
                     await using var saved = File.OpenRead(savedMetadata);
-                    if (await JsonSerializer.DeserializeAsync<Entry>(saved) is { } value)
+                    if (await JsonSerializer.DeserializeAsync(saved, ContentInspectionJsonContext.Default.Entry) is { } value)
                         return value;
                 }
             }

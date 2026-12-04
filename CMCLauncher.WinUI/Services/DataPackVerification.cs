@@ -6,15 +6,106 @@
 // Main  window  (partial):  UI  verification  for  data  packs.
 // ============================================================================
 
+using System.IO.Compression;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
+    async Task VerifyModManagement(Action<bool, string> check, string directory)
+    {
+        var previousInstance = selected;
+        var instance = new Instance { Name = "Mod fixture", GameVersion = "1.21.1", Loader = "fabric" };
+        var game = store.GameDirectory(instance);
+        var mods = Path.Combine(game, "mods");
+        Directory.CreateDirectory(mods);
+        foreach (var id in new[] { "alpha", "beta" })
+        {
+            using var zip = ZipFile.Open(Path.Combine(mods, id + ".jar"), ZipArchiveMode.Create);
+            using var metadata = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
+            await metadata.WriteAsync($$"""{"id":"{{id}}","name":"{{id}}","version":"1"}""");
+        }
+        selected = instance;
+        store.Config.Instances.Add(instance);
+        try
+        {
+            page = "mods";
+            await RenderAsync();
+            await contentLoad;
+            var recognized = ContentInspectionCache.InspectionCount;
+            page = "home";
+            await RenderAsync();
+            page = "mods";
+            await RenderAsync();
+            await contentLoad;
+            check(ContentInspectionCache.InspectionCount == recognized, "reopening Mods reuses identification");
+
+            var status = AppearanceElements(PageBody).OfType<ComboBox>()
+                .Single(combo => combo.Items.Contains(Ui("Has updates")));
+            var selections = AppearanceElements(PageBody).OfType<ToggleButton>()
+                .ToArray();
+            var updateButtons = AppearanceElements(PageBody).OfType<Button>()
+                .Where(button => AutomationProperties.GetName(button) == Ui("Update"))
+                .ToArray();
+            check(selections.Length == 2 && !AppearanceElements(PageBody).OfType<CheckBox>().Any()
+                && updateButtons.Length == 2
+                && updateButtons.All(b => b.Visibility == Visibility.Collapsed),
+                "mod cards have no checkboxes and update icons are hidden before a compatible update is found");
+            var info = new FileInfo(Path.Combine(mods, "alpha.jar"));
+            modUpdatesByDirectory[game][info.Name] = new(
+                info.Name, "fixture", "2", "Fixture 2", info.Length, info.LastWriteTimeUtc);
+            status.SelectedIndex = (int)ModStatusFilter.Updates;
+            var alpha = selections.Single(
+                card => AutomationProperties.GetName(card) == UiFormat("Select {0}", "alpha")
+            );
+            ((IToggleProvider)new ToggleButtonAutomationPeer(alpha).GetPattern(PatternInterface.Toggle)).Toggle();
+            var footer = (Border)ModSelectionFooter.Content;
+            Button FooterAction(string name) => AppearanceElements(footer).OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == Ui(name));
+            check(updateButtons.Count(b => b.Visibility == Visibility.Visible) == 1
+                && ModSelectionFooter.Visibility == Visibility.Visible
+                && AppearanceElements(PageBody).OfType<Border>().Any(outline =>
+                    ReferenceEquals(outline.BorderBrush, ComboAccentBrush)
+                    && !outline.IsHitTestVisible && outline.Visibility == Visibility.Visible)
+                && FooterAction("Select all").Content is Viewbox { Child: SymbolIcon { Symbol: Symbol.SelectAll } }
+                && FooterAction("Clear selection").Content is Viewbox { Child: SymbolIcon { Symbol: Symbol.ClearSelection } }
+                && FooterAction("Update selected").Visibility == Visibility.Visible,
+                "selected cards show a highlight and the footer exposes system icons and the available update");
+
+            status.SelectedIndex = (int)ModStatusFilter.All;
+            StopPageTransition();
+            PageSurface.UpdateLayout();
+            await Capture(Path.Combine(directory, "mods-selection.png"), PageSurface);
+
+            status.SelectedIndex = (int)ModStatusFilter.Disabled;
+            check(ModSelectionFooter.Visibility == Visibility.Collapsed && selections.All(box => box.IsChecked == false),
+                "filtering out a selected mod clears the selection footer");
+
+            status.SelectedIndex = (int)ModStatusFilter.All;
+            foreach (var box in selections)
+                box.IsChecked = true;
+            ((IInvokeProvider)new ButtonAutomationPeer(FooterAction("Disable selected"))
+                .GetPattern(PatternInterface.Invoke)).Invoke();
+            for (var attempt = 0; attempt < 40 && ModSelectionFooter.Visibility == Visibility.Visible; attempt++)
+                await Task.Delay(25);
+            check(ContentManager.ListFiles(game, "mod").Count(item => !item.Enabled) == 2,
+                "batch disable moves both selected mod files");
+        }
+        finally
+        {
+            modStatusFilter = ModStatusFilter.All;
+            modUpdatesByDirectory.Remove(game);
+            store.Config.Instances.Remove(instance);
+            selected = previousInstance;
+        }
+    }
+
     internal async Task VerifyDataPackUi(string directory)
     {
         void Check(bool value, string message)
@@ -29,6 +120,7 @@ public sealed partial class MainWindow
         await VerifyWindowClientFrame(Check, directory);
         await VerifyOptionsRecoveryUi(Check, directory);
         await VerifySurfaceOpacity(Check);
+        await VerifyModManagement(Check, directory);
         page = "toolbox";
         expandedNavigation = "more";
         await RenderAsync();

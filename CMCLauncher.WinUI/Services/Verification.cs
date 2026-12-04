@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：验证基础设施部分，提供  UI  自动化验证的公共支撑逻辑。
@@ -25,6 +25,11 @@ public sealed partial class MainWindow
     // Runs against a dedicated Store only, never the user's launcher configuration.
     internal async Task VerifyUi(string directory)
     {
+        if (File.Exists(Path.Combine(directory, "capture-promo.txt")))
+        {
+            await CapturePromoPages(directory);
+            return;
+        }
         // 用固定项目和搜索结果替换网络入口，交互断言不依赖社区服务的实时数据。
         fetchCommunityFilters = _ =>
             Task.FromResult(
@@ -2655,7 +2660,7 @@ public sealed partial class MainWindow
         await Task.Delay(300);
         var toggle = Descendants(PageBody)
             .OfType<Button>()
-            .Single(b => b.Content?.ToString() == "停用");
+            .Single(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b) == "停用");
         (
             (IInvokeProvider)new ButtonAutomationPeer(toggle).GetPattern(PatternInterface.Invoke)
         ).Invoke();
@@ -3039,6 +3044,72 @@ public sealed partial class MainWindow
     }
 
     // 截取当前 XAML 内容，不含系统窗口边框；保存 PNG 供人工核对布局。
+    async Task CapturePromoPages(string directory)
+    {
+        store.Config.Settings.LauncherLanguage = "zh_cn";
+        store.Config.Settings.Theme = "light";
+        var instance = new Instance { Name = "生存世界", GameVersion = "1.21.1", Loader = "fabric" };
+        store.Config.Instances.Add(instance);
+        selected = instance;
+        var gameDirectory = store.GameDirectory(instance);
+        Directory.CreateDirectory(gameDirectory);
+        await File.WriteAllTextAsync(Path.Combine(gameDirectory, "options.txt"), "renderDistance:12\n");
+        core.OptionsBackups.BackupNow(instance);
+        ApplyTheme();
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1920, 1081));
+        foreach (var route in new[] { "home", "instances", "version-settings", "download-mod", "instance-transfer", "personalization", "java", "toolbox" })
+        {
+            page = route;
+            await RenderAsync();
+            ((FrameworkElement)Content).UpdateLayout();
+            await Task.Delay(500);
+            await Capture(Path.Combine(directory, route + ".png"));
+        }
+        ToggleMarket();
+        await Task.Delay(550);
+        if (marketStatus is not null && marketStatus.Text == Ui("Loading…"))
+            await Task.Delay(3500);
+        await Capture(Path.Combine(directory, "plugin-market.png"));
+        if (marketLayer is not null)
+            CloseMarket(false);
+        page = "version-settings";
+        await RenderAsync();
+        PageBody.Children.Clear();
+        InstanceOverview(instance);
+        ((FrameworkElement)Content).UpdateLayout();
+        await Task.Delay(500);
+        await Capture(Path.Combine(directory, "instance-overview.png"));
+        var previousDialog = showOptionsRecoveryDialog;
+        try
+        {
+            showOptionsRecoveryDialog = async dialog =>
+            {
+                var pending = dialog.ShowAsync();
+                try
+                {
+                    await Task.Delay(550);
+                    await Capture(Path.Combine(directory, "options-restore-dialog.png"), dialog);
+                }
+                finally
+                {
+                    dialog.Hide();
+                }
+                return await pending;
+            };
+            await ShowOptionsBackups(instance);
+        }
+        finally
+        {
+            showOptionsRecoveryDialog = previousDialog;
+        }
+        store.Config.Settings.Theme = "dark";
+        ApplyTheme();
+        page = "personalization";
+        await RenderAsync();
+        await Task.Delay(500);
+        await Capture(Path.Combine(directory, "personalization-dark.png"));
+    }
+
     async Task Capture(string path, FrameworkElement? element = null)
     {
         var bitmap = new RenderTargetBitmap();

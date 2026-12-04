@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：模组更新页面部分，检查并更新已安装的模组。
@@ -23,132 +23,126 @@ public sealed partial class MainWindow
             );
     }
 
-    async Task CheckModUpdates(Instance instance)
+    sealed record ModUpdate(string File, string Project, string Version, string Name,
+        long Length, DateTime LastWriteTime)
+    {
+        public bool Matches(FileInfo file) =>
+            file.Exists && file.Length == Length && file.LastWriteTimeUtc == LastWriteTime;
+    }
+
+    readonly Dictionary<string, Dictionary<string, ModUpdate>> modUpdatesByDirectory =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    async Task CheckModUpdates(Instance instance, Dictionary<string, ModUpdate> updates)
     {
         EnsureGameFilesIdle();
-        var updates = new List<(string File, string Project, string Version, string Name)>();
+        var gameDir = store.GameDirectory(instance);
+        var foundUpdates = new Dictionary<string, ModUpdate>(StringComparer.OrdinalIgnoreCase);
         var failures = new List<string>();
-        var recordsPath = Path.Combine(store.GameDirectory(instance), ".craft-mods-native.json");
-        var cfFiles = File.Exists(recordsPath)
-            ? JsonNode
-                .Parse(await File.ReadAllTextAsync(recordsPath))!
-                .Items()
-                .Where(r => CurseForgeCommunityService.IsProject(r.S("project")))
-                .Select(r => r.S("file"))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         await Run(
             async ct =>
             {
-                foreach (
-                    var item in ContentManager
-                        .ListFiles(store.GameDirectory(instance), "mod")
-                        .Where(i => i.Enabled)
-                )
+                var recordsPath = Path.Combine(gameDir, ".craft-mods-native.json");
+                var cfFiles = File.Exists(recordsPath)
+                    ? JsonNode.Parse(await File.ReadAllTextAsync(recordsPath, ct))!.Items()
+                        .Where(record => CurseForgeCommunityService.IsProject(record.S("project")))
+                        .Select(record => record.S("file"))
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var item in ContentManager.ListFiles(gameDir, "mod").Where(item => item.Enabled))
                 {
+                    ct.ThrowIfCancellationRequested();
                     Report(Ui("Checking mod updates") + " · " + item.File);
                     try
                     {
-                        var path = ContentManager.Locate(
-                            store.GameDirectory(instance),
-                            "mod",
-                            null,
-                            item.File
-                        );
+                        var path = ContentManager.Locate(gameDir, "mod", null, item.File);
+                        var file = new FileInfo(path);
+                        if (!file.Exists)
+                            continue;
+                        var length = file.Length;
+                        var modified = file.LastWriteTimeUtc;
                         var update = cfFiles.Contains(item.File)
                             ? await curseforge.FindTrackedModUpdate(instance, item.File, ct)
                             : await modrinth.FindModUpdate(instance, path, ct);
                         if (update is { } found)
-                            updates.Add((item.File, found.Project, found.Version, found.Name));
+                        {
+                            var candidate = new ModUpdate(
+                                item.File, found.Project, found.Version, found.Name, length, modified
+                            );
+                            file.Refresh();
+                            if (candidate.Matches(file))
+                                foundUpdates[item.File] = candidate;
+                        }
                     }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         failures.Add(item.File + ": " + ex.Message);
                     }
                 }
+                ct.ThrowIfCancellationRequested();
+                updates.Clear();
+                foreach (var (file, update) in foundUpdates)
+                    updates.Add(file, update);
             },
-            "Checking mod updates"
+            "Checking mod updates",
+            showSuccessToast: false
         );
-        var list = new StackPanel { Spacing = 10 };
-        list.Children.Add(
-            Text(
-                "Checks compatible Modrinth versions by file hash and tracked CurseForge installations. Disabled, unrecognized and up-to-date mods remain unchanged.",
-                13
-            )
-        );
-        if (updates.Count == 0)
-            list.Children.Add(Text("No compatible updates found.", 13));
-        foreach (var failure in failures)
-            list.Children.Add(Text(failure, 12));
-        foreach (var update in updates)
+        if (failures.Count > 0)
         {
-            var status = Text("", 12);
-            var completed = false;
-            var button = Action(
-                "Update",
-                async (_, _) =>
+            foreach (var failure in failures)
+                AddLog(failure);
+            ShowToast(UiFormat("{0} mod update checks failed. See the log for details.", failures.Count),
+                InfoBarSeverity.Warning);
+        }
+        else
+        {
+            ShowToast(foundUpdates.Count == 0
+                ? Ui("No compatible updates found.")
+                : UiFormat("{0} mod updates available", foundUpdates.Count));
+        }
+    }
+
+    async Task ApplyModUpdates(
+        Instance instance, Dictionary<string, ModUpdate> updates, IReadOnlyList<ModUpdate> requested)
+    {
+        if (requested.Count == 0)
+            return;
+        var gameDir = store.GameDirectory(instance);
+        await Run(async ct =>
+        {
+            var failures = new List<string>();
+            foreach (var update in requested)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
                 {
-                    if (completed)
-                        return;
-                    try
+                    EnsureGameFilesIdle();
+                    if (!updates.TryGetValue(update.File, out var current) || current != update)
+                        continue;
+                    var path = ContentManager.Locate(gameDir, "mod", null, update.File);
+                    if (!update.Matches(new FileInfo(path)))
                     {
-                        EnsureGameFilesIdle();
-                        await Run(
-                            ct =>
-                                modrinth.UpdateMod(
-                                    instance,
-                                    update.File,
-                                    update.Project,
-                                    update.Version,
-                                    ct,
-                                    CurseForgeCommunityService.IsProject(update.Project)
-                                        ? (temporary, token) =>
-                                            curseforge.InstallContent(
-                                                temporary,
-                                                update.Project,
-                                                update.Version,
-                                                "mod",
-                                                null,
-                                                token
-                                            )
-                                        : null
-                                ),
-                            "Update mod"
-                        );
-                        completed = true;
-                        status.Text = Ui("Updated. Old files are in mod-backups.");
+                        updates.Remove(update.File);
+                        throw new IOException(Ui("The mod file changed. Check for updates again."));
                     }
-                    catch (Exception ex)
-                    {
-                        status.Text =
-                            ex is OperationCanceledException ? Ui("Canceled") : ex.Message;
-                    }
+                    Report(Ui("Update mod") + " · " + update.Name);
+                    await modrinth.UpdateMod(
+                        instance, update.File, update.Project, update.Version, ct,
+                        CurseForgeCommunityService.IsProject(update.Project)
+                            ? (temporary, retire, token) => curseforge.InstallContent(
+                                temporary, update.Project, update.Version, "mod", null, token, retire)
+                            : null
+                    );
+                    updates.Remove(update.File);
                 }
-            );
-            list.Children.Add(Text(update.File + " → " + update.Name, 13));
-            list.Children.Add(button);
-            list.Children.Add(status);
-        }
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark,
-            Title = Ui("Mod updates"),
-            Content = new ScrollViewer { Content = list, MaxHeight = 480 },
-            CloseButtonText = Ui("Close"),
-        };
-        dialogOpen = true;
-        try
-        {
-            await dialog.ShowAsync();
-        }
-        finally
-        {
-            dialogOpen = false;
-        }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failures.Add(update.File + ": " + ex.Message);
+                }
+            }
+            if (failures.Count > 0)
+                throw new IOException(string.Join(Environment.NewLine, failures));
+        }, "Update mod");
     }
 }

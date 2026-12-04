@@ -861,6 +861,8 @@ public sealed partial class MainWindow
         if (!preserveDirectoryDrawer)
             ClearCommunityFilterDrawer();
         var generation = ++renderVersion;
+        ModSelectionFooter.Visibility = Visibility.Collapsed;
+        ModSelectionFooter.Content = null;
         CloseMarket(false);
         refreshPluginCards = null;
         pluginNavigation?.Cancel();

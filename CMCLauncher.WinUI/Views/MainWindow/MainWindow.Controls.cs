@@ -87,7 +87,8 @@ public sealed partial class MainWindow
         string label,
         Func<object, RoutedEventArgs, Task> click,
         bool primary = false,
-        bool independent = false
+        bool independent = false,
+        bool personalizeOnLoad = true
     )
     {
         var button = new Button
@@ -99,7 +100,8 @@ public sealed partial class MainWindow
             CornerRadius = new CornerRadius(5),
             IsEnabled = independent || task == null,
         };
-        button.Loaded += (_, _) => ApplyPersonalization();
+        if (personalizeOnLoad)
+            button.Loaded += (_, _) => ApplyPersonalization();
         if (primary)
         {
             button.Background = Brush(PrimaryColor);
@@ -252,6 +254,8 @@ public sealed partial class MainWindow
         return panel;
     }
 
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], BitmapImage> decodedModIcons = new();
+
     // 先用包内图标，再查项目图标缓存；读取或解码失败就显示占位图标。
     async Task<UIElement> ContentIcon(
         string file,
@@ -260,9 +264,11 @@ public sealed partial class MainWindow
         bool inspected = false
     )
     {
-        var bytes = await Task.Run(() =>
+        var bytes = knownIcon;
+        if (bytes == null && (!inspected || !string.IsNullOrEmpty(project)))
+            bytes = await Task.Run(() =>
         {
-            var embedded = inspected ? knownIcon : ContentManager.Icon(file);
+            var embedded = inspected ? null : ContentManager.Icon(file);
             if (embedded != null || string.IsNullOrEmpty(project))
                 return embedded;
             var iconRoot = Path.Combine(store.Library, "mod-icons");
@@ -290,6 +296,8 @@ public sealed partial class MainWindow
             return fallback;
         try
         {
+            if (decodedModIcons.TryGetValue(bytes, out var cached))
+                return ModIconImage(cached);
             using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
             using (var writer = new Windows.Storage.Streams.DataWriter(stream))
             {
@@ -300,18 +308,20 @@ public sealed partial class MainWindow
             stream.Seek(0);
             var bitmap = new BitmapImage();
             await bitmap.SetSourceAsync(stream);
-            return new Image
-            {
-                Width = 44,
-                Height = 44,
-                Source = bitmap,
-                Stretch = Stretch.Uniform,
-            };
+            return ModIconImage(decodedModIcons.GetValue(bytes, _ => bitmap));
         }
         catch
         {
             return fallback;
         }
+
+        static Image ModIconImage(BitmapImage bitmap) => new()
+        {
+            Width = 44,
+            Height = 44,
+            Source = bitmap,
+            Stretch = Stretch.Uniform,
+        };
     }
 
     UIElement RemoteIcon(string url)

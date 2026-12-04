@@ -62,6 +62,9 @@
       <Style TargetType="FontIcon">
         <Setter Property="FontFamily" Value="{StaticResource LauncherIconFont}" />
       </Style>
+      <ControlTemplate x:Key="ModCardSelectionTemplate" TargetType="ToggleButton">
+        <Border Background="Transparent" />
+      </ControlTemplate>
       <Style TargetType="ScrollViewer" BasedOn="{StaticResource DefaultScrollViewerStyle}">
         <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
         <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
