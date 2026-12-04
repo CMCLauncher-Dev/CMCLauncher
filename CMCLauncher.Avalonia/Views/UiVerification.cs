@@ -1031,14 +1031,21 @@ public sealed partial class MainWindow
         allocation.Value = Math.Min(4608, allocation.Maximum);
         var threadCount = pageContent.GetVisualDescendants().OfType<NumericUpDown>().Single();
         threadCount.Value = 24;
-        await Task.Delay(150);
-        var savedSettings = new Store(session.Store.Root).Config.Settings;
-        if (
-            savedSettings.AutoMemory
-            || savedSettings.MemoryMb != (int)allocation.Value
-            || savedSettings.DownloadThreads != 24
-        )
-            throw new IOException("Settings changes did not persist without a Save button.");
+        var expectedMemory = (int)Math.Round(allocation.Value);
+        bool SettingsPersisted()
+        {
+            var saved = new Store(session.Store.Root).Config.Settings;
+            return !saved.AutoMemory && saved.MemoryMb == expectedMemory && saved.DownloadThreads == 24;
+        }
+        // Each control queues an asynchronous save. Check the persisted values
+        // rather than assuming all queued writes finish within a fixed delay.
+        var saveDeadline = System.Diagnostics.Stopwatch.StartNew();
+        while (!SettingsPersisted())
+        {
+            if (saveDeadline.Elapsed >= TimeSpan.FromSeconds(5))
+                throw new IOException("Settings changes did not persist without a Save button.");
+            await Task.Delay(25);
+        }
         automatic.IsChecked = true;
         await Task.Delay(100);
         checks.Add("PASS WinUI settings sections and immediate memory/download persistence");

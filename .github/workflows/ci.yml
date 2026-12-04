@@ -188,9 +188,15 @@ jobs:
       - name: Verify AppImage without FUSE
         run: |
           chmod +x .artifacts/linux-packages/*.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 timeout 120s xvfb-run -a .artifacts/linux-packages/CMCLauncher-Avalonia-linux-x64.AppImage --verify-ui "$PWD/.artifacts/appimage-ui"
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout 120s xvfb-run -a .artifacts/linux-packages/CMCLauncher-Avalonia-linux-x64.AppImage --verify-ui "$PWD/.artifacts/appimage-ui" || {
+            cat .artifacts/appimage-ui/failure.txt 2>/dev/null || true
+            exit 1
+          }
           test -f .artifacts/appimage-ui/passed.txt
-          test ! -f .artifacts/appimage-ui/failure.txt
+          if test -f .artifacts/appimage-ui/failure.txt; then
+            cat .artifacts/appimage-ui/failure.txt
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           path: .artifacts/linux-packages/CMCLauncher-Avalonia-linux-x64.deb
