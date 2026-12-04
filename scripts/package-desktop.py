@@ -45,7 +45,9 @@ def validate_apphost(path: Path, rid: str) -> None:
             raise ValueError("The Mach-O app host architecture does not match the requested RID.")
 
 
-def package(publish: Path, output: Path, rid: str) -> None:
+def package(publish: Path, output: Path, rid: str, app_bundle: bool = False) -> None:
+    if app_bundle and not rid.startswith("osx-"):
+        raise ValueError("Application bundles require a macOS target.")
     publish = publish.resolve(strict=True)
     output = output.resolve()
     if publish == output or publish in output.parents:
@@ -83,6 +85,7 @@ def package(publish: Path, output: Path, rid: str) -> None:
                 if not set(required).issubset(archive.namelist()) or archive.testzip() is not None:
                     raise ValueError("The desktop archive failed verification.")
         else:
+            runtime_prefix = "CMCLauncher.app/Contents/MacOS/" if app_bundle else ""
             with tarfile.open(temporary, "w:gz") as archive:
                 for file in files:
                     if not file.is_file():
@@ -90,7 +93,7 @@ def package(publish: Path, output: Path, rid: str) -> None:
                     relative = file.relative_to(publish).as_posix()
                     if relative in {"README.md", "LICENSE"}:
                         continue
-                    info = archive.gettarinfo(str(file), arcname=relative)
+                    info = archive.gettarinfo(str(file), arcname=runtime_prefix + relative)
                     info.uid = info.gid = 0
                     info.uname = info.gname = ""
                     if relative == required[0]:
@@ -99,9 +102,14 @@ def package(publish: Path, output: Path, rid: str) -> None:
                         archive.addfile(info, stream)
                 for name in ("README.md", "LICENSE"):
                     archive.add(repo / name, arcname=name, recursive=False)
+                if app_bundle:
+                    archive.add(repo / "packaging/macos/Info.plist",
+                                arcname="CMCLauncher.app/Contents/Info.plist", recursive=False)
             with tarfile.open(temporary, "r:gz") as archive:
                 names = archive.getnames()
-                if len(names) != len(set(names)) or not archive.getmember(required[0]).mode & 0o111:
+                if (len(names) != len(set(names))
+                        or not {runtime_prefix + name for name in required}.issubset(names)
+                        or not archive.getmember(runtime_prefix + required[0]).mode & 0o111):
                     raise ValueError("The desktop archive failed verification.")
         temporary.replace(output)
     finally:
@@ -114,5 +122,6 @@ if __name__ == "__main__":
     parser.add_argument("--publish", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rid", choices=("linux-x64", "osx-arm64", "osx-x64", "win-x64"), required=True)
+    parser.add_argument("--app-bundle", action="store_true", help="Package the macOS Launch Services application bundle.")
     options = parser.parse_args()
-    package(options.publish, options.output, options.rid)
+    package(options.publish, options.output, options.rid, options.app_bundle)

@@ -102,6 +102,15 @@ Linux 和 macOS 构建供测试使用。macOS 构建 **尚未签名或公证**�
 发布压缩包已包含 .NET 与 Windows App SDK 运行时，因此你无需单独安装 .NET。
 
 
+### URL 协议
+
+- `cmclauncher://` 唤起启动器。已有窗口时会恢复该窗口并保留当前页面。
+- `cmclauncher://launch/%E6%B5%8B%E8%AF%95%20Fabric` 打开名为「测试 Fabric」的已安装实例，确认后启动。也可使用实例 ID、导入的版本 ID 或能唯一匹配的 Minecraft 版本。包含空格或非 ASCII 字符的名称应做 URL 百分号编码。
+- `cmclauncher://download/1.21.1` 打开 Minecraft 1.21.1 的安装选项，确认安装后开始下载。
+- `cmclauncher://oauth/platform-name/callback` 是预留的 OAuth 回调入口，可携带查询参数。当前版本尚未接入授权服务。
+
+Windows 在正常启动时为当前用户注册协议。Linux 使用安装包或 AppImage 桌面集成提供的 `.desktop` 文件。macOS 使用文件名以 `-app.tar.gz` 结尾的发行包，解压后打开 `CMCLauncher.app`。
+
 ## 功能特性
 
 | 领域 | 支持的功能 |

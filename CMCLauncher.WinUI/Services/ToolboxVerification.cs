@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：工具箱的  UI  验证部分。
@@ -281,7 +281,8 @@ public sealed partial class MainWindow
                     && terracottaMembers.Children.Count == 4,
                 "players use a separate card with three equal columns and additional rows"
             );
-            var playerCards = terracottaMembers.Children.OfType<Border>().ToArray();
+            var playerCards = (terracottaMembers ?? throw new IOException("Missing Terracotta players panel."))
+                .Children.OfType<Border>().ToArray();
             check(
                 Grid.GetColumn(playerCards[3]) == 0
                     && Grid.GetRow(playerCards[3]) == 1
@@ -302,8 +303,8 @@ public sealed partial class MainWindow
             UpdateTerracotta();
             check(
                 terracottaActions!.Visibility == Visibility.Collapsed
-                    && terracottaChoices.Visibility == Visibility.Visible
-                    && !terracottaProgress.IsIndeterminate,
+                    && terracottaChoices?.Visibility == Visibility.Visible
+                    && terracottaProgress?.IsIndeterminate == false,
                 "leaving a room hides both actions and returns to lobby"
             );
             check(
@@ -378,8 +379,8 @@ public sealed partial class MainWindow
             portField.SetValue(terracotta, 0);
             UpdateTerracotta();
             check(
-                !terracottaProgress.IsIndeterminate
-                    && terracottaChoices.Visibility == Visibility.Visible,
+                terracottaProgress?.IsIndeterminate == false
+                    && terracottaChoices?.Visibility == Visibility.Visible,
                 "disconnect stops waiting animation and restores the room form"
             );
         }

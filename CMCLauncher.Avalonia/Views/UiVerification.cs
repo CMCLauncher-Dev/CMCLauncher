@@ -773,6 +773,13 @@ public sealed partial class MainWindow
             checks.Add(
                 "PASS uncapped virtual game catalog, separate release categories and two-step install flow"
             );
+            await OpenLauncherLinkAsync(new LauncherLink(LauncherLinkAction.Download, "1.22.150"));
+            if (pageTitle.Text?.EndsWith("Minecraft 1.22.150", StringComparison.Ordinal) != true
+                || !pageContent.GetVisualDescendants().OfType<Button>()
+                    .Any(button => button.Content?.ToString() == Ui("Install")))
+                throw new IOException("A download link did not open the requested version's install options.");
+            checks.Add("PASS launcher download link opens the requested install options");
+
         }
         finally
         {

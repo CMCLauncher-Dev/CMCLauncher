@@ -1,0 +1,105 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+namespace CMCLauncher;
+
+public static class WindowsLauncherProtocol
+{
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(uint processId);
+
+    public static void AllowServerForeground(SafePipeHandle pipe)
+    {
+        if (!GetNamedPipeServerProcessId(pipe, out var processId))
+            return;
+        _ = AllowSetForegroundWindow(processId);
+        // The Shell may have granted the short-lived protocol process foreground access.
+        // Use it while it is still available for a visible, non-minimized target.
+        try
+        {
+            using var process = Process.GetProcessById((int)processId);
+            var window = process.MainWindowHandle;
+            if (window != IntPtr.Zero && !IsIconic(window))
+                _ = SetForegroundWindow(window);
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // The receiver still handles activation or may have shut down.
+        }
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(nint window);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FlashInfo
+    {
+        public uint Size;
+        public nint Window;
+        public uint Flags, Count, Timeout;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FlashWindowEx(ref FlashInfo info);
+
+    public static void RequestWindowForeground(nint window)
+    {
+        if (window == 0 || GetForegroundWindow() == window || SetForegroundWindow(window))
+            return;
+
+        const uint flashTaskbar = 2;
+        var info = new FlashInfo
+        {
+            Size = (uint)Marshal.SizeOf<FlashInfo>(),
+            Window = window,
+            Flags = flashTaskbar,
+            Count = 3,
+        };
+        _ = FlashWindowEx(ref info);
+    }
+
+    public static void RegisterLocalBuild(string executable)
+    {
+        // Refresh our temporary build's handler without replacing an installed launcher.
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Classes\cmclauncher\shell\open\command");
+        var existing = key?.GetValue("") as string;
+        if (string.IsNullOrWhiteSpace(existing))
+        {
+            Register(executable);
+            return;
+        }
+
+        var localRuns = Directory.GetParent(Path.GetDirectoryName(executable)!)?.FullName;
+        var end = existing.StartsWith('"') ? existing.IndexOf('"', 1) : -1;
+        if (localRuns is not null && end > 1 &&
+            existing[1..end].StartsWith(localRuns + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            Register(executable);
+    }
+
+    public static void Register(string executable)
+    {
+        if (!File.Exists(executable))
+            return;
+        using var protocol = Registry.CurrentUser.CreateSubKey(@"Software\Classes\cmclauncher");
+        protocol.SetValue("", "URL:CMCLauncher Protocol");
+        protocol.SetValue("URL Protocol", "");
+        using var command = protocol.CreateSubKey(@"shell\open\command");
+        command.SetValue("", $"\"{executable}\" \"%1\"");
+    }
+}

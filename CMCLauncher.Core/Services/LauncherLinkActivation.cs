@@ -1,0 +1,90 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Threading.Channels;
+
+namespace CMCLauncher;
+
+/// <summary>Routes browser activations to an existing launcher for this data profile.</summary>
+public sealed class LauncherLinkActivation : IDisposable
+{
+    private const string ReplaceLocalWindow = "replace-local-window";
+    private readonly Mutex owner;
+    private readonly bool allowLocalReplacement;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly Channel<LauncherLink> links = Channel.CreateBounded<LauncherLink>(16);
+    private readonly string pipeName;
+
+    public LauncherLinkActivation(string profile, bool allowLocalReplacement = false)
+    {
+        this.allowLocalReplacement = allowLocalReplacement;
+        pipeName = LauncherLinkClient.PipeName(profile);
+        owner = new Mutex(false, pipeName, out var first);
+        IsPrimary = first;
+        if (first)
+            _ = ListenAsync(lifetime.Token);
+    }
+
+    public bool IsPrimary { get; }
+
+    public bool Enqueue(string url) =>
+        LauncherLink.TryParse(url, out var link) && links.Writer.TryWrite(link!);
+
+    public IAsyncEnumerable<LauncherLink> ReadAllAsync() => links.Reader.ReadAllAsync(lifetime.Token);
+
+    public bool TryForward(string url, Action<Microsoft.Win32.SafeHandles.SafePipeHandle>? beforeSend = null) =>
+        !IsPrimary && LauncherLinkClient.TryForward(url, pipeName, 1500, beforeSend);
+
+    public bool RequestLocalReplacement() => TryForward(ReplaceLocalWindow);
+
+    private bool Accept(string message) =>
+        message == ReplaceLocalWindow
+            ? allowLocalReplacement && links.Writer.TryWrite(new(LauncherLinkAction.ReplaceLocalWindow, ""))
+            : Enqueue(message);
+
+    private async Task ListenAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await server.WaitForConnectionAsync(token).ConfigureAwait(false);
+                using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+                request.CancelAfter(TimeSpan.FromSeconds(2));
+                var bytes = new byte[LauncherLink.MaximumLength * 4 + 1];
+                var count = 0;
+                while (count < bytes.Length)
+                {
+                    var read = await server.ReadAsync(bytes.AsMemory(count), request.Token).ConfigureAwait(false);
+                    if (read == 0)
+                        break;
+                    var newline = Array.IndexOf(bytes, (byte)'\n', count, read);
+                    count += read;
+                    if (newline < 0)
+                        continue;
+                    var accepted = newline == count - 1 && Accept(Encoding.UTF8.GetString(bytes, 0, newline));
+                    await server.WriteAsync(new byte[] { accepted ? (byte)1 : (byte)0 }, request.Token).ConfigureAwait(false);
+                    break;
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (IOException)
+            {
+                if (token.IsCancellationRequested)
+                    break;
+                try { await Task.Delay(200, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+            }
+            catch (UnauthorizedAccessException) { break; }
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        links.Writer.TryComplete();
+        owner.Dispose();
+        lifetime.Dispose();
+    }
+}

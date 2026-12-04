@@ -141,6 +141,18 @@ jobs:
           include-hidden-files: true
           archive: false
           if-no-files-found: error
+      - name: Package macOS application bundle
+        if: runner.os == 'macOS'
+        env:
+          CURSEFORGE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CURSEFORGE_API_KEY || '' }}
+        run: python scripts/package-desktop.py --publish .artifacts/avalonia-publish --output .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-app.tar.gz --rid '${{ matrix.rid }}' --app-bundle
+      - name: Upload macOS application bundle
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          path: .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-app.tar.gz
+          archive: false
+          if-no-files-found: error
       - name: Upload UI verification
         if: always() && (runner.os == 'Linux' || runner.os == 'Windows')
         uses: actions/upload-artifact@v4

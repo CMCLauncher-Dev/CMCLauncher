@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // WinUI（Windows  App  SDK）前端的入口程序：负责应用初始化与  CMCApp  构建。
@@ -71,12 +71,30 @@ internal static class Program
     {
         if (WindowsLauncherPlatform.TryRunMemoryOptimizationWorker(args, out var exitCode))
             return exitCode;
+        var url = args.Length == 1 && LauncherLink.TryParse(args[0], out _) ? args[0] : null;
+        var localRun = args is ["--local-run"];
+        if (localRun)
+            RegisterLauncherProtocol(localBuild: true);
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        using var activation = localRun ? AcquireLocalRun(profile) :
+            args.Length == 0 || url is not null ? new LauncherLinkActivation(profile) : null;
+        if (localRun && activation is null)
+            return 3;
+        if (activation is { IsPrimary: false })
+        {
+            return activation.TryForward(url ?? LauncherLink.Scheme + "://",
+                WindowsLauncherProtocol.AllowServerForeground) ? 0 : 1;
+        }
+        if (url is not null)
+            activation!.Enqueue(url);
         WindowsLauncherPlatform.Initialize();
 #if SINGLE_FILE
         ExtractCompanionFiles();
 #endif
         if (args.Length >= 2 && args[0] == "--cleanup-mui")
             return 0; // Older launchers may still invoke this command; native resources are now persistent.
+        if (args.Length == 0)
+            RegisterLauncherProtocol(localBuild: false);
         PrepareMuiResources();
         // Loads the optional external mod name translation map (mod_names.json); falls back to built-in mappings when absent.
         // 加载可选的外部模组名称翻译映射表（mod_names.json），未提供时仅用内置映射。
@@ -121,7 +139,7 @@ internal static class Program
                 SynchronizationContext.SetSynchronizationContext(
                     new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread())
                 );
-                _ = new CMCApp(args);
+                _ = new CMCApp(args, activation);
             });
         }
         finally
@@ -129,6 +147,46 @@ internal static class Program
             OleUninitialize();
         }
         return 0;
+    }
+
+    private static void RegisterLauncherProtocol(bool localBuild)
+    {
+        try
+        {
+            var executable = Environment.GetEnvironmentVariable("CMCLAUNCHER_UPDATE_EXECUTABLE") ??
+                Path.Combine(AppContext.BaseDirectory, "CMCLauncher.exe");
+            if (localBuild)
+                WindowsLauncherProtocol.RegisterLocalBuild(executable);
+            else
+                WindowsLauncherProtocol.Register(executable);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            RuntimeLog.Write("WARN", "Could not register the launcher URL protocol.");
+        }
+    }
+
+    private static LauncherLinkActivation? AcquireLocalRun(string profile)
+    {
+        var previous = new LauncherLinkActivation(profile, allowLocalReplacement: true);
+        if (previous.IsPrimary)
+            return previous;
+        using (previous)
+        {
+            if (!previous.RequestLocalReplacement())
+                return null;
+        }
+
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        do
+        {
+            var activation = new LauncherLinkActivation(profile, allowLocalReplacement: true);
+            if (activation.IsPrimary)
+                return activation;
+            activation.Dispose();
+            Thread.Sleep(100);
+        } while (deadline.Elapsed < TimeSpan.FromSeconds(6));
+        return null;
     }
 
     // Deploys MUI language resources — copies .mui files for the user's preferred languages from the languages directory next to the exe.
@@ -232,11 +290,13 @@ internal static class Program
 public sealed partial class CMCApp : Application
 {
     readonly string[] args;
+    readonly LauncherLinkActivation? activation;
     MainWindow? window;
 
-    public CMCApp(string[] arguments)
+    public CMCApp(string[] arguments, LauncherLinkActivation? activation = null)
     {
         args = arguments;
+        this.activation = activation;
         InitializeComponent();
         UnhandledException += (_, e) =>
         {
@@ -255,7 +315,7 @@ public sealed partial class CMCApp : Application
     // 验证模式也启动真实窗口，失败信息写入指定目录后退出应用。
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        window = new MainWindow(this.args);
+        window = new MainWindow(this.args, activation);
         if (!window.Verifying)
         {
             window.Activate();

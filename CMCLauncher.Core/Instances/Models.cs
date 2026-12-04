@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 核心数据模型：定义设置、实例、账户、商店、Java  安装、首页卡片布局等核心类型与枚举。
@@ -84,7 +84,7 @@ public sealed class Settings
     public string Theme { get; set; } = "dark";
     public string ColorPreset { get; set; } = "craft";
     public bool ShowScrollBars { get; set; }
-    public bool MicaEffect { get; set; } = true;
+    public bool MicaEffect { get; set; }
     public bool ShowGlassCardBorders { get; set; } = true;
     public int GlassOpacityPercent { get; set; } = 20;
     public int? CardOpacityPercent { get; set; }

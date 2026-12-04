@@ -2,6 +2,10 @@
   "code": "zh_cn",
   "displayName": "简体中文",
   "strings": {
+    "Launch Minecraft": "启动 Minecraft",
+    "Minecraft instance not found": "找不到 Minecraft 实例",
+    "Multiple Minecraft instances match": "匹配到多个 Minecraft 实例",
+    "Minecraft version not found": "找不到 Minecraft 版本",
     "Banner designer": "旗帜设计器",
     "Design and preview Minecraft banners.": "设计并预览 Minecraft 旗帜。",
     "Banner base color": "旗帜底色",

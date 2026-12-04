@@ -58,7 +58,8 @@ class LinuxPackageTests(unittest.TestCase):
                 self.assertTrue((tree / "opt/cmclauncher/LICENSE").is_file())
                 desktop = tree / "usr/share/applications/cmclauncher.desktop"
                 fields = desktop.read_text().splitlines()
-                self.assertIn("Exec=cmclauncher", fields)
+                self.assertIn("Exec=cmclauncher %u", fields)
+                self.assertIn("MimeType=x-scheme-handler/cmclauncher;", fields)
                 self.assertIn(f"StartupWMClass={desktop.stem}", fields)
                 self.assertIn(f"Icon={desktop.stem}", fields)
                 icon = tree / f"usr/share/icons/hicolor/256x256/apps/{desktop.stem}.png"

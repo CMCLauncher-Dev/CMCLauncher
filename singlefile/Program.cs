@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 单文件发布入口程序：单文件（single-file）发布构建的入口。
@@ -28,6 +28,14 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        var activationUrl = args.Length == 0 ? "cmclauncher://" :
+            args.Length == 1 && args[0].StartsWith("cmclauncher://", StringComparison.OrdinalIgnoreCase) ? args[0] : null;
+        if (activationUrl is not null &&
+            LauncherLinkClient.TryForward(activationUrl,
+                LauncherLinkClient.PipeName(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), 350,
+                WindowsLauncherProtocol.AllowServerForeground))
+            return 0;
+
         try
         {
             using var hashReader = new StreamReader(Resource("Hash"));

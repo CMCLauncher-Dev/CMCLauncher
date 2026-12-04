@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // WinUI（Windows  App 
@@ -282,7 +282,7 @@ public sealed partial class MainWindow : Window
     /// instances or account configuration.
     /// </para>
     /// </summary>
-    public MainWindow(string[] args)
+    public MainWindow(string[] args, LauncherLinkActivation? activation = null)
     {
         // --- Custom window chrome: layered window + DWM rounded corners ---
         try
@@ -336,7 +336,7 @@ public sealed partial class MainWindow : Window
         store = new Store(
             args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui")
                 ? Path.Combine(Path.GetFullPath(args[1]), "data")
-                : null
+                : args is ["--local-test"] ? Path.Combine(AppContext.BaseDirectory, "test-data") : null
         );
         if (Verifying)
             store.Config.Settings.MicaEffect = false;
@@ -433,7 +433,7 @@ public sealed partial class MainWindow : Window
         {
             pageFrameReady = true;
             // One-time startup checks (only when not in verification mode).
-            if (!startupUpdateChecked && args.Length == 0)
+            if (!startupUpdateChecked && !Verifying && (args.Length == 0 || activation is not null))
             {
                 startupUpdateChecked = true;
                 // Notify the user if the settings file was corrupted and recovered.
@@ -481,6 +481,11 @@ public sealed partial class MainWindow : Window
             {
                 pendingPageBody = null;
                 NavigatePage(initial);
+            }
+            if (activation is not null)
+            {
+                _ = ReceiveLauncherLinksAsync(activation);
+                activation = null;
             }
         };
 

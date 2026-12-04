@@ -1,5 +1,6 @@
 param(
     [switch]$NoLaunch,
+    [switch]$CleanProfile,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$BuildArguments
 )
@@ -22,7 +23,7 @@ try
         }
         else
         {
-            throw 'Supported arguments: -NoLaunch and -curseforgekey=KEY. Supply the key only once.'
+            throw 'Supported arguments: -NoLaunch, -CleanProfile and -curseforgekey=KEY. Supply the key only once.'
         }
     }
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue))
@@ -68,9 +69,41 @@ try
     Write-Host "Build output: $outputDirectory"
     if (-not $NoLaunch)
     {
-        # Start from the new output directory so runtime logs stay with this build.
-        Start-Process -FilePath $executable -WorkingDirectory $outputDirectory
-        Write-Host 'CMCLauncher started. Test the interface in the application window.'
+        # Prefer the user's normal profile. A clean profile is useful for first-run testing.
+        $launcherArgument = if ($CleanProfile) { '--local-test' } else { '--local-run' }
+        $process = Start-Process -FilePath $executable -WorkingDirectory $outputDirectory -ArgumentList $launcherArgument -PassThru
+        $startupDeadline = [Diagnostics.Stopwatch]::StartNew()
+        do
+        {
+            $process.Refresh()
+            if ($process.HasExited)
+            {
+                if ($process.ExitCode -eq 3 -and -not $CleanProfile)
+                {
+                    throw 'The saved profile is in use by a regular launcher, an older test build, or a test build with active work. Close it first, or use -CleanProfile.'
+                }
+                throw "The test build exited before opening a window (exit code $($process.ExitCode))."
+            }
+            if ($process.MainWindowHandle -ne [IntPtr]::Zero)
+            {
+                break
+            }
+            Start-Sleep -Milliseconds 150
+        } while ($startupDeadline.Elapsed.TotalSeconds -lt 20)
+
+        if ($process.MainWindowHandle -eq [IntPtr]::Zero)
+        {
+            throw "The test build did not open a window within 20 seconds (PID $($process.Id))."
+        }
+        Write-Host "CMCLauncher test window opened (PID $($process.Id))."
+        if ($CleanProfile)
+        {
+            Write-Host "Test profile: $(Join-Path $outputDirectory 'test-data')"
+        }
+        else
+        {
+            Write-Host "Profile: $(Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'CMCLauncher.Native')"
+        }
     }
     exit 0
 }

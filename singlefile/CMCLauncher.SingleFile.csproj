@@ -16,6 +16,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../CMCLauncher.Platform/Windows/PortableDataDirectory.cs" Link="PortableDataDirectory.cs" />
+    <Compile Include="../CMCLauncher.Core/Services/LauncherLinkClient.cs" Link="LauncherLinkClient.cs" />
+    <Compile Include="../CMCLauncher.Platform/Windows/WindowsLauncherProtocol.cs" Link="WindowsLauncherProtocol.cs" />
     <EmbeddedResource
       Include="$(SingleFilePayload)"
       LogicalName="CMCLauncher.SingleFile.Payload"

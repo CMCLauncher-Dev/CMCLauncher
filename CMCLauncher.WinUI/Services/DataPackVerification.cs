@@ -118,6 +118,25 @@ public sealed partial class MainWindow
             );
         }
         await VerifyWindowClientFrame(Check, directory);
+        var previousSidebarCollapsed = sidebarCollapsed;
+        sidebarCollapsed = false;
+        SyncSidebarCollapse(false);
+        ApplyPersonalization();
+        sidebarCollapsed = true;
+        SyncSidebarCollapse(false);
+        ApplyPersonalization();
+        ((FrameworkElement)Content).UpdateLayout();
+        Check(TaskManagerButton.Padding.Left == 0 && TaskManagerButton.Padding.Right == 0 &&
+            TaskManagerIcon.ActualWidth >= TaskManagerIcon.FontSize &&
+            SidebarToggle.Padding.Left == 0 && SidebarToggle.Padding.Right == 0,
+            "Collapsed sidebar keeps its icons unclipped after personalization");
+        sidebarCollapsed = previousSidebarCollapsed;
+        SyncSidebarCollapse(false);
+
+        await CaptureTaskbarPreviewAsync((FrameworkElement)Content);
+        Check(taskbarPreview is { Width: > 0, Height: > 0 } captured &&
+            captured.Pixels.Length == captured.Width * captured.Height * 4,
+            "Taskbar preview captures the real launcher window");
         await VerifyOptionsRecoveryUi(Check, directory);
         await VerifySurfaceOpacity(Check);
         await VerifyModManagement(Check, directory);

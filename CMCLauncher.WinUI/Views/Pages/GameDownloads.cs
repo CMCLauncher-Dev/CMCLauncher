@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     }
 
     // 先展示表单，再异步拉取版本目录；失败时仍保留已有缓存列表。
-    Task Downloads()
+    Task Downloads(string? requestedVersion = null)
     {
         Header(Ui("Version downloads"), Ui("Choose a game version to install."));
         var form = new Grid
@@ -400,7 +400,26 @@ public sealed partial class MainWindow
                 if (values.Count == 0)
                     throw new Exception("服务器未返回可用版本");
                 cachedVersions = values;
-                FilterVersions();
+                if (requestedVersion is not null)
+                {
+                    var match = cachedVersions.FirstOrDefault(version => version.Id == requestedVersion);
+                    if (match is not null)
+                    {
+                        releaseCategory = match.Category;
+                        categoryButtons[Array.IndexOf(releaseTypes, releaseCategory)].IsChecked = true;
+                        versionSearch.Text = match.Id;
+                        FilterVersions();
+                        versions.SelectedItem = match.Id;
+                    }
+                    else
+                    {
+                        FilterVersions();
+                        Report(Ui("Minecraft version not found") + ": " + requestedVersion);
+                    }
+                }
+                else
+                    FilterVersions();
+                requestedVersion = null;
             }
             catch (Exception ex)
             {

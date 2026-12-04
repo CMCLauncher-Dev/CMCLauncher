@@ -29,6 +29,7 @@ internal static class Program
     internal const string LinuxDesktopId = "cmclauncher";
 
     public static string[] Arguments { get; private set; } = [];
+    internal static LauncherLinkActivation? LinkActivation { get; private set; }
 
     [STAThread]
     public static void Main(string[] args)
@@ -121,6 +122,40 @@ internal static class Program
             Console.WriteLine("Desktop runtime activated: " + DesktopUpdateInstaller.Rid);
             return;
         }
+        var url = args.Length == 1 && LauncherLink.TryParse(args[0], out _) ? args[0] : null;
+        var desktopLaunch = args.Length == 0 || (OperatingSystem.IsMacOS() &&
+            args.Length == 1 && args[0].StartsWith("-psn_", StringComparison.Ordinal));
+        using var activation = desktopLaunch || url is not null
+            ? new LauncherLinkActivation(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData))
+            : null;
+        if (activation is { IsPrimary: false })
+        {
+            var request = url ?? LauncherLink.Scheme + "://";
+#if WINDOWS
+            var forwarded = activation.TryForward(request, WindowsLauncherProtocol.AllowServerForeground);
+#else
+            var forwarded = activation.TryForward(request);
+#endif
+            if (!forwarded)
+                Environment.ExitCode = 1;
+            return;
+        }
+        if (url is not null)
+            activation!.Enqueue(url);
+        LinkActivation = activation;
+#if WINDOWS
+        if (args.Length == 0)
+        {
+            try
+            {
+                WindowsLauncherProtocol.Register(Path.Combine(AppContext.BaseDirectory, "CMCLauncher.Avalonia.exe"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                Console.Error.WriteLine("Could not register the launcher URL protocol.");
+            }
+        }
+#endif
         BuildApp().StartWithClassicDesktopLifetime(args);
     }
 
@@ -156,6 +191,16 @@ public sealed class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
+        {
+            activatable.Activated += (_, args) =>
+            {
+                if (args is ProtocolActivatedEventArgs protocol)
+                    Program.LinkActivation?.Enqueue(protocol.Uri.OriginalString);
+                else if (args.Kind == ActivationKind.Reopen)
+                    Program.LinkActivation?.Enqueue(LauncherLink.Scheme + "://");
+            };
+        }
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = new MainWindow();
         base.OnFrameworkInitializationCompleted();

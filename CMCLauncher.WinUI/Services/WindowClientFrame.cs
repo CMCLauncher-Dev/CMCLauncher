@@ -108,6 +108,7 @@ public sealed partial class MainWindow
                 RemoveWindowSubclass(hwnd, fullClientCallback, FullClientSubclassId);
         };
         UpdateClientFrame(store.Config.Settings.MicaEffect);
+        InitializeTaskbarPreview();
     }
 
     void UpdateClientFrame(bool glass, bool refresh = false)
@@ -147,6 +148,10 @@ public sealed partial class MainWindow
         nuint data
     )
     {
+        if (message is RequestTaskbarThumbnail or RequestTaskbarPeek &&
+            SupplyTaskbarPreview(hwnd, message, lParam))
+            return 0;
+
         // Always keep the managed delegate alive for the complete native callback lifetime.
         if (message == FrameNcDestroy)
         {

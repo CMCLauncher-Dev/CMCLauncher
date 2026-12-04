@@ -850,7 +850,8 @@ public sealed partial class MainWindow
     // Each render uses a fresh body container so stale async requests
     // cannot attach their results to the new page.
     // 每次渲染使用新的正文容器，旧异步请求不能把结果挂到新页面上。
-    async Task RenderAsync(bool preserveDirectoryDrawer = false, string? crashLog = null)
+    async Task RenderAsync(bool preserveDirectoryDrawer = false, string? crashLog = null,
+        string? requestedGameVersion = null)
     {
         RuntimeLog.Debug(
             $"Render page={page}; section={kind}; generation={renderVersion + 1}; instance={selected?.Id ?? "none"}"
@@ -974,7 +975,7 @@ public sealed partial class MainWindow
                     Instances();
                     break;
                 case "downloads":
-                    await Downloads();
+                    await Downloads(requestedGameVersion);
                     break;
                 case "mods":
                     await Manage("mod");
@@ -1049,6 +1050,7 @@ public sealed partial class MainWindow
             else
                 pendingPageBody = nextBody;
             DispatcherQueue.TryEnqueue(ApplyPersonalization);
+            QueueTaskbarPreview();
         }
     }
 

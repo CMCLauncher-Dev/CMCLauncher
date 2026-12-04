@@ -1,5 +1,6 @@
 """Verify macOS app-host architecture checks and portable archive contents."""
 import importlib.util
+import plistlib
 from pathlib import Path
 import struct
 import tarfile
@@ -25,7 +26,15 @@ class DesktopPackageTests(unittest.TestCase):
                 packaging.package(publish, output, rid)
                 with tarfile.open(output, "r:gz") as archive:
                     self.assertTrue(archive.getmember("CMCLauncher.Avalonia").mode & 0o111)
+                bundle = root / "desktop-app.tar.gz"
+                packaging.package(publish, bundle, rid, app_bundle=True)
+                with tarfile.open(bundle, "r:gz") as archive:
+                    self.assertTrue(archive.getmember("CMCLauncher.app/Contents/MacOS/CMCLauncher.Avalonia").mode & 0o111)
                     self.assertIn("LICENSE", archive.getnames())
+                    with archive.extractfile("CMCLauncher.app/Contents/Info.plist") as info:
+                        metadata = plistlib.load(info)
+                    self.assertEqual(metadata["CFBundleExecutable"], "CMCLauncher.Avalonia")
+                    self.assertEqual(metadata["CFBundleURLTypes"][0]["CFBundleURLSchemes"], ["cmclauncher"])
                 wrong = "osx-x64" if rid == "osx-arm64" else "osx-arm64"
                 with self.assertRaises(ValueError):
                     packaging.package(publish, root / "wrong.tar.gz", wrong)

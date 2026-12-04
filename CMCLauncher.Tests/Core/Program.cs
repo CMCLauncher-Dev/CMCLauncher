@@ -25,6 +25,7 @@ try
     }
     OptionsBackupTests.Run(Path.Combine(root, "options-backups"));
     await PluginTests.RunAsync(Path.Combine(root, "plugins"));
+    await LauncherLinkTests.RunAsync(Path.Combine(root, "protocol"), Check);
     await ModInstallationTests.Run(Path.Combine(root, "mod-installation"), Check);
     GameRelease[] commandVersions =
     [

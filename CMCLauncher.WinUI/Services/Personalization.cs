@@ -350,12 +350,17 @@ public sealed partial class MainWindow
                         navigationButtons.Values.Contains(control) ? menuScale
                         : control is Button ? buttonScale
                         : scale;
-                    control.Padding = new Thickness(
-                        original.Padding.Left * controlScale,
-                        original.Padding.Top * controlScale,
-                        original.Padding.Right * controlScale,
-                        original.Padding.Bottom * controlScale
-                    );
+                    // Sidebar controls own their padding in both layout states. A baseline
+                    // captured while expanded would otherwise clip their icons when collapsed.
+                    if (control != SidebarToggle && control != TaskManagerButton &&
+                        !(control is Button { Tag: string route } &&
+                            route.StartsWith("root:", StringComparison.Ordinal)))
+                        control.Padding = new Thickness(
+                            original.Padding.Left * controlScale,
+                            original.Padding.Top * controlScale,
+                            original.Padding.Right * controlScale,
+                            original.Padding.Bottom * controlScale
+                        );
                     control.MinHeight = original.MinHeight * Math.Max(controlScale, fontScale);
                     control.MinWidth = original.MinWidth * controlScale;
                     if (!double.IsNaN(original.Height))
