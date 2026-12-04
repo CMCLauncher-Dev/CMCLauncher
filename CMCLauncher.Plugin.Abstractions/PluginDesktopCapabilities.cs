@@ -33,3 +33,31 @@ public interface IPluginInstances
 
 /// <summary>实例标识、名称、游戏版本、加载器和选中状态。 Instance ID, name, game version, loader and selection state.</summary>
 public sealed record PluginInstanceInfo(string Id, string Name, string GameVersion, string Loader, bool IsSelected);
+
+/// <summary>Receives a local crash log after the user chooses to open its analysis page.</summary>
+public interface IPluginCrashLogPage
+{
+    void LoadCrashLog(string text);
+}
+
+/// <summary>Lets a plugin ask the user where to save an export.</summary>
+public interface IPluginSaveFilePicker
+{
+    /// <summary>Returns the approved local path, or null on dismissal. The plugin writes the contents.</summary>
+    /// <param name="suggestedFileName">A file name without directory components.</param>
+    /// <param name="extension">A dot followed by ASCII letters or digits, such as .txt.</param>
+    /// <param name="cancellationToken">Cancels pending work. An open system dialog must be dismissed first.</param>
+    ValueTask<string?> PickSaveFileAsync(string suggestedFileName, string extension,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>Provides a bounded, credential-redacted snapshot of a Minecraft instance's latest game log.</summary>
+public interface IPluginGameLogs
+{
+    /// <summary>
+    /// Returns the tail of latest.log, or null if the instance or log is missing.
+    /// The character limit applies to UTF-16 code units and must be between 1 and 32,000.
+    /// </summary>
+    ValueTask<string?> ReadLatestGameLogAsync(string instanceId, int maxCharacters = 32_000,
+        CancellationToken cancellationToken = default);
+}

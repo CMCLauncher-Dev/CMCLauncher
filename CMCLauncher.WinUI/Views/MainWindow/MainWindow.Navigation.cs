@@ -12,6 +12,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Microsoft.UI;
+using CMCLauncher.Plugins;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -849,7 +850,7 @@ public sealed partial class MainWindow
     // Each render uses a fresh body container so stale async requests
     // cannot attach their results to the new page.
     // 每次渲染使用新的正文容器，旧异步请求不能把结果挂到新页面上。
-    async Task RenderAsync(bool preserveDirectoryDrawer = false)
+    async Task RenderAsync(bool preserveDirectoryDrawer = false, string? crashLog = null)
     {
         RuntimeLog.Debug(
             $"Render page={page}; section={kind}; generation={renderVersion + 1}; instance={selected?.Id ?? "none"}"
@@ -1013,7 +1014,7 @@ public sealed partial class MainWindow
                     {
                         var pluginId = page[7..];
                         Header(Market.Store.Installed.FirstOrDefault(p => p.Manifest.Id == pluginId)?.Manifest.Name ?? "Plugin", "");
-                        var control = await CreatePluginPageAsync(pluginId, pluginToken);
+                        var control = await CreatePluginPageAsync(pluginId, pluginToken, pluginId == CrashAnalysis.WinUIPluginId ? crashLog : null);
                         if (generation == renderVersion)
                             nextBody.Children.Add(control);
                     }

@@ -9,6 +9,7 @@
 
 using System.Diagnostics;
 using System.Text;
+using CMCLauncher.Plugins;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -146,6 +147,18 @@ public sealed partial class MainWindow
                 CloseButtonText = Ui("context.crashreport.close"),
                 DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Primary,
             };
+            var openAnalysis = false;
+            if ((exitCode != 0 || crashFile != null) && CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.WinUIPluginId))
+            {
+                var chinese = MarketLocale?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+                var analyze = new Button { Content = chinese ? "打开 AI 日志分析" : "Open AI Log Analysis" };
+                analyze.Click += (_, _) =>
+                {
+                    openAnalysis = true;
+                    dialog.Hide();
+                };
+                content.Children.Insert(0, analyze);
+            }
             dialogOpen = true;
             try
             {
@@ -167,6 +180,17 @@ public sealed partial class MainWindow
                 }
                 if (optionsRecovery != null)
                     await Task.Run(() => core.OptionsBackups.Acknowledge(instance, optionsRecovery.Failure.Id));
+                if (openAnalysis && CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.WinUIPluginId))
+                {
+                    var summary = $"Minecraft {instance.GameVersion} ({instance.Loader}){Environment.NewLine}Exit code: {exitCode}";
+                    var log = await Task.Run(() =>
+                        GameCrashArchive.ReadForAnalysis(process, store.GameDirectory(instance), launchStarted, summary));
+                    if (CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.WinUIPluginId))
+                    {
+                        page = "plugin:" + CrashAnalysis.WinUIPluginId;
+                        await RenderAsync(crashLog: log);
+                    }
+                }
             }
             finally
             {

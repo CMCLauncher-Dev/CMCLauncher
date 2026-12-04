@@ -250,6 +250,7 @@ public sealed partial class MainWindow : Window
             if (args.Property == ActualTransparencyLevelProperty)
                 RefreshGlassSurfaces();
         };
+        session.GameCrashed += OfferCrashAnalysis;
         session.GameStarted += () =>
         {
             switch (session.Store.Config.Settings.LauncherVisibility)
@@ -416,7 +417,7 @@ public sealed partial class MainWindow : Window
         settings.WindowHeight = (int)Height;
     }
 
-    async Task Navigate(string target, bool preserveDirectoryDrawer = false)
+    async Task Navigate(string target, bool preserveDirectoryDrawer = false, string? crashLog = null)
     {
         if (target == "tasks")
         {
@@ -568,7 +569,7 @@ public sealed partial class MainWindow : Window
                 "banner-designer" => BannerDesignerPage(),
                 "command-generator" => CommandGeneratorPage(),
                 "toolbox" => ToolboxPage(),
-                _ when target.StartsWith("plugin:", StringComparison.Ordinal) => await CreatePluginPageAsync(target[7..], token),
+                _ when target.StartsWith("plugin:", StringComparison.Ordinal) => await CreatePluginPageAsync(target[7..], token, crashLog),
                 "terracotta" => TerracottaPage(),
                 "frpc" => await FrpcPage(token),
                 "pfp" => PfpPage(),

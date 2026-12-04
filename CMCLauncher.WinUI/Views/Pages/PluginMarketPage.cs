@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using CMCLauncher.Plugin;
 using CMCLauncher.Plugins;
 
 namespace CMCLauncher.WinUI;
@@ -40,7 +41,7 @@ public sealed partial class MainWindow
             () => store.Config.Settings.LauncherLanguage ?? "en_us",
             () => lightTheme ? "light" : "dark", ReturnToToolbox, Report, ConfirmPluginAsync,
             () => DispatcherQueue.HasThreadAccess, action => DispatcherQueue.TryEnqueue(() => action()),
-            CopyPluginTextAsync, PickPluginFileAsync, store));
+            CopyPluginTextAsync, PickPluginFileAsync, store, PickPluginSaveFileAsync));
 
     // 复用桌面启动器的 Unicode 剪贴板。 Reuses the desktop launcher's Unicode clipboard.
     private Task CopyPluginTextAsync(string text)
@@ -56,6 +57,14 @@ public sealed partial class MainWindow
         var picker = new DesktopFileOpenPicker();
         DesktopPicker.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         return (await picker.PickSingleFileAsync())?.Path;
+    }
+
+    private Task<string?> PickPluginSaveFileAsync(string suggestedFileName, string extension)
+    {
+        var picker = new DesktopFileSavePicker { SuggestedFileName = suggestedFileName };
+        picker.FileTypeChoices.Add(extension, [extension]);
+        DesktopPicker.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        return Task.FromResult(picker.PickSavePath());
     }
 
     private async ValueTask<bool> ConfirmPluginAsync(string title, string message, CancellationToken token)
@@ -621,13 +630,22 @@ public sealed partial class MainWindow
         await previous.DisposeAsync();
     }
 
-    private async Task<Microsoft.UI.Xaml.Controls.Control> CreatePluginPageAsync(string id, CancellationToken token)
+    private async Task<Microsoft.UI.Xaml.Controls.Control> CreatePluginPageAsync(string id, CancellationToken token, string? crashLog)
     {
         var lease = await Market.OpenAsync(id, token);
         if (token.IsCancellationRequested)
         {
             await lease.DisposeAsync();
             token.ThrowIfCancellationRequested();
+        }
+        if (crashLog is not null && lease.Control is IPluginCrashLogPage analysis)
+        {
+            try { analysis.LoadCrashLog(crashLog); }
+            catch
+            {
+                await lease.DisposeAsync();
+                throw;
+            }
         }
         pluginPage = lease;
         return lease.Control!;

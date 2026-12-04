@@ -14,6 +14,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using CMCLauncher.Plugin;
 using CMCLauncher.Plugins;
 
 namespace CMCLauncher.Avalonia.Views;
@@ -52,7 +53,7 @@ public sealed partial class MainWindow
                 // 使用 Avalonia 的主线程队列。 Use Avalonia's UI thread queue.
                 global::Avalonia.Threading.Dispatcher.UIThread.Post(action);
                 return true;
-            }, CopyPluginTextAsync, () => OpenFile(), session.Store));
+            }, CopyPluginTextAsync, () => OpenFile(), session.Store, SaveFile));
 
     // 写入当前窗口的系统剪贴板。 Writes to the current window's system clipboard.
     private Task CopyPluginTextAsync(string text) => Clipboard is { } clipboard
@@ -66,6 +67,32 @@ public sealed partial class MainWindow
     }
 
     
+    private bool crashAnalysisPromptOpen;
+
+    private async void OfferCrashAnalysis(Func<string> readLog)
+    {
+        try
+        {
+            if (crashAnalysisPromptOpen || !CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.AvaloniaPluginId))
+                return;
+            crashAnalysisPromptOpen = true;
+            try
+            {
+                var log = await Task.Run(readLog);
+                var chinese = MarketLocale?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+                if (await Confirm(chinese ? "Minecraft 异常退出" : "Minecraft exited unexpectedly",
+                    chinese ? "是否打开 AI 日志分析并预览本次崩溃日志？"
+                            : "Open AI Log Analysis to review this crash log?") &&
+                    CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.AvaloniaPluginId))
+                {
+                    await Navigate("plugin:" + CrashAnalysis.AvaloniaPluginId, crashLog: log);
+                }
+            }
+            finally { crashAnalysisPromptOpen = false; }
+        }
+        catch (Exception error) { session.Log("WARN", "Crash analysis: " + error.Message); }
+    }
+
     private Button CreateMarketButton()
     {
         var button = MarketButton("Market", () => ToggleMarket());
@@ -583,13 +610,22 @@ public sealed partial class MainWindow
         await previous.DisposeAsync();
     }
 
-    private async Task<Control> CreatePluginPageAsync(string id, CancellationToken token)
+    private async Task<Control> CreatePluginPageAsync(string id, CancellationToken token, string? crashLog)
     {
         var lease = await Market.OpenAsync(id, token);
         if (token.IsCancellationRequested)
         {
             await lease.DisposeAsync();
             token.ThrowIfCancellationRequested();
+        }
+        if (crashLog is not null && lease.Control is IPluginCrashLogPage analysis)
+        {
+            try { analysis.LoadCrashLog(crashLog); }
+            catch
+            {
+                await lease.DisposeAsync();
+                throw;
+            }
         }
         pluginPage = lease;
         return lease.Control!;

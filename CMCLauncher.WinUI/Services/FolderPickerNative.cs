@@ -415,7 +415,7 @@ sealed class DesktopFileSavePicker : DesktopFilePicker
     public string? SuggestedFileName { get; set; }
     public Dictionary<string, IList<string>> FileTypeChoices { get; } = [];
 
-    public async Task<Windows.Storage.StorageFile?> PickSaveFileAsync()
+    public string? PickSavePath()
     {
         var filters = FileTypeChoices
             .Select(pair => new DesktopPicker.Filter
@@ -424,9 +424,12 @@ sealed class DesktopFileSavePicker : DesktopFilePicker
                 Pattern = string.Join(";", pair.Value.Select(e => "*" + e)),
             })
             .ToArray();
-        var path = DesktopPicker
-            .Pick(Owner, true, false, false, filters, SuggestedFileName)
-            .FirstOrDefault();
+        return DesktopPicker.Pick(Owner, true, false, false, filters, SuggestedFileName).FirstOrDefault();
+    }
+
+    public async Task<Windows.Storage.StorageFile?> PickSaveFileAsync()
+    {
+        var path = PickSavePath();
         if (path == null)
             return null;
         // Match FileSavePicker: obtain a StorageFile, creating an empty file only after confirmation.

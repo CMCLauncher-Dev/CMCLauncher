@@ -263,6 +263,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// <summary>所有游戏退出事件（最后一个游戏退出时触发）。</summary>
     /// <summary>All games exited event (fired when the last game exits).</summary>
     public event Action? GameExited;
+    internal event Action<Func<string>>? GameCrashed;
 
     /// <summary>
     /// 初始化 Avalonia 前端会话。
@@ -904,13 +905,17 @@ public sealed class LauncherSession : ObservableState, IDisposable
             {
                 try
                 {
+                    var gameDirectory = Store.GameDirectory(instance);
+                    var summary = $"Minecraft {instance.GameVersion} ({instance.Loader}){Environment.NewLine}Exit code: {launched.ExitCode}";
+                    dispatch(() => GameCrashed?.Invoke(() =>
+                        GameCrashArchive.ReadForAnalysis(launched, gameDirectory, launchStarted, summary)));
                     // 崩溃报告目录：crash-reports/{guid}/
                     // Crash report directory: crash-reports/{guid}/
                     var directory = Path.Combine(Store.Root, "crash-reports", Guid.NewGuid().ToString("N"));
                     var archive = Path.Combine(directory, GameCrashArchive.FileName());
                     // 导出崩溃报告（包含游戏日志、崩溃转储、启动参数等）
                     // Exports the crash report (includes game logs, crash dumps, launch parameters, etc.).
-                    await GameCrashArchive.Export(archive, launched, Store.GameDirectory(instance),
+                    await GameCrashArchive.Export(archive, launched, gameDirectory,
                         Path.Combine(Store.Root, "logs", $"avalonia-{DateTime.Now:yyyyMMdd}.log"),
                         $"Minecraft {instance.GameVersion}{Environment.NewLine}Exit code: {launched.ExitCode}", launchStarted);
                     Log("INFO", "Game error report: " + archive);

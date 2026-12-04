@@ -94,6 +94,48 @@ public static class GameCrashArchive
     public static string FileName() =>
         $"CMCLauncher-error-report-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
 
+    public static string ReadForAnalysis(Process process, string gameDirectory,
+        DateTimeOffset launchStarted, string summary)
+    {
+        launches.TryGetValue(process, out var launch);
+        var result = new StringBuilder().AppendLine(summary);
+        AppendNewestLog("Minecraft crash report", Path.Combine(gameDirectory, "crash-reports"), "*.txt", 9_000);
+        AppendNewestLog("JVM fatal error log", gameDirectory, "hs_err_pid*.log", 6_000);
+        AppendLog("latest.log (tail)", Path.Combine(gameDirectory, "logs", "latest.log"), 15_000);
+
+        var text = result.ToString();
+        if (launch is { Token.Length: > 8 })
+            text = text.Replace(launch.Token, "[REDACTED]", StringComparison.Ordinal);
+        return LogRedactor.Redact(text);
+
+        void AppendNewestLog(string heading, string directory, string pattern, int maxCharacters)
+        {
+            try
+            {
+                var newest = new DirectoryInfo(directory).EnumerateFiles(pattern)
+                    .Where(file => file.LastWriteTimeUtc >= launchStarted.UtcDateTime)
+                    .MaxBy(file => file.LastWriteTimeUtc);
+                if (newest is not null)
+                    AppendLog(heading, newest.FullName, maxCharacters);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        void AppendLog(string heading, string path, int maxCharacters)
+        {
+            try
+            {
+                if (File.GetLastWriteTimeUtc(path) < launchStarted.UtcDateTime)
+                    return;
+                var text = LogTail.Read(path, maxCharacters);
+                result.AppendLine().AppendLine(heading).AppendLine(text);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     /// <summary>
     /// 导出崩溃错误报告 zip：包含启动脚本（launch.bat）、游戏日志
     /// （latest.log）、启动器日志（launcher.log）与可选的问题摘要（report.txt）。

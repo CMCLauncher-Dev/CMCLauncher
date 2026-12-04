@@ -28,9 +28,10 @@ public sealed class PluginHostContext(
     InstalledPlugin plugin, PluginStore store, Func<string> language, Func<string> theme,
     Action back, Action<string> notify, Func<string, string, CancellationToken, ValueTask<bool>> confirm,
     Func<bool>? hasUiThreadAccess = null, Func<Action, bool>? queueUi = null,
-    Func<string, Task>? copyText = null, Func<Task<string?>>? pickFile = null, Store? launcherStore = null)
+    Func<string, Task>? copyText = null, Func<Task<string?>>? pickFile = null, Store? launcherStore = null,
+    Func<string, string, Task<string?>>? pickSaveFile = null)
     : IPluginHost, IPluginPlatform, IPluginStorage, IPluginLogger, IPluginUiDispatcher,
-        IPluginClipboard, IPluginFilePicker, IPluginInstances
+        IPluginClipboard, IPluginFilePicker, IPluginInstances, IPluginSaveFilePicker, IPluginGameLogs
 {
     // 插件 ID。/ The plugin ID.
     public string PluginId => plugin.Manifest.Id;
@@ -120,6 +121,67 @@ public sealed class PluginHostContext(
         var path = await operation!.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return path;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<string?> PickSaveFileAsync(string suggestedFileName, string extension,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(suggestedFileName);
+        if (suggestedFileName is "." or ".." || suggestedFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            suggestedFileName.IndexOfAny(['/', '\\']) >= 0 || suggestedFileName.Any(char.IsControl))
+            throw new ArgumentException("Expected a file name without directory components.", nameof(suggestedFileName));
+        if (string.IsNullOrEmpty(extension) || extension.Length < 2 || extension[0] != '.' ||
+            extension.Skip(1).Any(character => !char.IsAsciiLetterOrDigit(character)))
+            throw new ArgumentException("Expected a dot followed by ASCII letters or digits.", nameof(extension));
+        var pick = pickSaveFile ?? throw new InvalidOperationException("The host save file picker is unavailable.");
+        Task<string?>? operation = null;
+        await InvokeOnUiThreadAsync(() => operation = pick(suggestedFileName, extension), cancellationToken).ConfigureAwait(false);
+        var path = await operation!.ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return path;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<string?> ReadLatestGameLogAsync(string instanceId, int maxCharacters = 32_000,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        if (maxCharacters is < 1 or > 32_000)
+            throw new ArgumentOutOfRangeException(nameof(maxCharacters));
+        var instances = launcherStore ?? throw new InvalidOperationException("The host instance list is unavailable.");
+        string? path = null;
+        await InvokeOnUiThreadAsync(() =>
+        {
+            var instance = instances.Config.Instances.FirstOrDefault(item => item.Id == instanceId);
+            if (instance is not null)
+                path = Path.Combine(instances.GameDirectory(instance), "logs", "latest.log");
+        }, cancellationToken).ConfigureAwait(false);
+        if (path is null)
+            return null;
+
+        return await Task.Run(() =>
+        {
+            try
+            {
+                // Keep context before the requested tail so redaction can see the credential field name.
+                const int readLimit = 40_192;
+                var tail = LogTail.Read(path, readLimit);
+                if (tail.Length >= readLimit - 1)
+                {
+                    var firstBreak = tail.IndexOf('\n');
+                    tail = firstBreak < 0 ? "" : tail[(firstBreak + 1)..];
+                }
+                var text = LogRedactor.Redact(tail);
+                cancellationToken.ThrowIfCancellationRequested();
+                var start = Math.Max(0, text.Length - maxCharacters);
+                if (start > 0 && char.IsLowSurrogate(text[start]))
+                    start++;
+                return text[start..];
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     // 获取实例列表快照：在 UI 线程上读取启动器配置，

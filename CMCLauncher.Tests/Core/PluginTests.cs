@@ -249,14 +249,40 @@ internal static class PluginTests
         launcher.Config.Instances.Add(instance);
         launcher.Config.SelectedInstanceId = instance.Id;
         string? copied = null;
+        var savePath = Path.Combine(root, "diagnosis.txt");
+        (string Name, string Extension)? pickerArguments = null;
         var desktopHost = new PluginHostContext(direct.Installed.Single(), direct,
             () => "en_us", () => "light", () => { }, _ => { }, (_, _, _) => ValueTask.FromResult(true),
             hasUiThreadAccess: () => true, copyText: text => { copied = text; return Task.CompletedTask; },
-            pickFile: () => Task.FromResult<string?>(null), launcherStore: launcher);
+            pickFile: () => Task.FromResult<string?>(null), launcherStore: launcher,
+            pickSaveFile: (name, extension) =>
+            {
+                pickerArguments = (name, extension);
+                return Task.FromResult<string?>(savePath);
+            });
         await ((CMCLauncher.Plugin.IPluginClipboard)desktopHost).CopyTextAsync("插件 test");
         Check(copied == "插件 test", "Plugin clipboard preserves Unicode text");
         Check(await ((CMCLauncher.Plugin.IPluginFilePicker)desktopHost).PickFileAsync() is null,
             "Plugin file picker returns null when dismissed");
+        var savePicker = (CMCLauncher.Plugin.IPluginSaveFilePicker)desktopHost;
+        Check(await savePicker.PickSaveFileAsync("diagnosis.txt", ".txt") == savePath &&
+            pickerArguments == ("diagnosis.txt", ".txt") && !File.Exists(savePath),
+            "Plugin save picker returns the approved path without writing content");
+        await RejectAsync<ArgumentException>(() => savePicker.PickSaveFileAsync("../diagnosis.txt", ".txt").AsTask());
+        await RejectAsync<ArgumentException>(() => savePicker.PickSaveFileAsync("diagnosis.txt", "txt").AsTask());
+
+        var gameLogs = (CMCLauncher.Plugin.IPluginGameLogs)desktopHost;
+        Check(await gameLogs.ReadLatestGameLogAsync(instance.Id) is null &&
+            await gameLogs.ReadLatestGameLogAsync("unknown") is null,
+            "Plugin game logs return null for a missing log or instance");
+        var logDirectory = Directory.CreateDirectory(Path.Combine(launcher.GameDirectory(instance), "logs"));
+        await File.WriteAllTextAsync(Path.Combine(logDirectory.FullName, "latest.log"),
+            "accessToken=private-test-credential\nfinal evidence");
+        var gameTail = await gameLogs.ReadLatestGameLogAsync(instance.Id, 32);
+        Check(gameTail is { Length: <= 32 } && gameTail.Contains("[REDACTED]") &&
+            gameTail.EndsWith("final evidence") && !gameTail.Contains("credential"),
+            "Plugin game log limits the redacted tail");
+        await RejectAsync<ArgumentOutOfRangeException>(() => gameLogs.ReadLatestGameLogAsync(instance.Id, 32_001).AsTask());
         var summary = (await ((CMCLauncher.Plugin.IPluginInstances)desktopHost).GetInstancesAsync()).Single();
         instance.Name = "Changed after snapshot";
         Check(summary.Id == instance.Id && summary.Name == "Fixture instance" && summary.IsSelected &&
