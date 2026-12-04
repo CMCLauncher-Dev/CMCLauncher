@@ -121,6 +121,24 @@ internal static class PluginTests
                 "initialize", "enable", "create", "enter", "leave", "dispose-page", "disable", "dispose",
             }), "Plugin lifecycle hooks run in order");
 
+        var cumulative = release with
+        {
+            Version = "1.3.0",
+            Changelog = "# Changelog\n\n## [v1.3.0] - latest\n- newest\n\n" +
+                "## 1.2.0\n- skipped stable\n\n```text\n# 0.4.0\nexample\n```\n\n" +
+                "## 1.0.0\n- already installed\n\n## 0.9.0\n- old",
+        };
+        var intermediate = release with { Version = "1.1.0", Changelog = "Intermediate release notes" };
+        var releaseDetail = detail with { Versions = [release, intermediate, cumulative] };
+        var changes = PluginChangelog.ForRelease(releaseDetail, cumulative, "1.0.0");
+        Check(changes.Contains("newest") && changes.Contains("skipped stable") &&
+            changes.Contains("Intermediate release notes") && changes.Contains("example") &&
+            !changes.Contains("already installed") && !changes.Contains("- old"),
+            "Plugin changelog shows only releases newer than the installed version through the update");
+        Check(!PluginChangelog.ForRelease(releaseDetail, cumulative, null).Contains("skipped stable") &&
+            PluginChangelog.ForRelease(releaseDetail, intermediate, "1.3.0") == intermediate.Changelog,
+            "Plugin changelog shows target notes for installs and rollbacks");
+
         var brokenPayload = Bundle(manifest with { Version = "1.1.0" });
         var broken = release with { Version = "1.1.0", Packages = [Package(brokenPayload)] };
         var updated = detail with { Versions = [release, broken] };
@@ -128,6 +146,11 @@ internal static class PluginTests
         handler.Payload[packageUrl] = brokenPayload;
         await market.InstallAsync(updated, broken, null, ct);
         Check(market.NeedsRestart("fixture"), "Loaded plugin update is deferred");
+        Check(market.Tools.Single().Manifest.Version == "1.0.0",
+            "A pending plugin update keeps the current version visible in the toolbox");
+        await using (var previousPage = await market.OpenAsync("fixture", ct))
+            Check(previousPage.Control?.ToString() == "Fixture page" && store.Installed.Single().Previous is not null,
+                "Opening the current plugin does not activate or discard a staged update");
         var nextStore = new PluginStore(root, http, environment, index);
         var restart = new PluginMarket<object>(nextStore, plugin => new PluginHostContext(plugin, nextStore,
             () => "en_us", () => "light", () => { }, _ => { }, (_, _, _) => ValueTask.FromResult(true)));

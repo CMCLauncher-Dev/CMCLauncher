@@ -356,7 +356,9 @@ public sealed partial class MainWindow
                     var rollback = installedVersion is not null && new SemVersion(release.Version).CompareTo(new(installedVersion)) < 0;
                     releaseCard.Children.Add(PluginInstallButton(selected, release, rollback ? "Roll back" : "Install version"));
                 }
-                releaseCard.Children.Add(MarkdownContent(release.Changelog));
+                var changelog = PluginChangelog.ForRelease(selected, release, installedVersion);
+                if (!string.IsNullOrWhiteSpace(changelog))
+                    releaseCard.Children.Add(MarkdownContent(changelog));
                 list.Children.Add(Card(releaseCard));
             }
             return;
@@ -383,7 +385,11 @@ public sealed partial class MainWindow
                 if (Market.Blocked(plugin))
                     row.Children.Add(T("Blocked plugin version"));
                 if (plugin.RemoveOnRestart || Market.NeedsRestart(plugin.Manifest.Id))
+                {
                     row.Children.Add(T("Restart to complete the pending operation"));
+                    if (Market.CanOpenPendingVersion(plugin))
+                        row.Children.Add(MarketButton("Open", () => _ = Navigate("plugin:" + plugin.Manifest.Id)));
+                }
                 else
                 {
                     if (plugin.Enabled && !Market.Blocked(plugin) && !Market.Store.SafeMode)
@@ -441,7 +447,9 @@ public sealed partial class MainWindow
                 if (Market.Tab == 2 && target is not null)
                 {
                     updates.Add((detail, target));
-                    row.Children.Add(MarkdownContent(target.Changelog));
+                    var changelog = PluginChangelog.ForRelease(detail, target, local?.Manifest.Version);
+                    if (!string.IsNullOrWhiteSpace(changelog))
+                        row.Children.Add(MarkdownContent(changelog));
                     actions.Children.Add(PluginInstallButton(detail, target, "Update"));
                 }
                 Grid.SetColumn(actions, 1);

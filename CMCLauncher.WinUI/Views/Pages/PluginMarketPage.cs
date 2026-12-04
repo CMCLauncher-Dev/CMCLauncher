@@ -368,7 +368,9 @@ public sealed partial class MainWindow
                     var rollback = installedVersion is not null && new SemVersion(release.Version).CompareTo(new(installedVersion)) < 0;
                     releaseCard.Children.Add(PluginInstallButton(selected, release, rollback ? "Roll back" : "Install version"));
                 }
-                releaseCard.Children.Add(RenderMarkdown(release.Changelog));
+                var changelog = PluginChangelog.ForRelease(selected, release, installedVersion);
+                if (!string.IsNullOrWhiteSpace(changelog))
+                    releaseCard.Children.Add(RenderMarkdown(changelog));
                 list.Children.Add(CreateCard(releaseCard, new Thickness(12), 8));
             }
             return;
@@ -396,7 +398,11 @@ public sealed partial class MainWindow
                     row.Children.Add(Text("Blocked plugin version"));
                 var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
                 if (plugin.RemoveOnRestart || Market.NeedsRestart(plugin.Manifest.Id))
+                {
                     row.Children.Add(Text("Restart to complete the pending operation"));
+                    if (Market.CanOpenPendingVersion(plugin))
+                        actions.Children.Add(MarketButton("Open", () => OpenPluginRoute(plugin.Manifest.Id)));
+                }
                 else
                 {
                     if (plugin.Enabled && !Market.Blocked(plugin) && !Market.Store.SafeMode)
@@ -457,7 +463,9 @@ public sealed partial class MainWindow
                 if (Market.Tab == 2 && target is not null)
                 {
                     updates.Add((detail, target));
-                    row.Children.Add(RenderMarkdown(target.Changelog));
+                    var changelog = PluginChangelog.ForRelease(detail, target, local?.Manifest.Version);
+                    if (!string.IsNullOrWhiteSpace(changelog))
+                        row.Children.Add(RenderMarkdown(changelog));
                     actions.Children.Add(PluginInstallButton(detail, target, "Update"));
                 }
                 Grid.SetColumn(actions, 1);

@@ -305,17 +305,21 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
     // 插件版本是否被目录标记为阻止（blocked）。
     // Whether the plugin version is marked as blocked by the catalog.
     public bool Blocked(InstalledPlugin installed) => PluginRuntime<TControl>.IsBlocked(Catalog, installed);
-    // 当前可运行的工具插件：已启用、无错误、无需重启、
-    // 非预览（或有目录项）、API/版本兼容且入口点匹配当前环境。
-    // The currently runnable tool plugins: enabled, error-free, not
-    // pending restart, non-preview (or present in the catalog),
-    // API/version compatible, and with an entry point matching the
-    // current environment.
-    public IEnumerable<InstalledPlugin> Tools => store.Installed.Where(p =>
-        !store.SafeMode && p.Enabled && !p.RemoveOnRestart && !Blocked(p) && p.Error is null && !NeedsRestart(p.Manifest.Id) &&
-        (!p.Manifest.Preview || p.DirectoryName is not null) &&
-        store.Environment.Supports(p.Manifest.ApiVersion, p.Manifest.MinLauncherVersion, p.Manifest.MaxLauncherVersion) &&
-        p.Manifest.EntryPoints.Any(entry => store.Environment.Matches(entry.UiFramework, entry.Platforms, entry.Architectures)));
+    // Keep using the previous version until the staged update is validated on restart.
+    private InstalledPlugin? ActiveVersion(InstalledPlugin installed) =>
+        !NeedsRestart(installed.Manifest.Id) ? installed :
+        installed.Previous is { } previous && installed.Enabled && !installed.RemoveOnRestart ? previous : null;
+
+    private bool CanRun(InstalledPlugin plugin) =>
+        !store.SafeMode && plugin.Enabled && !plugin.RemoveOnRestart && !Blocked(plugin) && plugin.Error is null &&
+        (!plugin.Manifest.Preview || plugin.DirectoryName is not null) &&
+        store.Environment.Supports(plugin.Manifest.ApiVersion, plugin.Manifest.MinLauncherVersion, plugin.Manifest.MaxLauncherVersion) &&
+        plugin.Manifest.EntryPoints.Any(entry => store.Environment.Matches(entry.UiFramework, entry.Platforms, entry.Architectures));
+
+    public bool CanOpenPendingVersion(InstalledPlugin installed) =>
+        NeedsRestart(installed.Manifest.Id) && ActiveVersion(installed) is { } active && CanRun(active);
+
+    public IEnumerable<InstalledPlugin> Tools => store.Installed.Select(ActiveVersion).OfType<InstalledPlugin>().Where(CanRun);
 
     // 初始化市场：先移除标记为 RemoveOnRestart 的插件，
     // 然后刷新目录并试加载所有已启用的插件（验证可用性）。
@@ -414,9 +418,12 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
             try { await RefreshAsync(token); }
             catch (IOException error) { Status = error.Message; }
         }
-        if (NeedsRestart(id))
+        var installed = store.Installed.Single(p => p.Manifest.Id == id);
+        if (!NeedsRestart(id))
+            return await LoadAsync(installed, token);
+        if (ActiveVersion(installed) is not { } active || !CanRun(active))
             throw new InvalidOperationException("Restart to complete the pending operation");
-        return await LoadAsync(store.Installed.Single(p => p.Manifest.Id == id), token);
+        return await runtime.OpenAsync(active, host(active), Catalog, token);
     }
 
     // 加载插件页面：成功后清除 Previous/Error 状态并清理旧目录；
