@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// WinUI 主窗口扩展：处理启动器链接（cmclauncher:// 协议）的接收与响应，
+// 包括本地构建窗口替换、聚焦窗口、下载指定版本、解析并启动目标实例，
+// 以及 OAuth 回调占位。
+//
+// WinUI main window extension: handles receiving and responding to launcher
+// links (cmclauncher:// protocol), including local-build window replacement,
+// focusing the window, downloading a specified version, resolving and
+// launching a target instance, and an OAuth callback placeholder.
+// ============================================================================
+
 namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow

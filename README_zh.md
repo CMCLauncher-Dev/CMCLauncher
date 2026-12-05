@@ -24,6 +24,15 @@
 
 </div>
 
+<div align="center">
+<img src="docs/assets/launcher-home.png" alt="CMCLauncher home" width="960" />
+在Windows下的预览（英文，未调整设置）
+</div>
+<div align="center">
+<img width="2176" height="1352" alt="image" src="https://github.com/user-attachments/assets/b398e2d8-859d-4b17-b0ce-0b109cd44ac0" />
+在KDE下的预览
+</div>
+<br
 一款用于 Minecraft Java 版的 Windows 原生启动器，基于 C#、.NET 8 与 WinUI 3 构建。
 
 本启动器内置了英文、简体中文、日文、俄文、法文、西班牙文与阿拉伯文的界面翻译，可在**设置 → 常规 → 语言**中自动或手动选择.
@@ -44,12 +53,6 @@ Arch Linux x86_64 可用 `sudo pacman -U ./CMCLauncher-Avalonia-*-linux-x64.pkg.
 Linux 和 macOS 构建供测试使用。macOS 构建 **尚未签名或公证**。测试前请备份实例。
 
 平台要求与已知限制请参阅 [Linux 打包说明](docs/LINUX_PACKAGES.md)和 [Avalonia 前端说明](CMCLauncher.Avalonia/README.md)。
-
-## 界面预览
-
-<div align="center">
-<img src="docs/assets/launcher-home.png" alt="CMCLauncher home" width="960" />
-</div>
 
 ## 为下一个世界准备就绪
 

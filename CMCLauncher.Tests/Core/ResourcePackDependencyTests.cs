@@ -1,3 +1,18 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 资源包依赖测试：验证 CEM 模型检测与缺失依赖的区分、拒绝导入时实例保持
+// 不变、已启用的受跟踪资源包与重命名 CEM Mod 满足检查、重新启用时读取
+// 已保存依赖并忽略已禁用提供器，以及依赖链接仅限受支持的 HTTPS 站点。
+//
+// Resource pack dependency tests: verifies separation of CEM model detection
+// from missing declared dependencies, that declining an import leaves the
+// instance unchanged, that an enabled tracked resource pack and a renamed
+// CEM mod satisfy both checks, that re-enabling reads saved dependencies
+// while ignoring disabled providers, and that dependency links are
+// restricted to supported HTTPS project sites.
+// ============================================================================
+
 using System.IO.Compression;
 using CMCLauncher;
 

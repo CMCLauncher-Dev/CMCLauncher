@@ -1,3 +1,17 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器链接（cmclauncher:// 协议）定义与解析：支持聚焦、启动实例、下载
+// 版本与 OAuth 回调等动作；严格校验 URL 格式（长度、控制字符、百分号
+// 转义、目标路径合法性），并提供按 Id/名称/版本解析目标实例的能力。
+//
+// Launcher link (cmclauncher:// protocol) definition and parsing: supports
+// focus, launch instance, download version, and OAuth callback actions;
+// strictly validates URL format (length, control characters, percent
+// escaping, target path legality), and resolves target instances by
+// Id/name/version.
+// ============================================================================
+
 using System.Text.RegularExpressions;
 
 namespace CMCLauncher;

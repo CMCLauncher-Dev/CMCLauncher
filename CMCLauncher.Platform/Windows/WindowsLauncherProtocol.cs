@@ -1,3 +1,17 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Windows 平台 cmclauncher:// 协议支持：注册/刷新 URL 协议处理器（注册表
+// 当前用户项），利用协议进程短暂获得的前台权限将目标窗口置前，必要时
+// 闪烁任务栏提示；并区分本地构建与已安装启动器的处理器注册。
+//
+// Windows platform support for the cmclauncher:// protocol: registers/
+// refreshes the URL protocol handler (registry current-user keys), uses the
+// brief foreground access granted to the protocol process to bring the
+// target window to the front, flashes the taskbar when necessary, and
+// distinguishes local-build handler registration from an installed launcher.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;

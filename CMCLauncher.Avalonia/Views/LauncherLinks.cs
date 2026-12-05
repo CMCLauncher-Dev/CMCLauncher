@@ -1,3 +1,15 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Avalonia 主窗口扩展：处理启动器链接（cmclauncher:// 协议）的接收与响应，
+// 包括聚焦窗口、下载指定版本、解析并启动目标实例，以及 OAuth 回调占位。
+//
+// Avalonia main window extension: handles receiving and responding to launcher
+// links (cmclauncher:// protocol), including focusing the window, downloading
+// a specified version, resolving and launching a target instance, and an
+// OAuth callback placeholder.
+// ============================================================================
+
 namespace CMCLauncher.Avalonia.Views;
 
 public sealed partial class MainWindow

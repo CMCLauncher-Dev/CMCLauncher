@@ -1,3 +1,15 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// Avalonia 主窗口扩展：资源包依赖警告对话框。在导入资源包前检查缺失的
+// 声明依赖与自定义实体模型（CEM）支持情况，并展示带项目链接的确认对话框。
+//
+// Avalonia main window extension: resource pack dependency warning dialog.
+// Before importing a resource pack, checks for missing declared dependencies
+// and custom entity model (CEM) support, and shows a confirmation dialog
+// with project links.
+// ============================================================================
+
 using Avalonia.Controls;
 
 namespace CMCLauncher.Avalonia.Views;
