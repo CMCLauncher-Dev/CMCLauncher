@@ -16,6 +16,7 @@ public sealed partial class MainWindow
     private WindowPreview? taskbarPreview;
     private bool taskbarPreviewEnabled;
     private bool taskbarCapturePending;
+    private bool taskbarPreviewClosed;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct DibHeader
@@ -48,18 +49,29 @@ public sealed partial class MainWindow
     {
         if (Verifying || Content is not FrameworkElement root)
             return;
-        root.Loaded += (_, _) => QueueTaskbarPreview();
-        Activated += (_, _) => QueueTaskbarPreview();
+        root.Loaded += OnTaskbarPreviewLoaded;
+        Activated += OnTaskbarPreviewActivated;
         Closed += (_, _) =>
         {
+            taskbarPreviewClosed = true;
+            root.Loaded -= OnTaskbarPreviewLoaded;
+            Activated -= OnTaskbarPreviewActivated;
             taskbarPreviewEnabled = false;
             taskbarPreview = null;
         };
     }
 
+    private void OnTaskbarPreviewLoaded(object sender, RoutedEventArgs args) => QueueTaskbarPreview();
+
+    private void OnTaskbarPreviewActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+            QueueTaskbarPreview();
+    }
+
     private void QueueTaskbarPreview()
     {
-        if (Verifying || taskbarCapturePending || dialogOpen ||
+        if (taskbarPreviewClosed || Verifying || taskbarCapturePending || dialogOpen ||
             Content is not FrameworkElement { IsLoaded: true } root ||
             AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
                 { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized })
@@ -75,14 +87,14 @@ public sealed partial class MainWindow
     {
         try
         {
-            if (!root.IsLoaded || dialogOpen || root.ActualWidth < 1 || root.ActualHeight < 1)
+            if (taskbarPreviewClosed || !root.IsLoaded || dialogOpen || root.ActualWidth < 1 || root.ActualHeight < 1)
                 return;
             var scale = Math.Min(root.XamlRoot.RasterizationScale, 1920 / Math.Max(root.ActualWidth, root.ActualHeight));
             var bitmap = new RenderTargetBitmap();
             await bitmap.RenderAsync(root, Math.Max(1, (int)(root.ActualWidth * scale)),
                 Math.Max(1, (int)(root.ActualHeight * scale)));
             CryptographicBuffer.CopyToByteArray(await bitmap.GetPixelsAsync(), out var pixels);
-            if (!root.IsLoaded || bitmap.PixelWidth == 0 || bitmap.PixelHeight == 0 ||
+            if (taskbarPreviewClosed || !root.IsLoaded || bitmap.PixelWidth == 0 || bitmap.PixelHeight == 0 ||
                 !Enumerable.Range(0, pixels.Length / 4).Any(index => pixels[index * 4 + 3] != 0))
                 return;
             var hwnd = WindowNative.GetWindowHandle(this);

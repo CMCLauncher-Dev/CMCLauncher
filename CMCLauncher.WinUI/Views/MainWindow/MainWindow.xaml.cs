@@ -336,7 +336,7 @@ public sealed partial class MainWindow : Window
         store = new Store(
             args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui")
                 ? Path.Combine(Path.GetFullPath(args[1]), "data")
-                : args is ["--local-test"] ? Path.Combine(AppContext.BaseDirectory, "test-data") : null
+                : args is ["--local-test"] ? Program.LocalTestProfile : null
         );
         if (Verifying)
             store.Config.Settings.MicaEffect = false;
@@ -432,8 +432,15 @@ public sealed partial class MainWindow : Window
         PageFrame.Loaded += async (_, _) =>
         {
             pageFrameReady = true;
+            var hasLauncherActivation = activation is not null;
+            if (activation is { } windowActivation)
+            {
+                activation = null;
+                Closed += (_, _) => windowActivation.Dispose();
+                _ = ReceiveLauncherLinksAsync(windowActivation);
+            }
             // One-time startup checks (only when not in verification mode).
-            if (!startupUpdateChecked && !Verifying && (args.Length == 0 || activation is not null))
+            if (!startupUpdateChecked && !Verifying && (args.Length == 0 || hasLauncherActivation))
             {
                 startupUpdateChecked = true;
                 // Notify the user if the settings file was corrupted and recovered.
@@ -482,11 +489,7 @@ public sealed partial class MainWindow : Window
                 pendingPageBody = null;
                 NavigatePage(initial);
             }
-            if (activation is not null)
-            {
-                _ = ReceiveLauncherLinksAsync(activation);
-                activation = null;
-            }
+            launcherLinkStartupReady.TrySetResult();
         };
 
         // --- Navigation, title, and icon ---

@@ -2,14 +2,23 @@ namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
+    private readonly TaskCompletionSource launcherLinkStartupReady =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal LauncherLinkActivation? LinkActivation { get; private set; }
+
     internal async Task ReceiveLauncherLinksAsync(LauncherLinkActivation activation)
     {
+        activation.SetAiAgentPermission(() => store.Config.Settings.AllowAiAgentControl);
+        LinkActivation = activation;
+        activation.SetMcpEnabled(store.Config.Settings.AllowAiAgentControl);
         try
         {
-            await importedMetadataLoad;
             await foreach (var link in activation.ReadAllAsync())
             {
+                if (link.FromAiAgent && !store.Config.Settings.AllowAiAgentControl)
+                    continue;
                 try { await OpenLauncherLinkAsync(link); }
+                catch (OperationCanceledException) when (updateLifetime.IsCancellationRequested) { return; }
                 catch (Exception error) { await Error(error); }
             }
         }
@@ -48,6 +57,9 @@ public sealed partial class MainWindow
         WindowsLauncherProtocol.RequestWindowForeground(WinRT.Interop.WindowNative.GetWindowHandle(this));
         if (link.Action == LauncherLinkAction.Focus)
             return;
+        await launcherLinkStartupReady.Task.WaitAsync(updateLifetime.Token);
+        if (link.FromAiAgent && !store.Config.Settings.AllowAiAgentControl)
+            return;
         if (link.Action == LauncherLinkAction.Download)
         {
             page = "downloads";
@@ -55,6 +67,9 @@ public sealed partial class MainWindow
             return;
         }
 
+        await importedMetadataLoad;
+        if (link.FromAiAgent && !store.Config.Settings.AllowAiAgentControl)
+            return;
         var matches = LauncherLink.ResolveInstances(store.Config.Instances, link.Target);
         if (matches.Length != 1)
         {
@@ -64,6 +79,8 @@ public sealed partial class MainWindow
         }
         while (dialogOpen)
             await Task.Delay(150);
+        if (link.FromAiAgent && !store.Config.Settings.AllowAiAgentControl)
+            return;
         var instance = matches[0];
         bool confirmed;
         dialogOpen = true;
@@ -73,7 +90,8 @@ public sealed partial class MainWindow
         }
         finally { dialogOpen = false; }
 
-        if (confirmed && store.Config.Instances.Contains(instance))
+        if (confirmed && (!link.FromAiAgent || store.Config.Settings.AllowAiAgentControl) &&
+            store.Config.Instances.Contains(instance))
             await Launch(instance);
     }
 }

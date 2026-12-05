@@ -84,6 +84,37 @@ External sign-in (authlib-injector) is available under **Settings → Accounts**
 
 Release archives include .NET and the Windows App SDK runtime, so you do not need to install .NET separately.
 
+### CMCLauncher MCP server
+
+Open CMCLauncher and enable **Settings → AI agent → Allow AI agent control** before connecting your client. The MCP server starts only while the launcher is running and the setting is enabled. Turning it off blocks subsequent tool calls from existing MCP connections.
+
+Copy the address displayed on the right side of the settings card into your MCP client as a **Streamable HTTP** server URL. The URL is local to this computer, changes when the service restarts, and stops accepting connections as soon as you turn the switch off.
+
+For clients that use stdio, configure the launcher executable as the command and `--mcp` as its only argument. For example:
+
+```json
+{
+  "mcpServers": {
+    "cmclauncher": {
+      "command": "C:/path/to/CMCLauncher.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+On Linux or macOS, use the path to the desktop launcher executable. The MCP subprocess forwards tool calls to the already-running launcher in the same user account.
+
+For a Windows development build started with `build-and-run.ps1 -CleanProfile`, use the executable from that build's output directory and set `args` to `["--mcp", "--local-test"]` to connect to its isolated profile.
+
+| Tool | Arguments | Action |
+| --- | --- | --- |
+| `focus_launcher` | None | Bring CMCLauncher to the foreground. |
+| `request_instance_launch` | `instance` | Request to launch an instance by ID or name. |
+| `open_minecraft_download` | `version` | Open download options for a Minecraft version, such as `1.21.1`. |
+
+An accepted tool call means the launcher queued the request. Launches and installations still use the usual confirmation flow.
+
 ## Features
 
 | Area | Supported features |

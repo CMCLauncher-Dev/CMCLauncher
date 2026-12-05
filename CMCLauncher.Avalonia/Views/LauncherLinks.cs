@@ -4,12 +4,16 @@ public sealed partial class MainWindow
 {
     private async Task ReceiveLauncherLinksAsync(LauncherLinkActivation activation)
     {
+        activation.SetAiAgentPermission(() => session.Store.Config.Settings.AllowAiAgentControl);
+        activation.SetMcpEnabled(session.Store.Config.Settings.AllowAiAgentControl);
         try
         {
             await foreach (var link in activation.ReadAllAsync())
             {
                 if (closing)
                     return;
+                if (link.FromAiAgent && !session.Store.Config.Settings.AllowAiAgentControl)
+                    continue;
                 try { await OpenLauncherLinkAsync(link); }
                 catch (Exception error) { await Error(error); }
             }
@@ -55,6 +59,7 @@ public sealed partial class MainWindow
         }
         var instance = matches[0];
         if (await Confirm("Launch Minecraft", $"{instance.Name} · {instance.GameVersion}") &&
+            (!link.FromAiAgent || session.Store.Config.Settings.AllowAiAgentControl) &&
             session.Store.Config.Instances.Contains(instance))
             await session.LaunchInstance(instance);
     }

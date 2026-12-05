@@ -7,6 +7,9 @@ namespace CMCLauncher;
 /// <summary>Allows protocol entry points to forward a URL before starting the launcher UI.</summary>
 public static class LauncherLinkClient
 {
+    internal const string AiAgentPrefix = "ai-agent ";
+    internal const string McpPermissionCheck = "ai-agent mcp-permission";
+
     public static string PipeName(string profile)
     {
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile));
@@ -19,7 +22,8 @@ public static class LauncherLinkClient
     public static bool TryForward(string url, string pipeName, int connectionTimeout,
         Action<Microsoft.Win32.SafeHandles.SafePipeHandle>? beforeSend = null)
     {
-        if (url.Length > 4096 || url.Contains('\n') || url.Contains('\r'))
+        var prefixLength = url.StartsWith(AiAgentPrefix, StringComparison.Ordinal) ? AiAgentPrefix.Length : 0;
+        if (url.Length - prefixLength > 4096 || url.Contains('\n') || url.Contains('\r'))
             return false;
         try
         {

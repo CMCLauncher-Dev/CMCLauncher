@@ -1,4 +1,7 @@
 using CMCLauncher;
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
 
 internal static class LauncherLinkTests
 {
@@ -58,5 +61,88 @@ internal static class LauncherLinkTests
             await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) &&
             links.Current.Action == LauncherLinkAction.Focus,
             "The lightweight entry point can focus the existing launcher without opening a second window");
+
+        var settings = new Settings();
+        primary.SetAiAgentPermission(() => settings.AllowAiAgentControl);
+        check(!secondary.TryForward(LauncherLinkClient.McpPermissionCheck),
+            "The launcher refuses to start an MCP server by default");
+        const string agentPrefix = "ai-agent ";
+        check(!secondary.TryForward(agentPrefix + launch), "Agent commands are disabled by default");
+        settings.AllowAiAgentControl = true;
+        check(secondary.TryForward(LauncherLinkClient.McpPermissionCheck),
+            "MCP startup is permitted when the control switch is enabled");
+        check(!secondary.TryForward(agentPrefix + callback) &&
+            !LauncherLink.TryParse("cmclauncher://ai-agent/launch", out _),
+            "Agent commands cannot forward OAuth callbacks or be invoked through a browser URL");
+        check(secondary.TryForward(agentPrefix + launch) &&
+            await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) &&
+            links.Current is { FromAiAgent: true, Action: LauncherLinkAction.Launch, Target: "测试 Fabric" },
+            "Enabled agent commands reach the launcher with their origin marked");
+        settings.AllowAiAgentControl = false;
+        check(!secondary.TryForward(LauncherLinkClient.McpPermissionCheck),
+            "Revoking control prevents new MCP servers from starting");
+        check(!secondary.TryForward(agentPrefix + launch) && secondary.TryForward(launch),
+            "Disabling agent control immediately blocks agent commands while regular links still work");
+        check(await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) && !links.Current.FromAiAgent,
+            "Regular launcher links retain their original dispatch path");
+
+        const string call = """
+            {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"request_instance_launch","arguments":{"instance":"测试 Fabric"}}}
+            """;
+        using var input = new StringReader("""
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+            {"jsonrpc":"2.0","method":"notifications/initialized"}
+            {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+            """ + "\n" + call + "\n" + call.Replace("\"id\":3", "\"id\":4", StringComparison.Ordinal));
+        using var output = new StringWriter();
+        var calls = 0;
+        LauncherMcpServer.Serve(input, output, url =>
+        {
+            settings.AllowAiAgentControl = ++calls == 1;
+            return secondary.TryForward(agentPrefix + url);
+        });
+        var replies = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonNode.Parse(line)!).ToArray();
+        check(replies.Length == 4 &&
+            replies[0]["result"]?["protocolVersion"]?.GetValue<string>() == "2025-11-25" &&
+            replies[1]["result"]?["tools"]?.AsArray().Count == 3 &&
+            replies[2]["result"]?["isError"]?.GetValue<bool>() == false &&
+            replies[3]["result"]?["isError"]?.GetValue<bool>() == true &&
+            await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) &&
+            links.Current is { FromAiAgent: true, Target: "测试 Fabric" },
+            "MCP discovers tools and dispatches typed requests only while the live launcher switch is enabled");
+
+        settings.AllowAiAgentControl = true;
+        var endpoint = primary.SetMcpEnabled(true) ?? throw new InvalidOperationException("MCP did not start");
+        check(endpoint.IsLoopback && primary.SetMcpEnabled(true) == endpoint,
+            "The MCP endpoint uses loopback and its address is stable while enabled");
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        using var content = new StringContent(call, Encoding.UTF8, "application/json");
+        using var httpResponse = await http.PostAsync(endpoint, content);
+        var httpReply = JsonNode.Parse(await httpResponse.Content.ReadAsStringAsync());
+        check(httpResponse.IsSuccessStatusCode &&
+            httpReply?["result"]?["isError"]?.GetValue<bool>() == false &&
+            await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) &&
+            links.Current is { FromAiAgent: true, Target: "测试 Fabric" },
+            "The HTTP MCP endpoint invokes the same launcher tools");
+        using var browserRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new StringContent(call, Encoding.UTF8, "application/json"),
+        };
+        browserRequest.Headers.Add("Origin", "https://example.com");
+        using var browserResponse = await http.SendAsync(browserRequest);
+        check(browserResponse.StatusCode == HttpStatusCode.Forbidden, "MCP rejects HTTP calls from browser origins");
+
+        settings.AllowAiAgentControl = false;
+        check(primary.SetMcpEnabled(false) is null && primary.McpEndpoint is null, "Disabling MCP clears the endpoint");
+        try
+        {
+            using var stoppedResponse = await http.GetAsync(endpoint);
+            check(false, "The disabled MCP endpoint must stop accepting connections immediately");
+        }
+        catch (HttpRequestException)
+        {
+            check(true, "The disabled MCP endpoint stops accepting connections immediately");
+        }
     }
 }

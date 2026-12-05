@@ -13,6 +13,9 @@ public sealed class LauncherLinkActivation : IDisposable
     private readonly CancellationTokenSource lifetime = new();
     private readonly Channel<LauncherLink> links = Channel.CreateBounded<LauncherLink>(16);
     private readonly string pipeName;
+    private Func<bool>? isAiAgentControlAllowed;
+    private LauncherMcpHttpServer? mcpServer;
+    private int disposed;
 
     public LauncherLinkActivation(string profile, bool allowLocalReplacement = false)
     {
@@ -26,6 +29,29 @@ public sealed class LauncherLinkActivation : IDisposable
 
     public bool IsPrimary { get; }
 
+    public void SetAiAgentPermission(Func<bool> isAllowed) =>
+        Volatile.Write(ref isAiAgentControlAllowed, isAllowed);
+
+    public Uri? SetMcpEnabled(bool enabled)
+    {
+        if (!enabled)
+        {
+            mcpServer?.Dispose();
+            mcpServer = null;
+        }
+        else if (IsPrimary && Volatile.Read(ref disposed) == 0)
+        {
+            try { mcpServer ??= new LauncherMcpHttpServer(EnqueueAiAgent); }
+            catch (Exception error) when (error is System.Net.HttpListenerException or System.Net.Sockets.SocketException)
+            {
+                return null;
+            }
+        }
+        return mcpServer?.Endpoint;
+    }
+
+    public Uri? McpEndpoint => mcpServer?.Endpoint;
+
     public bool Enqueue(string url) =>
         LauncherLink.TryParse(url, out var link) && links.Writer.TryWrite(link!);
 
@@ -36,10 +62,21 @@ public sealed class LauncherLinkActivation : IDisposable
 
     public bool RequestLocalReplacement() => TryForward(ReplaceLocalWindow);
 
-    private bool Accept(string message) =>
-        message == ReplaceLocalWindow
+    private bool Accept(string message)
+    {
+        if (message == LauncherLinkClient.McpPermissionCheck)
+            return Volatile.Read(ref isAiAgentControlAllowed)?.Invoke() == true;
+        if (message.StartsWith(LauncherLinkClient.AiAgentPrefix, StringComparison.Ordinal))
+            return EnqueueAiAgent(message[LauncherLinkClient.AiAgentPrefix.Length..]);
+        return message == ReplaceLocalWindow
             ? allowLocalReplacement && links.Writer.TryWrite(new(LauncherLinkAction.ReplaceLocalWindow, ""))
             : Enqueue(message);
+    }
+
+    private bool EnqueueAiAgent(string url) =>
+        Volatile.Read(ref isAiAgentControlAllowed)?.Invoke() == true &&
+        LauncherLink.TryParseAiAgentLink(url, out var link) &&
+        links.Writer.TryWrite(link! with { FromAiAgent = true });
 
     private async Task ListenAsync(CancellationToken token)
     {
@@ -52,7 +89,7 @@ public sealed class LauncherLinkActivation : IDisposable
                 await server.WaitForConnectionAsync(token).ConfigureAwait(false);
                 using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
                 request.CancelAfter(TimeSpan.FromSeconds(2));
-                var bytes = new byte[LauncherLink.MaximumLength * 4 + 1];
+                var bytes = new byte[LauncherLink.MaximumLength * 4 + LauncherLinkClient.AiAgentPrefix.Length + 1];
                 var count = 0;
                 while (count < bytes.Length)
                 {
@@ -82,6 +119,9 @@ public sealed class LauncherLinkActivation : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+            return;
+        SetMcpEnabled(false);
         lifetime.Cancel();
         links.Writer.TryComplete();
         owner.Dispose();

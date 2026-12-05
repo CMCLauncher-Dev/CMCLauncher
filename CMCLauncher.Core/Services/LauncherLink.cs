@@ -6,8 +6,14 @@ public enum LauncherLinkAction { Focus, Launch, Download, OAuthCallback, Replace
 
 public sealed record LauncherLink(LauncherLinkAction Action, string Target, Uri? Callback = null)
 {
+    public bool FromAiAgent { get; init; }
+
     public const string Scheme = "cmclauncher";
     public const int MaximumLength = 4096;
+
+    internal static bool TryParseAiAgentLink(string url, out LauncherLink? link) =>
+        TryParse(url, out link) &&
+        link!.Action is LauncherLinkAction.Focus or LauncherLinkAction.Launch or LauncherLinkAction.Download;
 
     public static bool TryParse(string input, out LauncherLink? link)
     {

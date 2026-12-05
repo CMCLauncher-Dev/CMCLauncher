@@ -31,6 +31,7 @@ internal static class Program
     // a per-user directory; never require elevation just to write logs or FRP configurations.
     static readonly Lazy<string> WritableRoot = new(() => ResolveWritableDirectory(UserDirectory));
     internal static string WritableDirectory => WritableRoot.Value;
+    internal static string LocalTestProfile => Path.Combine(AppContext.BaseDirectory, "test-data");
 
     internal static string ResolveWritableDirectory(string preferred) =>
         PortableDataDirectory.Resolve(
@@ -69,17 +70,20 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is [LauncherMcpServer.Command] or [LauncherMcpServer.Command, "--local-test"])
+            return LauncherMcpServer.Run(args.Length == 2 ? LocalTestProfile : null);
         if (WindowsLauncherPlatform.TryRunMemoryOptimizationWorker(args, out var exitCode))
             return exitCode;
         var url = args.Length == 1 && LauncherLink.TryParse(args[0], out _) ? args[0] : null;
         var localRun = args is ["--local-run"];
-        if (localRun)
-            RegisterLauncherProtocol(localBuild: true);
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var localTest = args is ["--local-test"];
+        var profile = localTest ? LocalTestProfile : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         using var activation = localRun ? AcquireLocalRun(profile) :
-            args.Length == 0 || url is not null ? new LauncherLinkActivation(profile) : null;
+            localTest || args.Length == 0 || url is not null ? new LauncherLinkActivation(profile) : null;
         if (localRun && activation is null)
             return 3;
+        if (localRun)
+            RegisterLauncherProtocol(localBuild: true);
         if (activation is { IsPrimary: false })
         {
             return activation.TryForward(url ?? LauncherLink.Scheme + "://",

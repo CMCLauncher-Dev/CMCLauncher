@@ -383,6 +383,7 @@ public sealed partial class MainWindow : Window
             if (closing)
                 return;
             closing = true;
+            Program.LinkActivation?.SetMcpEnabled(false);
             try
             {
                 CapturePlacement();

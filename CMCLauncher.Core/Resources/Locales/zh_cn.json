@@ -2,6 +2,11 @@
   "code": "zh_cn",
   "displayName": "简体中文",
   "strings": {
+    "AI agent": "AI 智能体",
+    "Allow AI agent control": "允许 AI 智能体控制",
+    "MCP unavailable": "MCP 无法启动",
+    "MCP stopped": "MCP 已停止",
+    "Allow local MCP clients to focus the launcher, open download options, and request instance launches.": "允许本机 MCP 客户端唤起启动器窗口、打开下载选项，以及请求启动实例。",
     "Resource pack dependencies": "资源包依赖",
     "Required dependencies not found in this instance.": "在目标实例中未检测到以下必需依赖。",
     "This pack includes custom entity models (CEM). No enabled CEM provider was detected. Install a compatible provider such as Entity Model Features or OptiFine before using these models.": "此资源包含自定义实体模型（CEM）。未检测到已启用的 CEM 支持。使用这些模型前，请安装兼容的 Entity Model Features 或 OptiFine。",

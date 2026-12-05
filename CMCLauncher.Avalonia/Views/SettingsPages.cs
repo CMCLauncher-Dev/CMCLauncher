@@ -529,6 +529,33 @@ public sealed partial class MainWindow
             memoryControls.Add(T("Memory optimization may briefly slow down other open apps.", 12));
         }
         memoryControls.Add(Field("Custom JVM arguments", jvm));
+        var aiAgentControl = new ToggleSwitch
+        {
+            Content = Ui("Allow AI agent control"),
+            IsChecked = settings.AllowAiAgentControl,
+        };
+        var mcpStatus = new SelectableTextBlock
+        {
+            Text = McpStatus(),
+            FontSize = 12,
+            TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var mcpRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12 };
+        mcpRow.Children.Add(aiAgentControl);
+        Grid.SetColumn(mcpStatus, 1);
+        mcpRow.Children.Add(mcpStatus);
+        aiAgentControl.IsCheckedChanged += async (_, _) =>
+        {
+            settings.AllowAiAgentControl = aiAgentControl.IsChecked == true;
+            Program.LinkActivation?.SetMcpEnabled(settings.AllowAiAgentControl);
+            mcpStatus.Text = McpStatus();
+            await PersistSettings();
+        };
+        string McpStatus() => Program.LinkActivation?.McpEndpoint?.AbsoluteUri ??
+            Ui(settings.AllowAiAgentControl ? "MCP unavailable" : "MCP stopped");
+
         return Stack(
             Section(
                 "Language and interface",
@@ -583,6 +610,11 @@ public sealed partial class MainWindow
                         T("Skipping certificate validation reduces connection security.", 12)
                     ),
                 }
+            ),
+            Section(
+                "AI agent",
+                mcpRow,
+                T(Ui("Allow local MCP clients to focus the launcher, open download options, and request instance launches."), 12)
             ),
             LauncherUpdateSettings(),
             ThirdPartyApplicationsCard(),

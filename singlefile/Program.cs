@@ -28,6 +28,8 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is [LauncherMcpServer.Command])
+            return LauncherMcpServer.Run();
         var activationUrl = args.Length == 0 ? "cmclauncher://" :
             args.Length == 1 && args[0].StartsWith("cmclauncher://", StringComparison.OrdinalIgnoreCase) ? args[0] : null;
         if (activationUrl is not null &&

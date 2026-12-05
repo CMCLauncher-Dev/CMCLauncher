@@ -34,6 +34,11 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (args is [LauncherMcpServer.Command])
+        {
+            Environment.ExitCode = LauncherMcpServer.Run();
+            return;
+        }
         try
         {
 #if WINDOWS

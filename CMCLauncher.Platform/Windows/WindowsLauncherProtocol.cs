@@ -21,13 +21,17 @@ public static class WindowsLauncherProtocol
             return;
         _ = AllowSetForegroundWindow(processId);
         // The Shell may have granted the short-lived protocol process foreground access.
-        // Use it while it is still available for a visible, non-minimized target.
+        // Use it while it is still available for a visible target.
         try
         {
             using var process = Process.GetProcessById((int)processId);
             var window = process.MainWindowHandle;
-            if (window != IntPtr.Zero && !IsIconic(window))
+            if (window != IntPtr.Zero)
+            {
+                if (IsIconic(window))
+                    _ = ShowWindowAsync(window, 9); // SW_RESTORE
                 _ = SetForegroundWindow(window);
+            }
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -45,6 +49,10 @@ public static class WindowsLauncherProtocol
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(nint window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindowAsync(nint window, int command);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct FlashInfo

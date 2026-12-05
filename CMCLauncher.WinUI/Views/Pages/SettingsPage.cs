@@ -706,6 +706,35 @@ public sealed class SettingsPage : CMCPage
         }
 
         Section("Language and interface", launcherLanguage, localizedWindow, projectIntro);
+        var aiAgentControl = new ToggleSwitch
+        {
+            Header = Ui("Allow AI agent control"),
+            IsOn = settings.AllowAiAgentControl,
+            OnContent = Ui("context.settingspage.on"),
+            OffContent = Ui("Off"),
+        };
+        var mcpStatus = Text(McpStatus(), 12);
+        mcpStatus.IsTextSelectionEnabled = true;
+        mcpStatus.TextWrapping = TextWrapping.Wrap;
+        mcpStatus.HorizontalAlignment = HorizontalAlignment.Right;
+        mcpStatus.VerticalAlignment = VerticalAlignment.Center;
+        var mcpRow = new Grid { ColumnSpacing = 12 };
+        mcpRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        mcpRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        mcpRow.Children.Add(aiAgentControl);
+        Grid.SetColumn(mcpStatus, 1);
+        mcpRow.Children.Add(mcpStatus);
+        aiAgentControl.Toggled += async (_, _) =>
+        {
+            settings.AllowAiAgentControl = aiAgentControl.IsOn;
+            Window.LinkActivation?.SetMcpEnabled(aiAgentControl.IsOn);
+            mcpStatus.Text = McpStatus();
+            await PersistSettings();
+        };
+        string McpStatus() => Window.LinkActivation?.McpEndpoint?.AbsoluteUri ??
+            Ui(settings.AllowAiAgentControl ? "MCP unavailable" : "MCP stopped");
+        Section("AI agent", mcpRow,
+            Text(Ui("Allow local MCP clients to focus the launcher, open download options, and request instance launches."), 12));
         Section(
             "Game launch",
             localizedGameLanguage,
