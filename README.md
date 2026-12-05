@@ -103,7 +103,7 @@ Interface translations load from JSON files beside the executable: bundled packs
 
 ### Translate in-game mod text
 
-Enable **Mod translation** in Settings and set the launcher interface to the target language. In the mod list for the instance, choose **Translate** for a mod. The launcher reads English language entries from the JAR, sends missing translations to the translation service, and saves the results to `resourcepacks/cmc-mod-translation`. Enable that resource pack in Minecraft.
+Enable **Mod translation** in Settings, then choose **Translate** for a mod in the instance’s mod list. Select a source language included in the mod and a target language. The launcher reuses bundled translations and asks for confirmation before sending missing text to MyMemory. Enable the generated `resourcepacks/cmc-mod-translation` pack in Minecraft. The original mod JAR is preserved.
 
 ## Support and limitations
 

@@ -654,9 +654,6 @@ public sealed partial class MainWindow
                     );
                     if (contentType == "mod")
                     {
-                        // 始终从 mod 通用的 en_us 语言文件翻译到启动器界面语言。
-                        const string source = "en_us";
-                        var target = store.Config.Settings.LauncherLanguage;
                         row.Children.Add(
                         ModIconAction(
                             "Translate",
@@ -680,53 +677,69 @@ public sealed partial class MainWindow
                                     targetWorld,
                                     item.File
                                 );
-                                var entries = await Task.Run(() =>
-                                    ModTranslation.ReadLanguages(modPath, source)
-                                );
-                                if (!entries.Values.Any(values => values.Count != 0))
+                                var sources = await Task.Run(() => ModTranslation.AvailableLanguages(modPath));
+                                if (sources.Length == 0)
                                 {
-                                    await ConfirmPop(
-                                        anchor,
-                                        Ui("Translate"),
-                                        Ui("No lang file found in this mod."),
-                                        Ui("Got it")
-                                    );
+                                    await ConfirmPop(anchor, Ui("Translate"), Ui("No lang file found in this mod."), Ui("Got it"));
                                     return;
                                 }
-                                // 趣味语言（Back slang/LOLSpeak）应通过本地规则生成，
-                            // 不在此处拦截；其余语言仅当源语言已与目标相同（en→en）时跳过。
-                            var isLocalRuleTarget =
-                                target.Equals("en_bs", StringComparison.OrdinalIgnoreCase)
-                                || target.Equals("lo_ls", StringComparison.OrdinalIgnoreCase);
-                            if (!isLocalRuleTarget && ModTranslation.ServiceLanguage(target) == "en")
+
+                                var settings = store.Config.Settings;
+                                var source = new ComboBox { Header = Ui("Source language"), ItemsSource = sources, SelectedIndex = 0 };
+                                var target = new ComboBox
                                 {
-                                    await ConfirmPop(
-                                        anchor,
-                                        Ui("Translate"),
-                                        Ui("This mod is already in the selected language."),
-                                        Ui("Got it")
-                                    );
+                                    Header = Ui("Target language"),
+                                    ItemsSource = ModTranslation.TargetLanguages.Where(code => code != sources[0]).ToArray(),
+                                    SelectedItem = ModTranslation.DefaultTarget(settings.GameLanguage, settings.LauncherLanguage, sources[0]),
+                                };
+                                source.SelectionChanged += (_, _) =>
+                                {
+                                    if (source.SelectedItem is not string code)
+                                        return;
+                                    var selected = target.SelectedItem as string;
+                                    target.ItemsSource = ModTranslation.TargetLanguages.Where(language => language != code).ToArray();
+                                    target.SelectedItem = selected is not null && selected != code ? selected :
+                                        ModTranslation.DefaultTarget(settings.GameLanguage, settings.LauncherLanguage, code);
+                                };
+
+                                var dialog = new ContentDialog
+                                {
+                                    XamlRoot = Content.XamlRoot,
+                                    RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark,
+                                    Title = Ui("Translate"),
+                                    Content = new StackPanel { Spacing = 12, Children = { source, target } },
+                                    PrimaryButtonText = Ui("Continue"),
+                                    CloseButtonText = Ui("Cancel"),
+                                };
+                                if (await dialog.ShowAsync() != ContentDialogResult.Primary ||
+                                    source.SelectedItem is not string sourceCode || target.SelectedItem is not string targetCode)
+                                    return;
+
+                                var plan = await Task.Run(() => ModTranslation.Prepare(modPath, sourceCode, targetCode));
+                                if (plan.EntryCount == 0)
+                                {
+                                    await ConfirmPop(anchor, Ui("Translate"), Ui("No lang file found in this mod."), Ui("Got it"));
                                     return;
                                 }
-                                if (!await ConfirmModTranslationNotice(!isLocalRuleTarget))
+                                if (!await ConfirmModTranslationNotice(plan.SendsText))
                                     return;
+
+                                var completed = false;
                                 await Run(
                                     async ct =>
                                     {
                                         Report("Translating mod…");
                                         await ModTranslation.TranslateMod(
                                             core.Http, gameDir, store.StorageDirectory(instance),
-                                            instance.GameVersion, modPath, entries, source, target, ct
+                                            instance.GameVersion, plan, allowOnline: plan.SendsText, ct
                                         );
+                                        completed = true;
                                     },
                                     name: "Mod translation"
                                 );
-                                await ConfirmPop(
-                                    anchor,
-                                    Ui("Translate"),
-                                    Ui("Translation saved. Load the resource pack in-game."),
-                                    Ui("Got it")
-                                );
+                                if (completed)
+                                    await ConfirmPop(anchor, Ui("Translate"),
+                                        Ui("Translation saved. Load the resource pack in-game."), Ui("Got it"));
                             }
                         )
                     );

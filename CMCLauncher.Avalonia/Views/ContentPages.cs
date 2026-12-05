@@ -422,7 +422,7 @@ public sealed partial class MainWindow
                                 }
                             ),
                             DeleteFile(path, () => ContentPage(instance, kind, world)),
-                            Btn("Translate", () => TranslateMod(instance, root, world, item))
+                            TranslateButton(kind, instance, root, world, item)
                         )
                     )
                 );
@@ -527,6 +527,13 @@ public sealed partial class MainWindow
     /// <param name="root">The instance's game directory.</param>
     /// <param name="world">Optional world scope (unused for mods, kept for signature symmetry).</param>
     /// <param name="item">The content item representing the mod to translate.</param>
+    Button TranslateButton(string kind, Instance instance, string root, string? world, ContentItem item)
+    {
+        var button = Btn("Translate", () => TranslateMod(instance, root, world, item));
+        button.IsVisible = kind == "mod";
+        return button;
+    }
+
     async Task TranslateMod(Instance instance, string root, string? world, ContentItem item)
     {
         var settings = session.Store.Config.Settings;
@@ -539,38 +546,38 @@ public sealed partial class MainWindow
         }
 
         var path = ContentManager.Locate(root, "mod", world, item.File);
-        // Always translate from the mod's standard en_us language file to the
-        // launcher's current UI language.
-        const string source = "en_us";
-        var target = settings.LauncherLanguage;
-
-        // Read all language entries from the mod's en_us lang file.
-        var entries = await Task.Run(() => ModTranslation.ReadLanguages(path, source));
-        if (!entries.Values.Any(values => values.Count != 0))
+        var sources = await Task.Run(() => ModTranslation.AvailableLanguages(path));
+        if (sources.Length == 0)
         {
             await Confirm("Translate", Ui("No lang file found in this mod."));
             return;
         }
 
-        // "en_bs" and "lo_ls" are local-rule targets (no external API call needed).
-        var isLocalRuleTarget =
-            target.Equals("en_bs", StringComparison.OrdinalIgnoreCase)
-            || target.Equals("lo_ls", StringComparison.OrdinalIgnoreCase);
-
-        // If the target language is English and it's not a local-rule target,
-        // the mod is already in the selected language – nothing to do.
-        if (!isLocalRuleTarget && ModTranslation.ServiceLanguage(target) == "en")
+        var source = Choice(sources, sources[0]);
+        var target = Choice(ModTranslation.TargetLanguages.Where(code => code != sources[0]),
+            ModTranslation.DefaultTarget(settings.GameLanguage, settings.LauncherLanguage, sources[0]));
+        source.SelectionChanged += (_, _) =>
         {
-            await Confirm(
-                "Translate",
-                Ui("This mod is already in the selected language.")
-            );
+            if (source.SelectedItem is not string code)
+                return;
+            var selected = target.SelectedItem as string;
+            target.ItemsSource = ModTranslation.TargetLanguages.Where(language => language != code).ToArray();
+            target.SelectedItem = selected is not null && selected != code ? selected :
+                ModTranslation.DefaultTarget(settings.GameLanguage, settings.LauncherLanguage, code);
+        };
+
+        if (!await Dialog("Translate", Stack(Field("Source language", source), Field("Target language", target)),
+                true, confirmLabel: "Continue") ||
+            source.SelectedItem is not string sourceCode || target.SelectedItem is not string targetCode)
+            return;
+
+        var plan = await Task.Run(() => ModTranslation.Prepare(path, sourceCode, targetCode));
+        if (plan.EntryCount == 0)
+        {
+            await Confirm("Translate", Ui("No lang file found in this mod."));
             return;
         }
-
-        // Show the copyright / service-usage notice and require the user to wait
-        // a few seconds before accepting (rate-limiting / legal compliance).
-        if (!await ConfirmModTranslationNotice(!isLocalRuleTarget))
+        if (!await ConfirmModTranslationNotice(plan.SendsText))
             return;
 
         // Perform the translation in a background task with progress reporting.
@@ -581,7 +588,7 @@ public sealed partial class MainWindow
                 session.ReportStatus(Ui("Translating mod…"));
                 await ModTranslation.TranslateMod(
                     session.Core.Http, root, session.Store.StorageDirectory(instance),
-                    instance.GameVersion, path, entries, source, target, ct
+                    instance.GameVersion, plan, allowOnline: plan.SendsText, ct
                 );
                 await session.Store.Save();
             }

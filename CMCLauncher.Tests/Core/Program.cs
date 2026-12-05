@@ -402,12 +402,34 @@ try
         Put("assets/first/lang/zh_cn.json", """{"item.first.test":"你好 %1$s"}""");
         Put("assets/second/lang/en_US.lang", "block.second.test=Second");
         Put("assets/second/lang/zh_CN.lang", "block.second.test=第二项");
+        Put("assets/first/lang/ja_jp.json", """{"item.first.test":"こんにちは %1$s"}""");
         Put("assets/../lang/en_us.json", """{"unsafe":"skip"}""");
     }
     var languageEntries = ModTranslation.ReadLanguages(languageJar, "en_us");
+    var originalJar = File.ReadAllBytes(languageJar);
+    var japanesePlan = ModTranslation.Prepare(languageJar, "ja_jp", "zh_cn");
+    var onlinePlan = ModTranslation.Prepare(languageJar, "ja_jp", "fr_fr");
+    Check(ModTranslation.AvailableLanguages(languageJar).SequenceEqual(new[] { "en_us", "ja_jp", "zh_cn" })
+        && ModTranslation.DefaultTarget("zh_cn", "en_us", "ja_jp") == "zh_cn"
+        && japanesePlan.EntryCount == 1 && !japanesePlan.SendsText && onlinePlan.SendsText,
+        "mod translation offers bundled languages and detects when online consent is required");
     using (var translationHttp = new HttpClient())
+    {
+        bool declined = false;
+        try
+        {
+            await ModTranslation.TranslateMod(translationHttp, root, root, "1.21.11",
+                onlinePlan, allowOnline: false, CancellationToken.None);
+        }
+        catch (InvalidOperationException)
+        {
+            declined = true;
+        }
+        Check(declined, "mod translation blocks missing translations without online consent");
         await ModTranslation.TranslateMod(translationHttp, root, root, "1.21.11",
-            languageJar, languageEntries, "en_us", "zh_cn", CancellationToken.None);
+            ModTranslation.Prepare(languageJar, "en_us", "zh_cn"), allowOnline: false, CancellationToken.None);
+    }
+    Check(originalJar.SequenceEqual(File.ReadAllBytes(languageJar)), "mod translation preserves the original JAR");
     var translatedPack = Path.Combine(root, "resourcepacks", "cmc-mod-translation");
     Check(
         languageEntries.Count == 2

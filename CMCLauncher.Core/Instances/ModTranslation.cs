@@ -1,16 +1,9 @@
 ﻿// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
-// 模组"列表显示名称"的本地翻译器，思路对齐  HMCL。只翻译列表里展示的名称，不改动模组任何  Java 
-// 文件与内容。名称是专有名词，优先查本地映射表，避免把  Sodium  机译成"钠"；未命中的名称保留原文。映射表可扩展，并支持从外部  JSON 
-// 补充。
+// 模组语言文件翻译，复用已有译文并生成独立的游戏资源包。
 //
-// Local  translator  for  the  "list  display  name"  of  mods,  aligned  with 
-// HMCL.  Only  translates  the  name  shown  in  the  list,  without 
-// modifying  any  mod  Java  files  or  content.  Names  are  proper  nouns, 
-// so  it  prefers  a  local  mapping  table  to  avoid  machine-translating 
-// "Sodium"  into  "sodium";  unmatched  names  are  kept  as-is.  The  mapping 
-// table  is  extensible  and  can  be  supplemented  from  external  JSON.
+// Translates in-mod language files and writes a separate resource pack.
 // ============================================================================
 
 using System.Globalization;
@@ -32,6 +25,55 @@ public static class ModTranslation
     public const string TranslationServiceNotice =
         "Untranslated entries are sent to MyMemory for translation. Choose Cancel if you do not want to send them.";
 
+    public static IReadOnlyList<string> TargetLanguages { get; } = Array.AsReadOnly(new[]
+    {
+        "en_us", "zh_cn", "zh_tw", "ja_jp", "ko_kr", "de_de", "fr_fr", "ru_ru",
+        "es_es", "pt_br", "ar_sa", "en_bs", "lo_ls",
+    });
+
+    public static string DefaultTarget(string? gameLanguage, string? launcherLanguage, string source)
+    {
+        var candidates = new[] { gameLanguage, launcherLanguage, "en_us", "zh_cn" };
+        return candidates.First(code => code is not null && TargetLanguages.Contains(code) &&
+            !code.Equals(source, StringComparison.OrdinalIgnoreCase))!;
+    }
+
+    public static string[] AvailableLanguages(string file)
+    {
+        using var zip = ZipFile.OpenRead(file);
+        return zip.Entries.Where(IsLanguageEntry)
+            .Select(entry => Path.GetFileNameWithoutExtension(entry.Name).ToLowerInvariant())
+            .Where(code => TargetLanguages.Contains(code) && !IsLocalRuleTarget(code))
+            .Distinct(StringComparer.Ordinal)
+            .OrderByDescending(code => code == "en_us")
+            .ThenBy(code => code, StringComparer.Ordinal).ToArray();
+    }
+
+    private static bool IsLanguageEntry(ZipArchiveEntry entry)
+    {
+        var parts = entry.FullName.Split('/');
+        return parts.Length == 4 && parts[0] == "assets" && parts[2] == "lang" &&
+            Regex.IsMatch(parts[1], @"\A[a-z0-9_.-]+\z") && parts[1] is not "." and not ".." &&
+            (entry.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+             entry.Name.EndsWith(".lang", StringComparison.OrdinalIgnoreCase)) &&
+            entry.Length is > 0 and <= 2 * 1024 * 1024;
+    }
+
+    public sealed record TranslationPlan(
+        string Source,
+        string Target,
+        Dictionary<string, Dictionary<string, string>> Entries,
+        Dictionary<string, Dictionary<string, string>> Existing)
+    {
+        public int EntryCount => Entries.Values.Sum(values => values.Count);
+        public bool SendsText => !IsLocalRuleTarget(Target) && ServiceLanguage(Source) != ServiceLanguage(Target) &&
+            Entries.Any(group => group.Value.Any(pair => !string.IsNullOrWhiteSpace(pair.Value) &&
+                (!Existing.TryGetValue(group.Key, out var translated) || !translated.ContainsKey(pair.Key))));
+    }
+
+    public static TranslationPlan Prepare(string file, string source, string target) =>
+        new(source, target, ReadLanguages(file, source), ReadLanguages(file, target));
+
     // 本项目 LauncherLanguage 代码（en_us/zh_cn/...）到翻译服务代码的映射。
     public static string ServiceLanguage(string code) =>
         code.ToLowerInvariant() switch
@@ -47,6 +89,7 @@ public static class ModTranslation
             "ru_ru" => "ru",
             "es_es" => "es",
             "pt_br" => "pt-BR",
+            "ar_sa" => "ar",
             _ => "en",
         };
 
@@ -132,11 +175,9 @@ public static class ModTranslation
         foreach (var entry in zip.Entries.OrderBy(entry => entry.FullName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
         {
             var parts = entry.FullName.Split('/');
-            if (parts.Length != 4 || parts[0] != "assets" || parts[2] != "lang"
-                || !Regex.IsMatch(parts[1], @"\A[a-z0-9_.-]+\z") || parts[1] is "." or ".."
-                || !parts[3].Equals(locale + ".json", StringComparison.OrdinalIgnoreCase)
-                    && !parts[3].Equals(locale + ".lang", StringComparison.OrdinalIgnoreCase)
-                || entry.Length > 2 * 1024 * 1024)
+            if (!IsLanguageEntry(entry) ||
+                (!parts[3].Equals(locale + ".json", StringComparison.OrdinalIgnoreCase) &&
+                 !parts[3].Equals(locale + ".lang", StringComparison.OrdinalIgnoreCase)))
                 continue;
             if (!languages.TryGetValue(parts[1], out var values))
                 languages.Add(parts[1], values = new(StringComparer.Ordinal));
@@ -189,6 +230,8 @@ public static class ModTranslation
             return LocalizeToRule(text, target);
         var from = ServiceLanguage(source);
         var to = ServiceLanguage(target);
+        if (from == to)
+            return text;
         var url =
             "https://api.mymemory.translated.net/get?q="
             + Uri.EscapeDataString(text)
@@ -201,8 +244,10 @@ public static class ModTranslation
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         var data = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
-        var translated = data?["responseData"]?["translatedText"]?.ToString() ?? text;
-        return translated;
+        if (data?["responseStatus"] is JsonValue status && status.ToString() != "200")
+            throw new HttpRequestException("The translation service rejected the request. Check the service quota and try again.");
+        return data?["responseData"]?["translatedText"]?.GetValue<string>()
+            ?? throw new InvalidDataException("The translation service returned no translated text.");
     }
 
     // 翻译整个 lang 字典（保持键不变）。批量并发，但控制并发以免触发限流。
@@ -225,17 +270,19 @@ public static class ModTranslation
         }
         using var gate = new SemaphoreSlim(2);
         var completed = 0;
-        var tasks = entries.Select(async pair =>
+        var tasks = entries.GroupBy(pair => pair.Value, StringComparer.Ordinal).Select(async group =>
         {
             await gate.WaitAsync(ct);
             try
             {
-                result[pair.Key] = await TranslateLangValue(http, pair.Value, source, target, ct);
+                var translated = await TranslateLangValue(http, group.Key, source, target, ct);
+                foreach (var pair in group)
+                    result[pair.Key] = translated;
             }
             finally
             {
                 gate.Release();
-                progress?.Report((Interlocked.Increment(ref completed), entries.Count));
+                progress?.Report((Interlocked.Add(ref completed, group.Count()), entries.Count));
             }
         }).ToArray();
         await Task.WhenAll(tasks);
@@ -267,13 +314,12 @@ public static class ModTranslation
         return translated;
     }
 
-    public static async Task TranslateMod(
-        HttpClient http, string game, string storage, string gameVersion, string modFile,
-        Dictionary<string, Dictionary<string, string>> sourceEntries, string source, string target,
-        CancellationToken ct
-    )
+    public static async Task TranslateMod(HttpClient http, string game, string storage, string gameVersion,
+        TranslationPlan plan, bool allowOnline, CancellationToken ct)
     {
-        var existing = ReadLanguages(modFile, target);
+        if (plan.SendsText && !allowOnline)
+            throw new InvalidOperationException("Online translation requires confirmation.");
+        var (source, target, sourceEntries, existing) = (plan.Source, plan.Target, plan.Entries, plan.Existing);
         var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         foreach (var (nameSpace, entries) in sourceEntries)
         {
