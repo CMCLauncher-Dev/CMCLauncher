@@ -1,3 +1,17 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// WinUI 主窗口扩展：任务栏缩略图预览。将窗口内容渲染为位图缓存，并通过
+// DWM API（DwmSetIconicThumbnail / DwmSetIconicLivePreviewBitmap）为任务栏
+// 缩略图与 Peek 预览提供自定义位图，支持透明像素与主题背景合成。
+//
+// WinUI main window extension: taskbar thumbnail preview. Renders the window
+// content into a cached bitmap and supplies custom bitmaps to the taskbar
+// thumbnail and Peek preview via DWM APIs (DwmSetIconicThumbnail /
+// DwmSetIconicLivePreviewBitmap), with transparent-pixel and themed
+// background compositing.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;

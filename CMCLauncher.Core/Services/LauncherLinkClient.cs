@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器链接客户端：根据数据配置档（profile）计算稳定的命名管道名称
+// （SHA-256 派生），并将 URL 转发给已运行的主实例；写入后等待单字节
+// 确认（ack），失败时静默返回 false。
+//
+// Launcher link client: derives a stable named pipe name (SHA-256 based)
+// from the data profile, and forwards a URL to the already-running primary
+// instance; waits for a single-byte acknowledgment after writing, and
+// silently returns false on failure.
+// ============================================================================
+
 using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;

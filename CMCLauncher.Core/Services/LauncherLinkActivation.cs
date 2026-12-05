@@ -1,3 +1,17 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器链接激活器：通过命名管道接收浏览器/外部程序触发的 cmclauncher://
+// 链接。首个实例（主实例）监听管道并将链接写入有界通道供 UI 消费；
+// 支持本地构建之间的窗口替换请求（replace-local-window）。
+//
+// Launcher link activator: receives cmclauncher:// links triggered by
+// browsers/external programs via a named pipe. The first instance (primary)
+// listens on the pipe and writes links into a bounded channel for the UI to
+// consume; supports window replacement requests between local builds
+// (replace-local-window).
+// ============================================================================
+
 using System.IO.Pipes;
 using System.Text;
 using System.Threading.Channels;

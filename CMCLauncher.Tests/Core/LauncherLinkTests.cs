@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 启动器链接测试：验证 cmclauncher:// URL 的解析（启动/下载/OAuth 回调）、
+// 非法输入拒绝、实例解析歧义检测，以及主/次实例间的管道转发与本地构建
+// 窗口替换行为。
+//
+// Launcher link tests: verifies parsing of cmclauncher:// URLs (launch /
+// download / OAuth callback), rejection of malformed input, instance
+// resolution ambiguity detection, and pipe forwarding plus local-build
+// window replacement behavior between primary/secondary instances.
+// ============================================================================
+
 using CMCLauncher;
 
 internal static class LauncherLinkTests

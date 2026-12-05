@@ -1,3 +1,17 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// WinUI 主窗口扩展：资源包依赖警告对话框。在导入本地资源包前检查缺失的
+// 声明依赖与 CEM（自定义实体模型）支持，弹出对话框列出依赖项目链接
+// （Entity Model Features / OptiFine），由用户选择继续或取消。
+//
+// WinUI main window extension: resource pack dependency warning dialog.
+// Before importing a local resource pack, checks for missing declared
+// dependencies and CEM (custom entity model) support, then shows a dialog
+// listing dependency project links (Entity Model Features / OptiFine) so the
+// user can choose to continue or cancel.
+// ============================================================================
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

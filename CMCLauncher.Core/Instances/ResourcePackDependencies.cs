@@ -1,3 +1,16 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 资源包依赖检查与导入：解析资源包声明的依赖（Mod/资源包），检测实例中
+// 缺失的依赖项与自定义实体模型（CEM）支持情况；导入时持久化依赖记录，
+// 并在用户拒绝警告时中止导入。
+//
+// Resource pack dependency checking and import: resolves dependencies declared
+// by a resource pack (mods/resource packs), detects missing dependencies and
+// custom entity model (CEM) support in an instance; persists dependency
+// records on import and aborts the import when the user declines a warning.
+// ============================================================================
+
 using System.IO.Compression;
 using System.Text.Json;
 
