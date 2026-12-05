@@ -20,7 +20,19 @@
 <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/CMCLauncher-Dev/CMCLauncher?style=flat-square" /></a>
 </p>
 
+
 ### [Download](https://github.com/CMCLauncher-Dev/CMCLauncher/releases) · [Website](https://cmcl.ctfun.top/) · [Report an issue](https://github.com/CMCLauncher-Dev/CMCLauncher/issues)
+
+<div align="center">
+<img src="docs/assets/launcher-home.png" alt="CMCLauncher home" width="960" />
+Preview Windows
+</div>
+<div align="center">
+<img width="2176" height="1352" alt="image" src="https://github.com/user-attachments/assets/f00ba532-e6d3-45dd-ba40-2d2d8c819fe0" />
+Preview KDE
+</div>
+<br>
+
 
 </div>
 
@@ -47,9 +59,7 @@ See the [Linux package guide](docs/LINUX_PACKAGES.md) and [Avalonia frontend not
 
 ## Preview
 
-<div align="center">
-<img src="docs/assets/launcher-home.png" alt="CMCLauncher home" width="960" />
-</div>
+
 
 ## Ready for your next world
 
