@@ -1,21 +1,24 @@
-# CMCLauncher 1.0.7
+# CMCLauncher 1.1.0 Beta
 
-This stable release improves download recovery and crash diagnostics and expands instance transfer, game management, and the launcher tools.
+This beta expands mod and resource pack management, adds launcher links and plugin settings, and improves instance navigation and desktop customization.
 
-## Downloads and diagnostics
+## Mods and resource packs
 
-- Shared file downloads retry temporary network failures up to three times, with 1-, 2-, and 4-second delays. Supported sources can resume interrupted transfers over HTTP Range and fall back between official and mirror endpoints.
-- Downloads verify available checksums and file sizes before replacing existing files. A batch reduces its concurrency after consecutive network failures. Failure logs include the endpoint, source, retry number, and exception type.
-- Crash exports include a redacted launch batch file, Minecraft's latest.log, the launcher log, and an error summary in one ZIP.
-- Fixed native library lookup for Minecraft 1.13 and other versions that use separately extracted LWJGL 3 libraries.
+- Choose the target language when generating a mod translation resource pack and review the confirmation prompts before proceeding. (#21, #33)
+- Review required resource pack dependencies from CurseForge and Modrinth before installing them. (#22)
+- Update supported modpacks incrementally, with revised handling for changed and removed files.
 
-## Instances, tools, and interface
+## Launcher links and plugins
 
-- Move instances between launchers over the local network. Pair the devices with a code and choose whether to transfer the complete instance or selected files. Supported Windows systems can use a Wi-Fi hotspot.
-- Run and stop multiple Minecraft instances independently and cancel background tasks individually.
-- Added a Minecraft command generator with version-aware forms, command trees, item data, and server administration commands. The seed map supports Minecraft 26.1 and 26.2.
-- Edit and import player skins with a 3D preview. Linux supports KDE Wallet as well as Secret Service for credentials.
-- WinUI adds a collapsible sidebar and secondary navigation menus, and fixes a startup white screen with liquid glass enabled.
-- Linux downloads now include an Arch package alongside DEB, RPM, AppImage, and TAR.GZ. macOS packages are available for Intel and Apple silicon.
+- Open supported launcher links directly in CMCLauncher.
+- Configure supported plugins from the launcher. Installed plugins stay available during launcher updates, and plugin update notes focus on the versions being installed.
+- Added plugin diagnostics APIs and crash analysis integration.
 
-[Full comparison from 1.0.6 to 1.0.7](https://github.com/CMCLauncher-Dev/CMCLauncher/compare/CMCL-v1.0.6-release...CMCL-v1.0.7-release)
+## Instances, tools, and appearance
+
+- Open the current instance from the main navigation. (#69)
+- Design Minecraft banners in the toolbox, use the updated seed map, and view improved system performance and memory reporting.
+- Avalonia now supports a collapsible sidebar and live opacity adjustments. Linux users can choose the system title bar.
+- Improved wallpaper refresh and preset validation, and fixed title bar dragging and glass background behavior.
+
+[Full changelog from 1.0.7 to 1.1.0 Beta](https://github.com/CMCLauncher-Dev/CMCLauncher/compare/CMCL-v1.0.7-release...CMCL-v1.1.0-beta)
