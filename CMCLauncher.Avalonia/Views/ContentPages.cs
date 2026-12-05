@@ -78,6 +78,11 @@ public sealed partial class MainWindow
                         var files = await StorageProvider.OpenFilePickerAsync(
                             new() { AllowMultiple = true }
                         );
+                        var selectedPaths = files.Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
+                        if (kind == "resourcepack")
+                            foreach (var selectedPath in selectedPaths)
+                                if (!await ConfirmLocalResourcePackAsync(root, instance, selectedPath))
+                                    return;
                         // Copy the selected files into the instance's content folder.
                         await session.Run(
                             "Import content",
@@ -88,7 +93,7 @@ public sealed partial class MainWindow
                                             root,
                                             kind,
                                             world,
-                                            files.Select(f => f.TryGetLocalPath()).OfType<string>()
+                                            selectedPaths
                                         ),
                                     ct
                                 )
@@ -405,6 +410,11 @@ public sealed partial class MainWindow
                                 item.Enabled ? "Disable" : "Enable",
                                 async () =>
                                 {
+                                    session.EnsureFilesIdle();
+                                    if (!item.Enabled && kind == "resourcepack" &&
+                                        !await ConfirmLocalResourcePackAsync(root, instance,
+                                            ContentManager.Locate(root, kind, world, item.File)))
+                                        return;
                                     session.EnsureFilesIdle();
                                     // Toggle the file's enabled state (rename .jar ↔ .jar.disabled).
                                     ContentManager.Toggle(root, kind, world, item.File);

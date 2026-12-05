@@ -599,6 +599,10 @@ public sealed partial class MainWindow
                                         item.Enabled ? "Disable" : "Enable");
                                     return;
                                 }
+                                if (!item.Enabled && contentType == "resourcepack" &&
+                                    !await ConfirmLocalResourcePackAsync(gameDir, instance,
+                                        ContentManager.Locate(gameDir, contentType, targetWorld, item.File)))
+                                    return;
                                 await Run(_ =>
                                 {
                                     ContentManager.Toggle(

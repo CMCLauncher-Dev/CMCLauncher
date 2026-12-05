@@ -558,7 +558,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
                 Toast = item.Title + " · " + item.State;
             return true;
         }
-        catch (OperationCanceledException ex) when (cancellation.IsCancellationRequested || ex is MemoryOptimizationDeclinedException)
+        catch (OperationCanceledException ex) when (cancellation.IsCancellationRequested || ex is MemoryOptimizationDeclinedException or ResourcePackInstallDeclinedException)
         {
             // 被取消（用户主动取消或内存优化拒绝）：更新状态为"已取消"
             // Cancelled (user-initiated or memory optimization declined): updates state to "Cancelled".

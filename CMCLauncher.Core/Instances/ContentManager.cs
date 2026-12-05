@@ -595,6 +595,11 @@ public static class ContentManager
                                 or System.Text.Json.JsonException
                     ) { }
             }
+        return HasOptiFineLibrary(instance, game);
+    }
+
+    internal static bool HasOptiFineLibrary(Instance instance, string game)
+    {
         // 第二阶段：检查版本档案 JSON 中是否声明了 OptiFine 库依赖
         // Phase 2: checks whether the version profile JSON declares an
         // OptiFine library dependency.

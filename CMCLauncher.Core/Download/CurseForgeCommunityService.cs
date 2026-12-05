@@ -652,7 +652,8 @@ public sealed class CurseForgeCommunityService : IDisposable
         string type,
         string? world,
         CancellationToken ct,
-        Func<string, string, Task>? retire = null
+        Func<string, string, Task>? retire = null,
+        Func<ResourcePackWarning, CancellationToken, Task<bool>>? confirmResourcePack = null
     )
     {
         if (type == "mod" && ContentManager.ModInstallUnsupportedReason(instance) is { } reason)
@@ -673,6 +674,7 @@ public sealed class CurseForgeCommunityService : IDisposable
         var stage = Store.SafePath(store.Library, "curseforge-stage/" + Guid.NewGuid());
         var visited = new HashSet<(int Project, int File)>();
         var pending = new List<string>();
+        var resourceRequirements = new List<ResourcePackDependency>();
         var game = store.GameDirectory(instance);
         var modRoot = ContentManager.Folder(game, "mod");
         var records = type == "mod"
@@ -789,6 +791,22 @@ public sealed class CurseForgeCommunityService : IDisposable
                 }
                 return;
             }
+            if (type == "resourcepack" && root)
+                foreach (var dependency in file["dependencies"].Items().Where(dep => dep.Int("relationType") == 3).Take(100))
+                {
+                    var id = dependency.Int("modId");
+                    if (id <= 0)
+                        continue;
+                    JsonNode? dependencyProject = null;
+                    try { dependencyProject = await Project(id, ct); }
+                    catch (HttpRequestException) { }
+                    var title = dependencyProject.S("name");
+                    var website = dependencyProject?["links"].S("websiteUrl");
+                    var url = Uri.TryCreate(website, UriKind.Absolute, out var link) && link.Scheme == Uri.UriSchemeHttps &&
+                        link.Host is "curseforge.com" or "www.curseforge.com" ? link.AbsoluteUri : null;
+                    var names = dependencyProject?["latestFiles"].Items().Select(entry => entry.S("fileName")).ToArray() ?? [];
+                    resourceRequirements.Add(new(title.Length > 0 ? title : $"CurseForge #{id}", url, Id(id), "", names));
+                }
             pending.Add(target);
         }
         Directory.CreateDirectory(stage);
@@ -844,6 +862,9 @@ public sealed class CurseForgeCommunityService : IDisposable
                     destination = Store.SafePath(saves, name + "-" + suffix);
                 await WorldArchive.Import(archive, destination, archiveRoot, ct);
             }
+            else if (type == "resourcepack")
+                await ResourcePackDependencies.ImportAsync(game, instance, pending.Single(), Id(rootProject),
+                    Id(Number(version)), resourceRequirements.ToArray(), confirmResourcePack, ct);
             else
                 ContentManager.Import(store.GameDirectory(instance), type, world, pending);
         }

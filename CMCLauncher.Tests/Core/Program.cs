@@ -24,6 +24,7 @@ try
         Console.WriteLine("PASS " + message);
     }
     OptionsBackupTests.Run(Path.Combine(root, "options-backups"));
+    await ResourcePackDependencyTests.RunAsync(Path.Combine(root, "resource-pack-deps"), Check);
     await PluginTests.RunAsync(Path.Combine(root, "plugins"));
     await LauncherLinkTests.RunAsync(Path.Combine(root, "protocol"), Check);
     await ModInstallationTests.Run(Path.Combine(root, "mod-installation"), Check);

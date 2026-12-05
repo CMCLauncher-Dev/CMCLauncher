@@ -2,6 +2,10 @@
   "code": "zh_cn",
   "displayName": "简体中文",
   "strings": {
+    "Resource pack dependencies": "资源包依赖",
+    "Required dependencies not found in this instance.": "在目标实例中未检测到以下必需依赖。",
+    "This pack includes custom entity models (CEM). No enabled CEM provider was detected. Install a compatible provider such as Entity Model Features or OptiFine before using these models.": "此资源包含自定义实体模型（CEM）。未检测到已启用的 CEM 支持。使用这些模型前，请安装兼容的 Entity Model Features 或 OptiFine。",
+    "Continue anyway": "仍然继续",
     "Launch Minecraft": "启动 Minecraft",
     "Minecraft instance not found": "找不到 Minecraft 实例",
     "Multiple Minecraft instances match": "匹配到多个 Minecraft 实例",

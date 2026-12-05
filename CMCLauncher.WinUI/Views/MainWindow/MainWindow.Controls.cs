@@ -415,6 +415,11 @@ public sealed partial class MainWindow
         var files = await picker.PickMultipleFilesAsync();
         if (files.Count == 0)
             return;
+        var game = store.GameDirectory(instance);
+        if (type == "resourcepack")
+            foreach (var file in files)
+                if (!await ConfirmLocalResourcePackAsync(game, instance, file.Path))
+                    return;
         await Run(_ =>
         {
             ContentManager.Import(

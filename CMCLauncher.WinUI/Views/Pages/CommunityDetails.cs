@@ -511,7 +511,8 @@ public sealed partial class MainWindow
                                                     version.Id,
                                                     project.Type,
                                                     location.World,
-                                                    ct
+                                                    ct,
+                                                    confirmResourcePack: ConfirmResourcePackAsync
                                                 );
                                             else if (project.Type == "mod")
                                                 await modrinth.InstallMod(
@@ -528,7 +529,8 @@ public sealed partial class MainWindow
                                                     project.Type,
                                                     location.World,
                                                     ct,
-                                                    version.Id
+                                                    version.Id,
+                                                    confirmResourcePack: ConfirmResourcePackAsync
                                                 );
                                         }
                                     }, Ui(project.Type == "modpack" ? "安装整合包" : "安装") + " · " + project.Name);

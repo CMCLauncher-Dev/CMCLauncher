@@ -717,7 +717,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         string type,
         string? world,
         CancellationToken ct,
-        string? versionId = null
+        string? versionId = null,
+        Func<ResourcePackWarning, CancellationToken, Task<bool>>? confirmResourcePack = null
     )
     {
         if (type is not ("resourcepack" or "datapack" or "shader"))
@@ -749,7 +750,39 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
             Status?.Invoke("下载内容 · " + file.S("filename"));
             await DownloadFile(file, target, ct);
             ct.ThrowIfCancellationRequested();
-            ContentManager.Import(game, type, world, [target]);
+            if (type == "resourcepack")
+            {
+                var requirements = new List<ResourcePackDependency>();
+                foreach (var dependency in version["dependencies"].Items().Where(dep => dep.S("dependency_type") == "required").Take(100))
+                {
+                    var id = dependency.S("project_id");
+                    var exact = dependency.S("version_id");
+                    var filenames = new List<string>();
+                    if (dependency.S("file_name") is { Length: > 0 } filename)
+                        filenames.Add(filename);
+                    var title = "";
+                    try
+                    {
+                        if (exact.Length > 0)
+                        {
+                            var release = await core.Json("https://api.modrinth.com/v2/version/" + Uri.EscapeDataString(exact), ct);
+                            id = release.S("project_id");
+                            filenames.AddRange(release["files"].Items().Select(file => file.S("filename")));
+                        }
+                        if (id.Length > 0)
+                            title = (await ProjectDetails(id, ct)).Name;
+                    }
+                    catch (HttpRequestException) { }
+                    var label = new[] { title, filenames.FirstOrDefault(), id, exact }.FirstOrDefault(value => !string.IsNullOrEmpty(value));
+                    if (label is not null)
+                        requirements.Add(new(label, id.Length > 0 ? "https://modrinth.com/project/" + Uri.EscapeDataString(id) : null,
+                            id, exact, filenames.ToArray()));
+                }
+                await ResourcePackDependencies.ImportAsync(game, instance, target, project, version.S("id"),
+                    requirements.ToArray(), confirmResourcePack, ct);
+            }
+            else
+                ContentManager.Import(game, type, world, [target]);
         }
         finally
         {

@@ -1046,7 +1046,8 @@ public sealed partial class MainWindow
                         version.Id,
                         item.Type,
                         worlds.SelectedItem?.ToString(),
-                        ct
+                        ct,
+                        confirmResourcePack: ConfirmResourcePackAsync
                     );
                 else if (item.Type == "mod")
                     await session.Modrinth.InstallMod(
@@ -1062,7 +1063,8 @@ public sealed partial class MainWindow
                         item.Type,
                         worlds.SelectedItem?.ToString(),
                         ct,
-                        version.Id
+                        version.Id,
+                        confirmResourcePack: ConfirmResourcePackAsync
                     );
             }
         );
