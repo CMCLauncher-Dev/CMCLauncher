@@ -57,10 +57,6 @@ Linux and macOS builds are for testing. macOS builds are **not signed or notariz
 
 See the [Linux package guide](docs/LINUX_PACKAGES.md) and [Avalonia frontend notes](CMCLauncher.Avalonia/README.md) for platform requirements and known limitations.
 
-## Preview
-
-
-
 ## Ready for your next world
 
 <table>
