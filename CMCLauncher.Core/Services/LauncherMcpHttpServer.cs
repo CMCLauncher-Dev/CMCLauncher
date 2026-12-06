@@ -1,3 +1,21 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// MCP 本地 Streamable HTTP 端点：在 127.0.0.1 的随机端口上托管启动器的 MCP
+// 工具，路径为随机生成的 16 字节十六进制令牌（/mcp/<token>），仅接受来自本机
+// 的 POST application/json 请求（拒绝携带 Origin 头、主机名不匹配、方法/内容
+// 类型不符或超过 32KB 的请求），并复用 LauncherMcpServer.ProcessMessage 处理
+// JSON-RPC 消息，将工具调用转发给运行中的启动器。
+//
+// MCP local Streamable HTTP endpoint: hosts the launcher's MCP tools on a
+// random port on 127.0.0.1, under a path of a randomly generated 16-byte hex
+// token (/mcp/<token>). Accepts only local POST application/json requests
+// (rejecting requests with an Origin header, mismatched host name, wrong
+// method/content type, or exceeding 32KB), and reuses
+// LauncherMcpServer.ProcessMessage to handle JSON-RPC messages, forwarding tool
+// calls to the running launcher.
+// ============================================================================
+
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;

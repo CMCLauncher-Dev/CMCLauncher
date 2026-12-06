@@ -1,3 +1,23 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// MCP（Model Context Protocol）stdio 服务端：以 JSON-RPC 2.0 协议在标准输入/
+// 输出上暴露运行中启动器的本地控制接口。提供三个工具——聚焦启动器
+// （focus_launcher）、请求启动已有实例（request_instance_launch）、打开版本
+// 下载（open_minecraft_download）；所有请求经命名管道转发给已启用"允许 AI
+// 代理控制"的启动器，并对目标实例/版本做严格校验（长度、控制字符、路径分隔
+// 符等）。
+//
+// MCP (Model Context Protocol) stdio server: exposes the running launcher's
+// local control interface over standard input/output using the JSON-RPC 2.0
+// protocol. Provides three tools — focus the launcher (focus_launcher), request
+// launching an existing instance (request_instance_launch), and open a version
+// download (open_minecraft_download); all requests are forwarded over a named
+// pipe to a launcher with "Allow AI agent control" enabled, with strict
+// validation of the target instance/version (length, control characters, path
+// separators, etc.).
+// ============================================================================
+
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
