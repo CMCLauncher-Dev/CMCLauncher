@@ -1037,7 +1037,7 @@
     "Manage Minecraft directories": "管理 Minecraft 目录",
     "Current directory": "当前目录",
     "Selecting a directory changes where new games are installed. Existing instances keep their own paths.": "切换目录仅改变新游戏的安装位置，已有实例继续使用原路径。",
-    "Choose parent folder": "选择父目录",
+    "Choose parent folder": "选择附目录",
     "Enter a new directory that does not exist yet": "输入尚不存在的新目录",
     "External or unverified directory: migration is unavailable.": "外部或来源未确认的目录，不支持迁移。",
     "Create directory": "创建目录",
