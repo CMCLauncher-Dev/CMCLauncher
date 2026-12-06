@@ -17,9 +17,17 @@ namespace CMCLauncher;
 
 public sealed partial class LauncherCore
 {
+    // 请求选项标记：表明该请求是显式下载（用于代理/证书策略区分）。
+    // Request option flag: marks the request as an explicit download (used by proxy/certificate policies).
     static readonly HttpRequestOptionsKey<bool> ExplicitDownloadSource = new("ExplicitDownloadSource");
+
+    // 当前下载批次的并发控制器；AsyncLocal 保证每个调用链持有独立的批次实例。
+    // The current download batch concurrency controller; AsyncLocal ensures each call chain holds its own batch.
     readonly AsyncLocal<DownloadBatch?> downloadBatch = new();
 
+    // 下载并发批次：限制同时进行的下载数量，并在连续失败时自动降低并发。
+    // Download concurrency batch: limits simultaneous downloads and automatically reduces
+    // concurrency after consecutive failures.
     sealed class DownloadBatch(int limit)
     {
         readonly object gate = new();
@@ -27,6 +35,8 @@ public sealed partial class LauncherCore
         int active;
         int failures;
 
+        // 进入批次：若已达并发上限则等待有下载完成（Leave 唤醒）。
+        // Enters the batch: waits for a download to finish (woken by Leave) when the limit is reached.
         public async Task Enter(CancellationToken ct)
         {
             while (true)
@@ -46,6 +56,8 @@ public sealed partial class LauncherCore
             }
         }
 
+        // 离开批次：释放一个并发槽位并唤醒等待者。
+        // Leaves the batch: frees one concurrency slot and wakes waiters.
         public void Leave()
         {
             lock (gate)
@@ -56,6 +68,9 @@ public sealed partial class LauncherCore
             }
         }
 
+        // 记录一次下载结果；连续两次失败后将并发上限减半（最低 1），返回新的上限。
+        // Records a download result; after two consecutive failures the limit is halved (min 1),
+        // returning the new limit.
         public int? Record(bool failed)
         {
             lock (gate)
@@ -71,24 +86,38 @@ public sealed partial class LauncherCore
         }
     }
 
+    // 下载响应被中断（网络断开、超时等）时抛出。
+    // Thrown when the download response is interrupted (network drop, timeout, etc.).
     sealed class InterruptedDownloadException(Exception inner)
         : IOException("The download response was interrupted.", inner);
 
+    // 服务器返回无效或不可满足的下载范围（断点续传失败）时抛出。
+    // Thrown when the server returns an invalid or unsatisfiable download range (resume failure).
     sealed class InvalidDownloadRangeException()
         : IOException("The server returned an invalid or unsatisfiable download range.");
 
+    // 判断异常是否可重试：中断、请求超时、429 或 5xx 服务端错误。
+    // Determines whether an exception is retryable: interruption, request timeout, 429 or 5xx server errors.
     static bool RetryableDownload(Exception error) =>
         error is InterruptedDownloadException
         || error is HttpRequestException request
             && (request.StatusCode is null or HttpStatusCode.RequestTimeout or (HttpStatusCode)429
                 || (int)request.StatusCode.Value >= 500);
 
+    // 核心下载流程（无锁版本）：校验已有文件 → 选择官方/镜像源 → 断点续传下载 →
+    // 校验大小与哈希 → 失败时按策略重试并切换源，最终原子替换目标文件。
+    // Core download flow (lock-free): validates the existing file, picks official/mirror sources,
+    // resumes the download, validates size and hash, retries with source switching on failure,
+    // and finally atomically replaces the target file.
     async Task DownloadUnlocked(
         string url, string target, string? hash, string algorithm, long? size,
         CancellationToken ct, Func<string, CancellationToken, Task<bool>>? validate
     )
     {
         var hasHash = !string.IsNullOrWhiteSpace(hash);
+
+        // 校验文件是否完整：存在、大小匹配、自定义校验通过且哈希一致。
+        // Validates file integrity: exists, size matches, custom validation passes and hash matches.
         async Task<bool> Valid(string file)
         {
             if (!File.Exists(file) || (size.HasValue && new FileInfo(file).Length != size.Value))
@@ -108,16 +137,22 @@ public sealed partial class LauncherCore
             return Convert.ToHexString(digest).Equals(hash, StringComparison.OrdinalIgnoreCase);
         }
 
+        // 目标文件已完整则直接返回，避免重复下载。
+        // Returns immediately when the target file is already complete, avoiding re-download.
         if (await Valid(target))
             return;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var official) || official.Scheme != "https")
             throw new InvalidDataException("下载地址必须使用 HTTPS");
         var mirror = GameMirrorUrl(official);
         var policy = store.Config.Settings.EffectiveGameDownloadSource;
+        // 按用户策略排列下载源顺序：镜像优先或官方优先。
+        // Orders download sources by user policy: mirror-first or official-first.
         Uri[] sources = mirror == official ? [official]
             : policy == "mirror" ? [mirror, official] : [official, mirror];
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
         var temp = target + "." + Guid.NewGuid().ToString("N") + ".part";
+        // 断点续传状态：上次部分下载的源、ETag 与总长度。
+        // Resume state: the source, ETag and total length of the last partial download.
         Uri? partialSource = null;
         EntityTagHeaderValue? partialTag = null;
         long? partialTotal = null;
@@ -126,6 +161,8 @@ public sealed partial class LauncherCore
         var batch = downloadBatch.Value;
         try
         {
+            // 重试循环：最多 4 次尝试（attempt 0..3），失败后指数退避（1s、2s、4s）。
+            // Retry loop: up to 4 attempts (attempt 0..3) with exponential backoff (1s, 2s, 4s).
             for (var attempt = 0; ; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -134,6 +171,8 @@ public sealed partial class LauncherCore
                     await batch.Enter(ct);
                 try
                 {
+                    // 断点续传偏移量；无哈希且源/ETag 变化时从头开始。
+                    // Resume offset; restarts from the beginning when there is no hash and the source/ETag changed.
                     var offset = File.Exists(temp) ? new FileInfo(temp).Length : 0;
                     if (!hasHash && (partialSource != endpoint || partialTag == null))
                         offset = 0;
@@ -147,9 +186,14 @@ public sealed partial class LauncherCore
                             request.Headers.IfRange = new RangeConditionHeaderValue(partialTag);
                     }
 
+                    // 响应头超时：镜像源 15s、自动策略 5s、其余 30s，避免慢源长时间阻塞。
+                    // Response header timeout: 15s for mirrors, 5s for auto policy, 30s otherwise,
+                    // to avoid slow sources blocking for a long time.
                     using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     headerTimeout.CancelAfter(TimeSpan.FromSeconds(
                         endpoint == mirror && mirror != official ? 15 : policy == "auto" ? 5 : 30));
+                    // 发送请求；将底层 IO 异常与超时统一包装为可重试的中断异常。
+                    // Sends the request; wraps low-level IO errors and timeouts into retryable interruption exceptions.
                     async Task<HttpResponseMessage> Send()
                     {
                         try
@@ -172,6 +216,10 @@ public sealed partial class LauncherCore
                     response.EnsureSuccessStatusCode();
                     var headers = response.Content.Headers;
                     var total = headers.ContentLength;
+                    // 严格校验 206 部分响应：范围必须与请求偏移、已知总长度及 ETag 一致，
+                    // 防止服务器返回错误范围导致文件损坏。
+                    // Strictly validates 206 partial responses: the range must match the requested offset,
+                    // the known total length and the ETag, preventing corrupted files from wrong ranges.
                     if (response.StatusCode == HttpStatusCode.PartialContent)
                     {
                         var range = headers.ContentRange;
@@ -188,6 +236,8 @@ public sealed partial class LauncherCore
                     var responseTotal = size ?? total;
                     if (size.HasValue && total.HasValue && total != size)
                         throw new InvalidDataException("文件大小校验失败");
+                    // 记录强 ETag 用于后续 If-Range 校验；弱 ETag 不可用于续传一致性判断。
+                    // Records the strong ETag for later If-Range checks; weak ETags cannot verify resume consistency.
                     partialTag = response.Headers.ETag is { IsWeak: false } strongTag ? strongTag
                         : offset > 0 && partialSource == endpoint ? partialTag : null;
                     partialSource = endpoint;
@@ -199,6 +249,8 @@ public sealed partial class LauncherCore
                     if ((responseTotal.HasValue && actual != responseTotal.Value) || !await Valid(temp))
                         throw new InvalidDataException("文件大小、哈希或内容校验失败");
                     ct.ThrowIfCancellationRequested();
+                    // 校验通过后原子替换目标文件。
+                    // Atomically replaces the target file after validation passes.
                     File.Move(temp, target, true);
                     batch?.Record(false);
                     DownloadProgress?.Invoke(100);
@@ -208,6 +260,11 @@ public sealed partial class LauncherCore
                     && (RetryableDownload(ex) || ex is HttpRequestException or InvalidDataException
                         or InvalidDownloadRangeException))
                 {
+                    // 失败处理：记录日志；不可重试的错误删除临时文件并拉黑该源；
+                    // 否则切换到备用源重试，超过 3 次或所有源被拉黑则抛出。
+                    // Failure handling: logs the error; non-retryable errors delete the temp file and
+                    // blacklist the source; otherwise switches to the alternate source, throwing after
+                    // 3 retries or when all sources are blacklisted.
                     var retryable = RetryableDownload(ex);
                     var sourceName = endpoint == official ? "official" : "mirror";
                     var exceptionName = ex is InterruptedDownloadException
@@ -237,11 +294,17 @@ public sealed partial class LauncherCore
         }
         finally
         {
+            // 无论成功与否，清理残留的临时文件。
+            // Cleans up any leftover temp file regardless of success.
             if (File.Exists(temp))
                 File.Delete(temp);
         }
     }
 
+    // 将响应流拷贝到临时文件：支持追加（断点续传）、30 秒空闲超时检测、
+    // 按时间间隔上报进度与字节数。
+    // Copies the response stream to the temp file: supports appending (resume), a 30-second
+    // idle timeout, and periodic progress/byte reporting.
     async Task CopyDownload(HttpContent content, string temp, long offset, long? total, CancellationToken ct)
     {
         await using var output = new FileStream(temp, offset == 0 ? FileMode.Create : FileMode.Append,
@@ -260,6 +323,9 @@ public sealed partial class LauncherCore
             int count;
             try
             {
+                // 每次读取前设置 30 秒空闲超时，读取后取消，避免慢速连接永久挂起。
+                // Sets a 30-second idle timeout before each read and cancels it afterwards,
+                // preventing slow connections from hanging forever.
                 idleTimeout.CancelAfter(TimeSpan.FromSeconds(30));
                 count = await input.ReadAsync(buffer, idleTimeout.Token);
                 idleTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
@@ -276,6 +342,8 @@ public sealed partial class LauncherCore
                 throw new InvalidDataException("文件大小校验失败");
             await output.WriteAsync(buffer.AsMemory(0, count), ct);
             pending += count;
+            // 按固定时间间隔上报进度（上限 99%，完成后由调用方上报 100%）。
+            // Reports progress at a fixed interval (capped at 99%; the caller reports 100% on completion).
             if (clock.ElapsedMilliseconds < ProgressIntervalMs)
                 continue;
             DownloadProgress?.Invoke(total > 0 ? Math.Min(99, 100.0 * length / total.Value) : null);

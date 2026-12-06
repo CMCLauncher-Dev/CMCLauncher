@@ -11,7 +11,14 @@
 
 using System.Runtime.CompilerServices;
 
+// 将 Core 的内部成员暴露给主测试项目，便于测试直接访问 internal 类型与方法。
+// Exposes Core internals to the main test project so tests can access internal types and methods.
 [assembly: InternalsVisibleTo("CMCLauncher.Tests")]
+
+// 暴露给 Core 专用测试项目。
+// Exposes internals to the Core-specific test project.
 [assembly: InternalsVisibleTo("CMCLauncher.Core.Tests")]
 
+// 暴露给 macOS 平台测试项目。
+// Exposes internals to the macOS platform test project.
 [assembly: InternalsVisibleTo("CMCLauncher.MacOS.Tests")]
