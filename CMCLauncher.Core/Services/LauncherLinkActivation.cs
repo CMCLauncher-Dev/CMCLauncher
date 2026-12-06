@@ -21,16 +21,29 @@ namespace CMCLauncher;
 /// <summary>Routes browser activations to an existing launcher for this data profile.</summary>
 public sealed class LauncherLinkActivation : IDisposable
 {
+    /// <summary>本地窗口替换消息标识 / Local window replacement message identifier.</summary>
     private const string ReplaceLocalWindow = "replace-local-window";
+    /// <summary>命名管道互斥锁，用于判定主实例 / Named pipe mutex used to determine the primary instance.</summary>
     private readonly Mutex owner;
+    /// <summary>是否允许本地构建窗口替换 / Whether local build window replacement is allowed.</summary>
     private readonly bool allowLocalReplacement;
+    /// <summary>生命周期取消源 / Lifetime cancellation source.</summary>
     private readonly CancellationTokenSource lifetime = new();
+    /// <summary>有界链接通道，供 UI 消费 / Bounded link channel for the UI to consume.</summary>
     private readonly Channel<LauncherLink> links = Channel.CreateBounded<LauncherLink>(16);
+    /// <summary>命名管道名称 / Named pipe name.</summary>
     private readonly string pipeName;
+    /// <summary>AI 代理控制权限检查函数 / AI agent control permission check function.</summary>
     private Func<bool>? isAiAgentControlAllowed;
+    /// <summary>MCP HTTP 服务端实例 / MCP HTTP server instance.</summary>
     private LauncherMcpHttpServer? mcpServer;
+    /// <summary>释放状态标记 / Disposal state flag.</summary>
     private int disposed;
 
+    /// <summary>
+    /// 创建链接激活器。首个实例（主实例）开始监听命名管道。
+    /// Creates a link activator. The first instance (primary) starts listening on the named pipe.
+    /// </summary>
     public LauncherLinkActivation(string profile, bool allowLocalReplacement = false)
     {
         this.allowLocalReplacement = allowLocalReplacement;
@@ -41,11 +54,20 @@ public sealed class LauncherLinkActivation : IDisposable
             _ = ListenAsync(lifetime.Token);
     }
 
+    /// <summary>是否为主实例（首个启动的实例）/ Whether this is the primary (first-launched) instance.</summary>
     public bool IsPrimary { get; }
 
+    /// <summary>
+    /// 设置 AI 代理控制权限检查函数。
+    /// Sets the AI agent control permission check function.
+    /// </summary>
     public void SetAiAgentPermission(Func<bool> isAllowed) =>
         Volatile.Write(ref isAiAgentControlAllowed, isAllowed);
 
+    /// <summary>
+    /// 启用或禁用 MCP HTTP 服务端，返回端点 URI（若可用）。
+    /// Enables or disables the MCP HTTP server, returning the endpoint URI (if available).
+    /// </summary>
     public Uri? SetMcpEnabled(bool enabled)
     {
         if (!enabled)
@@ -64,18 +86,40 @@ public sealed class LauncherLinkActivation : IDisposable
         return mcpServer?.Endpoint;
     }
 
+    /// <summary>MCP 服务端端点 / MCP server endpoint.</summary>
     public Uri? McpEndpoint => mcpServer?.Endpoint;
 
+    /// <summary>
+    /// 解析并入队一条链接 URL。
+    /// Parses and enqueues a link URL.
+    /// </summary>
     public bool Enqueue(string url) =>
         LauncherLink.TryParse(url, out var link) && links.Writer.TryWrite(link!);
 
+    /// <summary>
+    /// 异步枚举所有入队的链接。
+    /// Asynchronously enumerates all enqueued links.
+    /// </summary>
     public IAsyncEnumerable<LauncherLink> ReadAllAsync() => links.Reader.ReadAllAsync(lifetime.Token);
 
+    /// <summary>
+    /// 将 URL 转发给主实例（仅非主实例可调用）。
+    /// Forwards a URL to the primary instance (only non-primary instances can call this).
+    /// </summary>
     public bool TryForward(string url, Action<Microsoft.Win32.SafeHandles.SafePipeHandle>? beforeSend = null) =>
         !IsPrimary && LauncherLinkClient.TryForward(url, pipeName, 1500, beforeSend);
 
+    /// <summary>
+    /// 请求主实例替换本地构建窗口。
+    /// Requests the primary instance to replace the local build window.
+    /// </summary>
     public bool RequestLocalReplacement() => TryForward(ReplaceLocalWindow);
 
+    /// <summary>
+    /// 处理从管道接收的消息：MCP 权限检查、AI 代理链接、窗口替换或普通链接。
+    /// Handles a message received from the pipe: MCP permission check, AI agent link,
+    /// window replacement, or a regular link.
+    /// </summary>
     private bool Accept(string message)
     {
         if (message == LauncherLinkClient.McpPermissionCheck)
@@ -87,11 +131,19 @@ public sealed class LauncherLinkActivation : IDisposable
             : Enqueue(message);
     }
 
+    /// <summary>
+    /// 入队 AI 代理链接（需权限允许且链接合法）。
+    /// Enqueues an AI agent link (requires permission and a valid link).
+    /// </summary>
     private bool EnqueueAiAgent(string url) =>
         Volatile.Read(ref isAiAgentControlAllowed)?.Invoke() == true &&
         LauncherLink.TryParseAiAgentLink(url, out var link) &&
         links.Writer.TryWrite(link! with { FromAiAgent = true });
 
+    /// <summary>
+    /// 监听命名管道，接收并应答客户端消息（单字节 ack）。
+    /// Listens on the named pipe, receiving and acknowledging client messages (single-byte ack).
+    /// </summary>
     private async Task ListenAsync(CancellationToken token)
     {
         while (!token.IsCancellationRequested)
@@ -114,6 +166,8 @@ public sealed class LauncherLinkActivation : IDisposable
                     count += read;
                     if (newline < 0)
                         continue;
+                    // 消息必须以换行符结尾，且通过 Accept 校验
+                    // The message must end with a newline and pass Accept validation
                     var accepted = newline == count - 1 && Accept(Encoding.UTF8.GetString(bytes, 0, newline));
                     await server.WriteAsync(new byte[] { accepted ? (byte)1 : (byte)0 }, request.Token).ConfigureAwait(false);
                     break;
@@ -124,6 +178,8 @@ public sealed class LauncherLinkActivation : IDisposable
             {
                 if (token.IsCancellationRequested)
                     break;
+                // 管道异常时短暂等待后重试
+                // Briefly wait and retry on pipe errors
                 try { await Task.Delay(200, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { }
             }
@@ -131,6 +187,11 @@ public sealed class LauncherLinkActivation : IDisposable
         }
     }
 
+    /// <summary>
+    /// 释放资源：停止 MCP 服务端、取消监听、完成通道并释放互斥锁。
+    /// Disposes resources: stops the MCP server, cancels listening, completes the channel,
+    /// and releases the mutex.
+    /// </summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)
