@@ -9,4 +9,6 @@
 // types without repeating the declaration.
 // ============================================================================
 
+// 引入 System.IO 命名空间，供全项目使用文件与流相关类型。
+// Imports the System.IO namespace for use across the whole project.
 global using System.IO;

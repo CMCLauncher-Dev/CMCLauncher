@@ -16,46 +16,91 @@ using System.Text.RegularExpressions;
 
 namespace CMCLauncher;
 
-public enum LauncherLinkAction { Focus, Launch, Download, OAuthCallback, ReplaceLocalWindow }
+/// <summary>
+/// 启动器链接动作类型 / Launcher link action types.
+/// </summary>
+public enum LauncherLinkAction
+{
+    /// <summary>聚焦窗口 / Focus the window.</summary>
+    Focus,
+    /// <summary>启动实例 / Launch an instance.</summary>
+    Launch,
+    /// <summary>下载版本 / Download a version.</summary>
+    Download,
+    /// <summary>OAuth 回调 / OAuth callback.</summary>
+    OAuthCallback,
+    /// <summary>替换本地构建窗口 / Replace local build window.</summary>
+    ReplaceLocalWindow
+}
 
+/// <summary>
+/// 启动器链接记录，包含动作、目标和可选回调 URI。
+/// Launcher link record containing action, target, and optional callback URI.
+/// </summary>
 public sealed record LauncherLink(LauncherLinkAction Action, string Target, Uri? Callback = null)
 {
+    /// <summary>是否由 AI 代理发起 / Whether initiated by an AI agent.</summary>
     public bool FromAiAgent { get; init; }
 
+    /// <summary>协议方案名 / Protocol scheme name.</summary>
     public const string Scheme = "cmclauncher";
+    /// <summary>URL 最大长度 / Maximum URL length.</summary>
     public const int MaximumLength = 4096;
 
+    /// <summary>
+    /// 解析 AI 代理链接，仅允许 Focus/Launch/Download 动作。
+    /// Parses an AI agent link, allowing only Focus/Launch/Download actions.
+    /// </summary>
     internal static bool TryParseAiAgentLink(string url, out LauncherLink? link) =>
         TryParse(url, out link) &&
         link!.Action is LauncherLinkAction.Focus or LauncherLinkAction.Launch or LauncherLinkAction.Download;
 
+    /// <summary>
+    /// 解析 cmclauncher:// URL 为启动器链接。
+    /// 严格校验：长度、前缀、控制字符、百分号转义、路由段数、目标合法性。
+    /// Parses a cmclauncher:// URL into a launcher link.
+    /// Strict validation: length, prefix, control characters, percent-escaping,
+    /// route segment count, and target legality.
+    /// </summary>
     public static bool TryParse(string input, out LauncherLink? link)
     {
         link = null;
         const string prefix = Scheme + "://";
+        // 裸协议或带斜杠的裸协议视为聚焦请求
+        // Bare protocol or bare protocol with slash is treated as a focus request
         if (input.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
             input.Equals(prefix + "/", StringComparison.OrdinalIgnoreCase))
         {
             link = new(LauncherLinkAction.Focus, "");
             return true;
         }
+        // 基本格式校验：长度、前缀、非法字符、URI 可解析性
+        // Basic format validation: length, prefix, illegal characters, URI parseability
         if (input.Length > MaximumLength || !input.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
             input.Any(character => char.IsControl(character) || character is '\\' or '#' or '"') ||
             !Uri.TryCreate(input, UriKind.Absolute, out var uri))
             return false;
+        // 提取路由部分（去掉查询字符串）
+        // Extract the route portion (stripping query string)
         var query = input.IndexOf('?');
         var route = (query < 0 ? input[prefix.Length..] : input[prefix.Length..query]).Split('/');
         if (route.Length is < 2 or > 3)
             return false;
+        // 校验百分号转义完整性
+        // Validate percent-encoding integrity
         for (var index = prefix.Length; index < input.Length; index++)
             if (input[index] == '%' && (index + 2 >= input.Length ||
                 !Uri.IsHexDigit(input[index + 1]) || !Uri.IsHexDigit(input[index + 2])))
                 return false;
+        // 解码目标并校验合法性（禁止路径分隔符、控制字符等）
+        // Decode target and validate legality (no path separators, control chars, etc.)
         var target = Uri.UnescapeDataString(route[1]);
         if (string.IsNullOrWhiteSpace(target) || target.Length > 200 || target is "." or ".." ||
             target.Any(character => char.IsControl(character) || character is '/' or '\\' or '?' or '#' or '"'))
             return false;
 
+        // 根据路由首段分发动作类型
+        // Dispatch action type based on the first route segment
         link = route[0].ToLowerInvariant() switch
         {
             "launch" when route.Length == 2 && query < 0 => new(LauncherLinkAction.Launch, target),
@@ -69,9 +114,15 @@ public sealed record LauncherLink(LauncherLinkAction Action, string Target, Uri?
         return link is not null;
     }
 
+    /// <summary>
+    /// 按 Id、名称、版本 Id、游戏版本依次匹配目标实例。
+    /// Resolves target instances by Id, name, version Id, and game version in order.
+    /// </summary>
     public static Instance[] ResolveInstances(IEnumerable<Instance> instances, string target)
     {
         var candidates = instances.ToArray();
+        // 依次尝试各匹配策略，首个有结果的策略即返回
+        // Try each matching strategy in order; return on the first one with results
         foreach (var get in new Func<Instance, string?>[] { instance => instance.Id, instance => instance.Name,
             instance => instance.VersionId, instance => instance.GameVersion })
         {
