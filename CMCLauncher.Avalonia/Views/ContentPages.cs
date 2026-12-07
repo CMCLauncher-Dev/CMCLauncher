@@ -24,6 +24,10 @@ using CMCLauncher.Avalonia.ViewModels;
 namespace CMCLauncher.Avalonia.Views;
 
 /// <summary>
+/// <see cref="MainWindow"/> 的部分类，实现实例的"内容"页面：
+/// 模组、数据包、世界、投影（schematics）以及模组包导出。
+/// 每个页面均以编程方式（无 XAML）构建，使用 <c>Stack</c>、<c>Row</c>、
+/// <c>Btn</c>、<c>Card</c>、<c>Input</c>、<c>Choice</c> 等辅助方法。
 /// Partial class of <see cref="MainWindow"/> that implements the "content" pages
 /// for an instance: mods, data packs, worlds, schematics, and modpack export.
 /// Each page is built programmatically (no XAML) using helper methods such as
@@ -32,23 +36,31 @@ namespace CMCLauncher.Avalonia.Views;
 public sealed partial class MainWindow
 {
     /// <summary>
+    /// 已安装模组筛选的缓存搜索词，跨页面重渲染持久化，
+    /// 避免刷新时丢失用户的筛选条件。
     /// Cached search query for the installed-mods filter, persisted across
     /// page re-renders so the user's filter is not lost on refresh.
     /// </summary>
     string installedModQuery = "";
 
     /// <summary>
+    /// 已安装模组页面的缓存分类筛选索引
+    /// （0 = 全部，1 = 已识别，2 = 未识别，3 = Fabric，4 = Quilt，
+    /// 5 = Forge，6 = NeoForge）。
     /// Cached category filter index (0 = All, 1 = Recognized, 2 = Unrecognized,
     /// 3 = Fabric, 4 = Quilt, 5 = Forge, 6 = NeoForge) for the installed-mods page.
     /// </summary>
     int installedModFilter;
 
     // ─────────────────────────────────────────────────────────────────────────────
-    // ContentPage – generic page for listing / importing / managing content files
-    // (mods, data packs, resource packs, etc.) inside an instance.
+    // ContentPage – 通用内容页面：用于列出 / 导入 / 管理实例内的内容文件
+    // （模组、数据包、资源包等）。
+    // ContentPage – generic page for listing / importing / managing content
+    // files (mods, data packs, resource packs, etc.) inside an instance.
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 构建并显示指定实例的内容管理页面。
     /// Builds and displays the content-management page for a given instance.
     /// </summary>
     /// <param name="instance">The game instance to manage content for.</param>
@@ -216,6 +228,10 @@ public sealed partial class MainWindow
             var status = T("", 12);
 
             /// <summary>
+            /// 将当前的分类 + 搜索筛选条件应用到模组列表。
+            /// 对每个模组，通过 <see cref="ContentInspectionCache"/> 解析元数据
+            /// （名称、版本、加载器、描述），并发上限为 4，
+            /// 然后在内存中过滤结果。
             /// Applies the current category + search filter to the mod list.
             /// For each mod, it resolves metadata (name, version, loader, description)
             /// via <see cref="ContentInspectionCache"/> with a concurrency limit of 4,
@@ -491,10 +507,13 @@ public sealed partial class MainWindow
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
+    // DeleteFile – 创建带确认对话框的"删除"按钮。
     // DeleteFile – creates a "Delete" button with a confirmation dialog.
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 创建一个"删除"按钮：在将文件移入回收站前弹出确认对话框。
+    /// 删除完成后调用 <paramref name="refresh"/> 重新渲染当前页面。
     /// Creates a "Delete" button that shows a confirmation dialog before moving
     /// the file to the trash. After deletion, <paramref name="refresh"/> is called
     /// to re-render the current page.
@@ -515,10 +534,14 @@ public sealed partial class MainWindow
         );
 
     // ─────────────────────────────────────────────────────────────────────────────
-    // TranslateMod – translates a mod's language file to the launcher's UI language.
+    // TranslateMod – 将模组的语言文件翻译为启动器的 UI 语言。
+    // TranslateMod – translates a mod's language file to the launcher's UI
+    // language.
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 使用外部翻译服务将模组的 <c>en_us</c> 语言文件翻译为启动器当前的
+    /// UI 语言。翻译结果作为资源包保存到实例的存储目录中。
     /// Translates a mod's <c>en_us</c> language file into the launcher's current
     /// UI language using an external translation service. The translated file is
     /// saved as a resource pack in the instance's storage directory.
@@ -598,12 +621,17 @@ public sealed partial class MainWindow
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
+    // ConfirmModTranslationNotice – 带倒计时计时器的模态对话框，强制用户在
+    // 继续翻译请求前阅读版权 / 服务使用须知。
     // ConfirmModTranslationNotice – modal dialog with a countdown timer that
     // forces the user to read the copyright / service-usage notice before
     // proceeding with a translation request.
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 显示模组翻译的模态须知对话框。"我已知晓"按钮在倒计时
+    /// （由 <see cref="ModTranslation.NoticeSeconds"/> 定义）结束前保持禁用，
+    /// 确保用户有足够时间阅读须知。
     /// Shows a modal notice dialog for mod translation. The "I understand" button
     /// is disabled until a countdown (defined by <see cref="ModTranslation.NoticeSeconds"/>)
     /// elapses, ensuring the user has had time to read the notice.
@@ -684,11 +712,16 @@ public sealed partial class MainWindow
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
+    // CheckModUpdates – 扫描所有已启用的模组，通过 CurseForge（受跟踪模组）
+    // 或 Modrinth 检查可用更新，并展示更新 UI。
     // CheckModUpdates – scans all enabled mods for available updates via
     // CurseForge (tracked mods) or Modrinth, and presents an update UI.
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 检查实例中所有已启用模组的更新。在 <c>.craft-mods-native.json</c>
+    /// 中受跟踪的模组通过 CurseForge 检查，其余通过 Modrinth 检查。
+    /// 找到的更新以带"更新"按钮的卡片形式展示。
     /// Checks all enabled mods in the instance for updates. Mods tracked in
     /// <c>.craft-mods-native.json</c> are checked via CurseForge; all others
     /// are checked via Modrinth. Found updates are displayed as cards with
@@ -820,11 +853,15 @@ public sealed partial class MainWindow
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
+    // WorldsPage – 列出所有已保存的世界，并提供操作：打开文件夹、导出、
+    // 备份、管理数据包、删除。
     // WorldsPage – lists all saved worlds with actions: open folder, export,
     // backup, manage data packs, and delete.
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 显示实例的"世界"页面，列出所有已保存的世界（来自 <c>saves/</c>
+    /// 文件夹）及其管理操作。
     /// Displays the "Worlds" page for an instance, listing all saved worlds
     /// (from the <c>saves/</c> folder) with management actions.
     /// </summary>
@@ -913,6 +950,12 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// 确定世界 ZIP 压缩包内的根文件夹。
+    /// <para>
+    /// 有效世界 ZIP 的根目录直接包含 <c>level.dat</c>（root = ""），
+    /// 或者恰好有一个顶层文件夹包含 <c>level.dat</c>
+    /// （root = 该文件夹名）。两种模式都不满足时抛出异常。
+    /// </para>
     /// Determines the root folder inside a world ZIP archive.
     /// <para>
     /// A valid world ZIP either contains <c>level.dat</c> at the root (root = "")
@@ -920,8 +963,9 @@ public sealed partial class MainWindow
     /// (root = that folder name). Throws if neither pattern is found.
     /// </para>
     /// </summary>
-    /// <param name="file">Path to the world ZIP file.</param>
-    /// <returns>The root folder path inside the ZIP ("" if level.dat is at the top).</returns>
+    /// <param name="file">世界 ZIP 文件的路径。Path to the world ZIP file.</param>
+    /// <returns>ZIP 内的根文件夹路径（level.dat 位于顶层时为 ""）。
+    /// The root folder path inside the ZIP ("" if level.dat is at the top).</returns>
     static string WorldArchiveRoot(string file)
     {
         using var archive = ZipFile.OpenRead(file);
@@ -940,16 +984,21 @@ public sealed partial class MainWindow
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
+    // SchematicsPage – 管理投影文件（.schem / .litematic），提供文件夹树视图、
+    // 搜索、导出、重命名和删除功能。
     // SchematicsPage – manages schematic files (.schem / .litematic) with a
     // folder tree view, search, export, rename, and delete.
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 投影页面的缓存搜索词，跨重渲染持久化。
     /// Cached search query for the schematics page, persisted across re-renders.
     /// </summary>
     string schematicQuery = "";
 
     /// <summary>
+    /// 显示实例的"投影"页面。展示可按文件夹分组、可搜索的投影文件树，
+    /// 并提供导出 / 重命名 / 删除操作。
     /// Displays the "Schematics" page for an instance. Shows a searchable,
     /// folder-grouped tree of schematic files with export / rename / delete actions.
     /// </summary>
@@ -1161,12 +1210,17 @@ public sealed partial class MainWindow
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
+    // ExportPackPage – 构建模组包导出 UI：可勾选的文件 / 文件夹树、
+    // 格式选择（Modrinth .mrpack / CurseForge .zip）以及"开始打包"按钮。
     // ExportPackPage – builds a modpack export UI with a tree of selectable
     // files/folders, format choice (Modrinth .mrpack / CurseForge .zip),
     // and a "Start packaging" button.
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 显示"导出模组包"页面。用户可选择模组包名称、版本、
+    /// 格式（Modrinth 或 CurseForge），并通过复选框树勾选要包含的
+    /// 文件 / 文件夹。点击"开始打包"即创建归档文件。
     /// Displays the "Export modpack" page. The user can choose a pack name,
     /// version, format (Modrinth or CurseForge), and which files/folders to
     /// include via a checkbox tree. Clicking "Start packaging" creates the
@@ -1332,10 +1386,13 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// 返回模组包导出树中已知顶层文件夹的本地化显示标签。
+    /// 未知文件夹原样返回。
     /// Returns a localized display label for well-known top-level folders
     /// in the modpack export tree. Unknown folders are returned as-is.
     /// </summary>
-    /// <param name="part">The folder or file name (e.g. "mods", "config").</param>
+    /// <param name="part">文件夹或文件名（如 "mods"、"config"）。
+    /// The folder or file name (e.g. "mods", "config").</param>
     string ExportLabel(string part) =>
         part switch
         {
