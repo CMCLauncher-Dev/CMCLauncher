@@ -353,6 +353,125 @@ public sealed partial class MainWindow
             Path.Combine(directory, "motion-state.txt"),
             "Windows animations enabled: " + systemUi.AnimationsEnabled
         );
+        var savedVersionCatalog = cachedVersions;
+        var savedVersionFetch = fetchVersions;
+        var savedInstance = selected;
+        var savedRoute = page;
+        var savedKind = kind;
+        var catalogStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var catalogCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? editorTask = null;
+        ContentDialog? instanceEditor = null;
+        try
+        {
+            cachedVersions = [];
+            fetchVersions = async ct =>
+            {
+                catalogStarted.TrySetResult();
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+                finally { catalogCancelled.TrySetResult(); }
+                return [];
+            };
+            selected = new Instance { GameVersion = "1.21.1" };
+            page = "version-settings";
+            kind = "overview";
+            editorTask = EditInstanceRuntime(selected);
+            await catalogStarted.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            for (var attempt = 0; instanceEditor == null && attempt < 20; attempt++)
+            {
+                instanceEditor = VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot)
+                    .Where(popup => popup.Child != null)
+                    .SelectMany(popup => Descendants(popup.Child).Prepend(popup.Child))
+                    .OfType<ContentDialog>().FirstOrDefault();
+                if (instanceEditor == null)
+                    await Task.Delay(25);
+            }
+            Check(dialogOpen && instanceEditor != null && !editorTask.IsCompleted,
+                "instance editor opens while the Minecraft catalog request is still pending");
+            Check(instanceEditor!.Content is StackPanel { Children: var fields }
+                && fields[0] is Grid { ColumnDefinitions.Count: 3 }
+                && fields.OfType<TextBlock>().Any(label => label.Visibility == Visibility.Collapsed),
+                "instance editor aligns its three selectors and collapses unused status");
+            instanceEditor.Hide();
+            await editorTask.WaitAsync(TimeSpan.FromSeconds(4));
+            await catalogCancelled.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(!dialogOpen, "closing the instance editor cancels the pending catalog request");
+
+            var editable = selected!;
+            store.PrepareIsolatedInstance(editable);
+            store.Config.Instances.Add(editable);
+            var targetVersion = "1.21.2";
+            await Store.AtomicJson(Store.SafePath(store.StorageDirectory(editable), $"versions/{targetVersion}/{targetVersion}.json"),
+                new System.Text.Json.Nodes.JsonObject { ["id"] = targetVersion, ["mainClass"] = "fixture.Main" });
+            cachedVersions = [new(targetVersion, "release")];
+            instanceEditor = null;
+            try
+            {
+                editorTask = EditInstanceRuntime(editable);
+                Button? startButton = null;
+                for (var attempt = 0; startButton == null && attempt < 40; attempt++)
+                {
+                    instanceEditor = VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot)
+                        .Where(popup => popup.Child != null)
+                        .SelectMany(popup => Descendants(popup.Child).Prepend(popup.Child))
+                        .OfType<ContentDialog>().FirstOrDefault();
+                    startButton = instanceEditor == null ? null : Descendants(instanceEditor).OfType<Button>()
+                        .FirstOrDefault(button => Equals(button.Content, Ui("Start modification")));
+                    if (startButton == null)
+                        await Task.Delay(25);
+                }
+                Check(startButton != null, "instance editor exposes the Start modification action");
+                var editorGrid = (Grid)((StackPanel)instanceEditor!.Content).Children[0];
+                ((ComboBox)editorGrid.Children[0]).SelectedItem = targetVersion;
+                using var releaseStatusLog = new ManualResetEventSlim();
+                var statusLogThread = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var preparation = Ui("Preparing instance changes…");
+                void HoldStatusLog(string line)
+                {
+                    if (!line.Contains(preparation, StringComparison.Ordinal))
+                        return;
+                    statusLogThread.TrySetResult(DispatcherQueue.HasThreadAccess);
+                    releaseStatusLog.Wait(TimeSpan.FromSeconds(5));
+                }
+                RuntimeLog.Written += HoldStatusLog;
+                try
+                {
+                    ((IInvokeProvider)new ButtonAutomationPeer(startButton!).GetPattern(PatternInterface.Invoke)).Invoke();
+                    var loggedOnUi = await statusLogThread.Task.WaitAsync(TimeSpan.FromSeconds(4));
+                    Check(!loggedOnUi && !editorTask.IsCompleted && task != null && TaskDrawer.IsPaneOpen,
+                        "starting an instance modification keeps slow task logging off the UI thread");
+                    TaskDrawer.IsPaneOpen = false;
+                    await Task.Yield();
+                    Check(!TaskDrawer.IsPaneOpen && !editorTask.IsCompleted,
+                        "task drawer remains operable while an active instance modification waits for its log sink");
+                    TaskDrawer.IsPaneOpen = true;
+                }
+                finally
+                {
+                    releaseStatusLog.Set();
+                    RuntimeLog.Written -= HoldStatusLog;
+                }
+                await editorTask.WaitAsync(TimeSpan.FromSeconds(12));
+                Check(editable.GameVersion == targetVersion && TaskDrawer.IsPaneOpen && task == null,
+                    "starting an instance modification opens task progress and applies the selected version");
+            }
+            finally
+            {
+                TaskDrawer.IsPaneOpen = false;
+                store.Config.Instances.Remove(editable);
+                await store.Save();
+            }
+        }
+        finally
+        {
+            instanceEditor?.Hide();
+            cachedVersions = savedVersionCatalog;
+            fetchVersions = savedVersionFetch;
+            selected = savedInstance;
+            page = savedRoute;
+            kind = savedKind;
+        }
+
         page = "home";
         await RenderAsync();
 

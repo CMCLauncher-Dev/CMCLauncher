@@ -33,6 +33,10 @@ public sealed partial class MainWindow
     }
 
     // 下载回调可以跨线程累计字节数，显示和状态切换统一在窗口线程处理。
+    internal sealed record TaskStageSample(int Phase, string Message);
+
+    internal sealed record DownloadProgressSample(int Phase, double? Value);
+
     internal sealed class WorkItem
     {
         internal string Name = "",
@@ -42,6 +46,8 @@ public sealed partial class MainWindow
         internal double? Progress;
         internal long Bytes;
         internal int Phase;
+        internal TaskStageSample? PendingStage;
+        internal DownloadProgressSample? PendingDownloadProgress;
         internal readonly Stopwatch Clock = Stopwatch.StartNew();
         internal TimeSpan? CompletedElapsed;
         internal long LastBytes;
@@ -244,6 +250,16 @@ public sealed partial class MainWindow
         RefreshLaunchCard();
         if (activeWork is not { } work)
             return;
+        var stage = Interlocked.Exchange(ref work.PendingStage, null);
+        if (task?.IsCancellationRequested != true && stage != null
+            && stage.Phase == Volatile.Read(ref work.Phase) && work.Stage != stage.Message)
+        {
+            work.Stage = stage.Message;
+            work.Progress = null;
+        }
+        var pending = Interlocked.Exchange(ref work.PendingDownloadProgress, null);
+        if (pending != null && !AnyGameLaunching && pending.Phase == Volatile.Read(ref work.Phase))
+            work.Progress = pending.Value;
         var bytes = Interlocked.Read(ref work.Bytes);
         var now = work.Clock.Elapsed.TotalSeconds;
         if (now - work.LastSample >= .45)

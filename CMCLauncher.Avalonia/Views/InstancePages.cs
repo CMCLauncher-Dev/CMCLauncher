@@ -537,6 +537,7 @@ public sealed partial class MainWindow
             )
         );
         var management = Stack(T("Version management", 16, true));
+        ComboBox? memoryPicker = null;
         if (LauncherPlatform.Current.SupportsMemoryOptimization)
         {
             var options = new[] { "Follow launcher settings", "context.settingspage.on", "Off" };
@@ -557,9 +558,12 @@ public sealed partial class MainWindow
                 try { await session.Save(); }
                 catch (Exception ex) { await Error(ex); }
             };
-            management.Children.Add(Field("Optimize memory before launching", memoryOptimization));
+            var memoryLabel = T("Optimize memory before launching", 13);
+            global::Avalonia.Automation.AutomationProperties.SetLabeledBy(memoryOptimization, memoryLabel);
+            management.Children.Add(memoryLabel);
+            memoryPicker = memoryOptimization;
         }
-        management.Children.Add(Row(
+        var managementRow = Row(
             Btn("Incremental modpack update", async () =>
             {
                 session.EnsureFilesIdle();
@@ -571,7 +575,19 @@ public sealed partial class MainWindow
             }),
             Btn("Export modpack", () => ExportPackPage(instance)),
             DangerButton("Delete version", () => DeleteInstance(instance))
-        ));
+        );
+        if (LauncherCore.CanEditInstance(instance))
+        {
+            var edit = Btn("Edit instance", () => EditInstanceRuntime(instance));
+            edit.Margin = new Thickness(0, 0, 10, 8);
+            managementRow.Children.Insert(0, edit);
+        }
+        if (memoryPicker != null)
+        {
+            memoryPicker.Margin = new Thickness(0, 0, 10, 8);
+            managementRow.Children.Insert(0, memoryPicker);
+        }
+        management.Children.Add(managementRow);
         body.Children.Add(Card(management));
         body.Children.Add(OptionsBackupCard(instance));
         var savedServers = Stack(T("Saved servers", 16, true));

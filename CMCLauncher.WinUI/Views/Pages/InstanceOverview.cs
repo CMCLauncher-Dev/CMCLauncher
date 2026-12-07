@@ -184,13 +184,13 @@ public sealed partial class MainWindow
         };
         management.Children.Add(debug);
 
+        var actions = new FlowPanel();
         // 内存优化选项：仅在平台支持内存优化时显示
         if (LauncherPlatform.Current.SupportsMemoryOptimization)
         {
             // 三态选项：跟随启动器设置 / 开启 / 关闭
             var memoryOptimization = new ComboBox
             {
-                Header = Ui("Optimize memory before launching"),
                 ItemsSource = new[] { Ui("Follow launcher settings"), Ui("context.settingspage.on"), Ui("Off") },
                 // 根据当前实例设置映射到对应的下拉索引
                 SelectedIndex = instance.OptimizeMemoryBeforeLaunch switch { true => 1, false => 2, _ => 0 },
@@ -209,34 +209,24 @@ public sealed partial class MainWindow
                 try { await store.Save(); }
                 catch (Exception ex) { await Error(ex); }
             };
-            management.Children.Add(memoryOptimization);
+            var memoryLabel = Text("Optimize memory before launching", 13);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(memoryOptimization, memoryLabel);
+            management.Children.Add(memoryLabel);
+            actions.Children.Add(memoryOptimization);
         }
 
-        // 版本管理操作按钮组
-        management.Children.Add(
-            Buttons(
-                // 增量更新模组包
-                Action(Ui("Incremental modpack update"),
-                    async (sender, _) => await UpdateInstanceModpack(instance, (FrameworkElement)sender)),
-                // 导出模组包：导航到模组包导出页面
-                Action(
-                    Ui("Export modpack"),
-                    (_, _) =>
-                    {
-                        page = "modpack-export";
-                        Render();
-                    }
-                ),
-                // 删除版本：使用带确认的删除按钮
-                VersionDeleteButton(
-                    Action(
-                        Ui("Delete version"),
-                        async (sender, _) =>
-                            await ConfirmDeleteInstance(instance, (FrameworkElement)sender)
-                    )
-                )
-            )
-        );
+        if (LauncherCore.CanEditInstance(instance))
+            actions.Children.Add(Action("Edit instance", async (_, _) => await EditInstanceRuntime(instance)));
+        actions.Children.Add(Action("Incremental modpack update",
+            async (sender, _) => await UpdateInstanceModpack(instance, (FrameworkElement)sender)));
+        actions.Children.Add(Action("Export modpack", (_, _) =>
+        {
+            page = "modpack-export";
+            Render();
+        }));
+        actions.Children.Add(VersionDeleteButton(Action("Delete version",
+            async (sender, _) => await ConfirmDeleteInstance(instance, (FrameworkElement)sender))));
+        management.Children.Add(actions);
         var managementCard = Card(management);
         managementCard.Tag = "instance-management";
         PageBody.Children.Add(managementCard);

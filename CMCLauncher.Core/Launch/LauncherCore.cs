@@ -1072,6 +1072,9 @@ public sealed partial class LauncherCore : IDisposable
             && !File.Exists(Path.Combine(directory, Path.GetFileName(directory) + ".json"));
     }
 
+    static string PendingLoaderInstall(string storage, string loader, string build) =>
+        Store.SafePath(storage, $"installers/{loader}-{Uri.EscapeDataString(build)}-installer.pending");
+
     /// <summary>
     /// 下载并运行 Forge/NeoForge 安装器，安装完成后更新实例的 VersionId 和 LoaderVersion。
     /// </summary>
@@ -1163,14 +1166,21 @@ public sealed partial class LauncherCore : IDisposable
         Log?.Invoke(
             "执行加载器安装命令 · " + java + " -jar " + installer + " --installClient " + storage
         );
+        var pendingInstall = PendingLoaderInstall(storage, instance.Loader, build);
+        await File.WriteAllTextAsync(pendingInstall, "", ct);
+        Status?.Invoke("Running loader installer…");
+        using var installerTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        installerTimeout.CancelAfter(TimeSpan.FromMinutes(15));
+        var installToken = installerTimeout.Token;
         using var process =
             Process.Start(CMCLauncher.Platform.PlatformCommand.SystemEnvironment(start))
             ?? throw new Exception("无法启动加载器安装器");
         var output = new Queue<string>();
         string? networkFailure = null;
+        int patching = 0;
         async Task ReadOutput(StreamReader reader)
         {
-            while (await reader.ReadLineAsync(ct) is string line)
+            while (await reader.ReadLineAsync(installToken) is string line)
             {
                 lock (output)
                 {
@@ -1187,6 +1197,9 @@ public sealed partial class LauncherCore : IDisposable
                     while (output.Count > 30)
                         output.Dequeue();
                 }
+                if (line.Contains("binarypatcher:", StringComparison.OrdinalIgnoreCase)
+                    && Interlocked.Exchange(ref patching, 1) == 0)
+                    Status?.Invoke("Applying Minecraft patches…");
                 Log?.Invoke(line);
             }
         }
@@ -1194,21 +1207,26 @@ public sealed partial class LauncherCore : IDisposable
         var stderr = ReadOutput(process.StandardError);
         try
         {
-            await process.WaitForExitAsync(ct);
+            await process.WaitForExitAsync(installToken);
+            await Task.WhenAll(stdout, stderr).WaitAsync(installToken);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (installToken.IsCancellationRequested)
         {
             if (!process.HasExited)
-                process.Kill(true);
-            await process.WaitForExitAsync();
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+            }
             try
             {
-                await Task.WhenAll(stdout, stderr);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch (OperationCanceledException) { }
-            throw;
+            catch (TimeoutException) { }
+            ct.ThrowIfCancellationRequested();
+            throw new TimeoutException("The loader installer did not finish in time.");
         }
-        await Task.WhenAll(stdout, stderr);
         if (process.ExitCode != 0)
         {
             string details;
@@ -1237,6 +1255,7 @@ public sealed partial class LauncherCore : IDisposable
         );
         if (profileId != null)
         {
+            File.Delete(pendingInstall);
             instance.HasTransferredRuntime = false;
             instance.VersionId = profileId;
             instance.LoaderVersion = instance.Loader == "forge" ? build[prefix.Length..] : build;

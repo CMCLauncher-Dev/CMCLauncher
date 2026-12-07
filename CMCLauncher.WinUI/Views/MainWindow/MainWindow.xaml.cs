@@ -550,25 +550,11 @@ public sealed partial class MainWindow : Window
         taskViewTimer.Tick += (_, _) => RefreshTaskMetrics();
 
         // --- Download progress with stale-result guard ---
-        // Capture the task/work/phase at callback time; if the task has ended or
-        // been replaced by the time the queued UI update runs, discard it.
+        // Sample download progress on the UI timer instead of scheduling layout for each downloaded file.
         core.DownloadProgress += value =>
         {
-            var activeTask = task;
-            var work = activeWork;
-            var phase = work == null ? 0 : Volatile.Read(ref work.Phase);
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (
-                    activeTask != null
-                    && task == activeTask
-                    && !AnyGameLaunching
-                    && work == activeWork
-                    && work != null
-                    && phase == Volatile.Read(ref work.Phase)
-                )
-                    UpdateDownloadProgress(value);
-            });
+            if (activeWork is { Launch: false } work)
+                Interlocked.Exchange(ref work.PendingDownloadProgress, new DownloadProgressSample(Volatile.Read(ref work.Phase), value));
         };
 
         // --- Log wiring ---
@@ -630,32 +616,25 @@ public sealed partial class MainWindow : Window
     /// </summary>
     internal void Report(string message)
     {
-        var reportingTask = task;
-        var reportingWork = activeWork;
-        var phase = reportingWork == null ? 0 : Interlocked.Increment(ref reportingWork.Phase);
-        void Apply()
+        if (activeWork is { } work && task != null)
         {
-            AddLog(message);
-            // Discard if the task, work item, or phase has changed since the
-            // callback was captured (the work is no longer current).
-            if (
-                reportingTask == null
-                || reportingTask != task
-                || activeWork == null
-                || activeWork != reportingWork
-                || phase != Volatile.Read(ref activeWork.Phase)
-            )
-                return;
-            // A new stage message resets the progress bar (it was for the old stage).
-            if (activeWork.Stage != message)
-                activeWork.Progress = null;
-            activeWork.Stage = message;
-            RefreshTaskMetrics();
+            var sample = new TaskStageSample(Interlocked.Increment(ref work.Phase), message);
+            var previous = Volatile.Read(ref work.PendingStage);
+            while ((previous == null || previous.Phase < sample.Phase)
+                && sample.Phase == Volatile.Read(ref work.Phase))
+            {
+                var observed = Interlocked.CompareExchange(ref work.PendingStage, sample, previous);
+                if (ReferenceEquals(previous, observed))
+                    break;
+                previous = observed;
+            }
         }
+
+        // Service callbacks write on their own thread. The task timer samples the latest
+        // status separately so disk latency never queues log writes onto the UI dispatcher.
+        AddLog(message);
         if (DispatcherQueue.HasThreadAccess)
-            Apply();
-        else
-            DispatcherQueue.TryEnqueue(Apply);
+            RefreshTaskMetrics();
     }
 
     /// <summary>Appends a line to the runtime log (file + in-memory buffer).</summary>
