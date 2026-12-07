@@ -705,7 +705,21 @@ public sealed class SettingsPage : CMCPage
             PageBody.Children.Add(Card(content));
         }
 
-        Section("Language and interface", launcherLanguage, localizedWindow, projectIntro);
+        var developerMode = new ToggleSwitch
+        {
+            Header = Ui(UiAssetExport.ModeLabel),
+            IsOn = settings.DeveloperMode,
+            Tag = "developer-mode",
+            OnContent = Ui("context.settingspage.on"),
+            OffContent = Ui("Off"),
+        };
+        developerMode.Toggled += async (_, _) =>
+        {
+            settings.DeveloperMode = developerMode.IsOn;
+            Window.RebuildNavigation();
+            await PersistSettings();
+        };
+        Section("Language and interface", launcherLanguage, localizedWindow, projectIntro, developerMode);
         var aiAgentControl = new ToggleSwitch
         {
             Header = Ui("Allow AI agent control"),

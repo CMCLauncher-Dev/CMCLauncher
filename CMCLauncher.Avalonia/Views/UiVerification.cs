@@ -97,6 +97,43 @@ public sealed partial class MainWindow
             session.Store.Config.Settings.LauncherLanguage = "en_us";
             BuildNavigation();
             await Navigate("toolbox");
+            bool HasDeveloperEntry() => pageContent.GetVisualDescendants().OfType<Button>()
+                .Any(button => Equals(button.Tag, "toolbox-open:developer-ui"));
+            if (HasDeveloperEntry() || navigationButtons.ContainsKey("developer-ui"))
+                throw new IOException("Developer UI should be hidden by default.");
+            await Navigate("settings");
+            var developerToggle = pageContent.GetVisualDescendants().OfType<ToggleSwitch>()
+                .Single(toggle => Equals(toggle.Tag, "developer-mode"));
+            developerToggle.IsChecked = true;
+            if (!navigationButtons.ContainsKey("developer-ui") || navigationParents["developer-ui"] != "more")
+                throw new IOException("Enabling developer mode should immediately add the More menu entry.");
+            developerToggle.IsChecked = false;
+            if (navigationButtons.ContainsKey("developer-ui"))
+                throw new IOException("Disabling developer mode should immediately remove the More menu entry.");
+            developerToggle.IsChecked = true;
+            await Navigate("toolbox");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+            if (!HasDeveloperEntry())
+                throw new IOException("Developer UI entry is missing when developer mode is enabled.");
+            await Navigate("developer-ui");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+            var uiSources = DescribeUi();
+            var uiOutput = await WriteUiExport(VerificationDirectory!, uiSources, null, false);
+            if (!Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.svg").Any()
+                || !Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.png").Any())
+                throw new IOException("Developer UI did not produce independent vector and raster assets.");
+            checks.Add("PASS developer mode refreshes the More menu and exports the live visual tree");
+            var batch = await CaptureUiBatch(VerificationDirectory!, ["developer-ui", "settings"], CancellationToken.None);
+            using (var batchIndex = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(batch.Directory, "batch.json"))))
+            {
+                var exported = batchIndex.RootElement.GetProperty("pages");
+                if (batch.Completed != 2 || route != "developer-ui" || exported[1].GetProperty("views").GetArrayLength() < 2)
+                    throw new IOException("Batch export should capture both routes and scroll settings, then restore the developer page.");
+            }
+            checks.Add("PASS batch UI export covers scrolling pages and restores the original route");
+            session.Store.Config.Settings.DeveloperMode = false;
+            BuildNavigation();
+            await Navigate("toolbox");
             if (marketAnchor?.Parent is not Grid toolbar ||
                 !toolbar.Children.OfType<TextBox>().Any(box => Equals(box.Tag, "toolbox-search")) ||
                 Grid.GetColumn(marketAnchor) != 1)

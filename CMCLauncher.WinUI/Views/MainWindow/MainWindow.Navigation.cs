@@ -132,6 +132,20 @@ public sealed partial class MainWindow
     // The sidebar is built only once; page bodies are rebuilt on demand,
     // and the selection state is synced separately by SyncNavigation.
     // 侧栏只构建一次；页面正文按需重建，选中态由 SyncNavigation 单独同步。
+    internal void RebuildNavigation()
+    {
+        CloseCollapsedSubmenu();
+        NavigationMenu.Children.Clear();
+        navigationButtons.Clear();
+        navigationButtonPalettes.Clear();
+        navigationIndicators.Clear();
+        navigationSubmenus.Clear();
+        animatedSubmenus.Clear();
+        animatedNavigationIndicators.Clear();
+        selectedRootIndicator = selectedPageIndicator = null;
+        BuildNavigation();
+    }
+
     void BuildNavigation()
     {
         NavigationMenu.Children.Add(
@@ -164,7 +178,7 @@ public sealed partial class MainWindow
                 }
             )
         );
-        foreach (var group in LauncherNavigation.Groups)
+        foreach (var group in LauncherNavigation.VisibleGroups(store.Config.Settings.DeveloperMode))
             AddNavGroup(
                 group.Title,
                 group.Glyph,
@@ -936,6 +950,12 @@ public sealed partial class MainWindow
                 case "download-resourcepack":
                 case "download-shader":
                     Discover(page[9..]);
+                    break;
+                case "developer-ui":
+                    if (store.Config.Settings.DeveloperMode)
+                        DeveloperUiPage();
+                    else
+                        MorePage();
                     break;
                 case "more":
                 case "toolbox":

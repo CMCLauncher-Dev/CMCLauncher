@@ -218,6 +218,7 @@ public sealed partial class MainWindow : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         drawer.Content = scroll;
+        uiExportScroll = scroll;
         drawer.PaneBackground = drawerSurfaceBrush;
         Grid.SetRow(drawer, 1);
         body.Children.Add(drawer);
@@ -245,6 +246,7 @@ public sealed partial class MainWindow : Window
         }
         scaling.Child = shell;
         Content = scaling;
+        InitializeUiExport(shell);
         PropertyChanged += (_, args) =>
         {
             if (args.Property == ActualTransparencyLevelProperty)
@@ -465,7 +467,7 @@ public sealed partial class MainWindow : Window
             logs.Padding = new Thickness(7);
             logs.Content = new global::Avalonia.Controls.Shapes.Path
             {
-                Data = Geometry.Parse(
+                Data = PathGeometry.Parse(
                     "M3,1 L13,1 L17,5 L17,19 L3,19 Z M13,1 L13,5 L17,5 M6,9 L14,9 M6,12 L14,12 M6,15 L12,15"
                 ),
                 Width = 18,
@@ -503,7 +505,7 @@ public sealed partial class MainWindow : Window
         SetPageBack(target switch
         {
             _ when target.StartsWith("plugin:", StringComparison.Ordinal) => () => Navigate("toolbox"),
-            "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" =>
+            "frpc" or "pfp" or "terracotta" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" or "developer-ui" =>
                 () => Navigate("toolbox"),
             _ => null,
         });
@@ -534,6 +536,7 @@ public sealed partial class MainWindow : Window
                 "banner-designer" => "Banner designer",
                 "command-generator" => "Command generator",
                 "toolbox" => "Toolbox",
+                "developer-ui" => UiAssetExport.ToolLabel,
                 _ when target.StartsWith("plugin:", StringComparison.Ordinal) =>
                     Market.Store.Installed.FirstOrDefault(p => p.Manifest.Id == target[7..])?.Manifest.Name ?? "Plugin",
                 "terracotta" => "Terracotta",
@@ -572,6 +575,7 @@ public sealed partial class MainWindow : Window
                 "banner-designer" => BannerDesignerPage(),
                 "command-generator" => CommandGeneratorPage(),
                 "toolbox" => ToolboxPage(),
+                "developer-ui" => session.Store.Config.Settings.DeveloperMode ? DeveloperUiPage() : ToolboxPage(),
                 _ when target.StartsWith("plugin:", StringComparison.Ordinal) => await CreatePluginPageAsync(target[7..], token, crashLog),
                 "terracotta" => TerracottaPage(),
                 "frpc" => await FrpcPage(token),

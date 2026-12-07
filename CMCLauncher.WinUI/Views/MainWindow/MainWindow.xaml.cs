@@ -368,6 +368,7 @@ public sealed partial class MainWindow : Window
             rectClip.Right = (float)ModpackDropRoot.ActualWidth;
             rectClip.Bottom = (float)ModpackDropRoot.ActualHeight;
         }
+        InitializeUiExport();
         ModpackDropRoot.Loaded += (_, _) => SyncClip();
         ModpackDropRoot.SizeChanged += (_, _) => SyncClip();
         rootVisual.Clip = rectClip;
@@ -729,19 +730,10 @@ public sealed partial class MainWindow : Window
         pluginPage?.AppearanceChanged();
         await store.Save();
         LocalizeStaticChrome();
-        // Tear down all navigation visuals and rebuild from scratch.
-        NavigationMenu.Children.Clear();
         StopPageTransition();
         displayedPageRoute = null;
         PageSurface.Opacity = 1;
-        navigationButtons.Clear();
-        navigationButtonPalettes.Clear();
-        navigationIndicators.Clear();
-        navigationSubmenus.Clear();
-        animatedSubmenus.Clear();
-        animatedNavigationIndicators.Clear();
-        selectedRootIndicator = selectedPageIndicator = null;
-        BuildNavigation();
+        RebuildNavigation();
         Render();
     }
 

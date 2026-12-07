@@ -224,6 +224,77 @@ public sealed partial class MainWindow
         var oldBody = PageBody;
         page = "more";
         await RenderAsync();
+        bool HasDeveloperEntry() => AppearanceElements(PageBody).OfType<Button>()
+            .Any(button => Equals(button.Tag, "toolbox-open:developer-ui"));
+        Check(!HasDeveloperEntry() && !navigationButtons.ContainsKey("page:developer-ui"),
+            "developer UI is hidden by default");
+        page = "settings";
+        await RenderAsync();
+        var developerToggle = AppearanceElements(PageBody).OfType<ToggleSwitch>()
+            .Single(toggle => Equals(toggle.Tag, "developer-mode"));
+        developerToggle.IsOn = true;
+        Check(navigationButtons.ContainsKey("page:developer-ui"),
+            "enabling developer mode immediately adds the More menu entry");
+        developerToggle.IsOn = false;
+        Check(!navigationButtons.ContainsKey("page:developer-ui"),
+            "disabling developer mode immediately removes the More menu entry");
+        developerToggle.IsOn = true;
+        page = "more";
+        await RenderAsync();
+        Check(HasDeveloperEntry(), "developer UI is visible with developer mode enabled");
+        page = "developer-ui";
+        await RenderAsync();
+        await WaitForPageNavigation();
+        await WaitForUiExportLayout();
+        var uiSources = DescribeUi();
+        var uiOutput = await WriteUiExport(directory, uiSources, null, false);
+        Check(Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.svg").Any()
+            && Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.png").Any()
+            && File.Exists(Path.Combine(uiOutput, "blank.png")) && File.Exists(Path.Combine(uiOutput, "reference.png")),
+            "developer UI exports independent vector and raster assets from the live visual tree");
+        var textLayer = uiSources.Last(source => source.Vector != null && source.Layer.Text != null);
+        var singleLayer = await WriteUiExport(directory, uiSources, new HashSet<int> { textLayer.Layer.Id }, false);
+        Check(Directory.EnumerateFiles(Path.Combine(singleLayer, "assets")).Single().EndsWith(".svg", StringComparison.Ordinal),
+            "developer UI selected layer export excludes unrelated controls");
+        var referenceOnly = await WriteUiExport(directory, uiSources, null, true);
+        Check(File.Exists(Path.Combine(referenceOnly, "reference.png")) && !Directory.Exists(Path.Combine(referenceOnly, "assets")),
+            "developer UI reference mode writes the reference without splitting the visual tree");
+        var batch = await CaptureUiBatch(directory, ["developer-ui", "settings"], CancellationToken.None);
+        using (var batchIndex = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(batch.Directory, "batch.json"))))
+        {
+            var exported = batchIndex.RootElement.GetProperty("pages");
+            Check(batch.Completed == 2 && page == "developer-ui" && exported[1].GetProperty("views").GetArrayLength() >= 2,
+                "batch UI export covers scrolling pages and restores the original route");
+        }
+        store.Config.Settings.DeveloperMode = false;
+        RebuildNavigation();
+        var wallpaperFixture = Path.Combine(directory, "personalization-wallpaper-fixture.png");
+        await Capture(wallpaperFixture);
+        var previousWallpaper = store.Config.Settings.CustomBackground;
+        try
+        {
+            store.Config.Settings.CustomBackground = wallpaperFixture;
+            ApplyTheme();
+            var wallpaperSource = backgroundBrush.ImageSource;
+            var sidebarSurface = Sidebar.Background;
+            page = "personalization";
+            await RenderAsync();
+            await WaitForUiExportLayout();
+            Check(wallpaperSource != null && ReferenceEquals(wallpaperSource, backgroundBrush.ImageSource)
+                && ReferenceEquals(sidebarSurface, Sidebar.Background),
+                "opening personalization preserves the loaded wallpaper and window palette");
+        }
+        finally
+        {
+            store.Config.Settings.CustomBackground = previousWallpaper;
+            ApplyTheme();
+        }
+        page = "home";
+        await RenderAsync();
+        oldPage = PageFrame.Content;
+        oldBody = PageBody;
+        page = "more";
+        await RenderAsync();
         Check(
             PageFrame.Content is LauncherContentPage
                 && !ReferenceEquals(oldPage, PageFrame.Content)

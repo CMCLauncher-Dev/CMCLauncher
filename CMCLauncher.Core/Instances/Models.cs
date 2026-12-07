@@ -50,6 +50,7 @@ public sealed record VersionDeletionInspection(
 // settings.json 中的全局偏好；实例和账号另存在 Configuration 的列表里。
 public sealed class Settings
 {
+    public bool DeveloperMode { get; set; }
     private volatile bool allowAiAgentControl;
     public bool AllowAiAgentControl
     {

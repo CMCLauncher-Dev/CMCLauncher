@@ -529,6 +529,19 @@ public sealed partial class MainWindow
             memoryControls.Add(T("Memory optimization may briefly slow down other open apps.", 12));
         }
         memoryControls.Add(Field("Custom JVM arguments", jvm));
+        var developerMode = new ToggleSwitch
+        {
+            Content = Ui(UiAssetExport.ModeLabel),
+            IsChecked = settings.DeveloperMode,
+            Tag = "developer-mode",
+        };
+        LocalizeToggle(developerMode);
+        developerMode.IsCheckedChanged += async (_, _) =>
+        {
+            settings.DeveloperMode = developerMode.IsChecked == true;
+            BuildNavigation();
+            await PersistSettings();
+        };
         var aiAgentControl = new ToggleSwitch
         {
             Content = Ui("Allow AI agent control"),
@@ -561,7 +574,8 @@ public sealed partial class MainWindow
                 "Language and interface",
                 Field("Launcher language", language),
                 Field("Default window mode", maximize),
-                introduction
+                introduction,
+                developerMode
             ),
             Section(
                 "Game launch",

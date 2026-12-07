@@ -138,7 +138,7 @@ public sealed partial class MainWindow
             void DrawLayer(BannerDesign.Layer layer) =>
             canvas.Children.Add(new global::Avalonia.Controls.Shapes.Path
             {
-                Data = Geometry.Parse(layer.Pattern.Geometry),
+                Data = PathGeometry.Parse(layer.Pattern.Geometry),
                 Width = canvas.Width,
                 Height = canvas.Height,
                 Stretch = Stretch.None,

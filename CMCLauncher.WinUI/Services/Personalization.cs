@@ -377,8 +377,12 @@ public sealed partial class MainWindow
 
     void Personalization()
     {
+        // Reopening the page refreshes the preset list without resetting the live wallpaper.
+        var colors = ThemeTokens.ColorNames.Keys.Append("CommunityResourcesHeading").ToArray();
+        var previousPalette = colors.Select(PaletteColor).ToArray();
         themeCatalog.Reload();
-        ApplyTheme();
+        if (!previousPalette.SequenceEqual(colors.Select(PaletteColor)))
+            ApplyTheme(refreshWallpaper: false);
         Header(Ui("Personalization"), "");
         var settings = store.Config.Settings;
         var theme = new BelowComboBox
@@ -397,13 +401,16 @@ public sealed partial class MainWindow
         {
             if (syncingAppearanceControls || theme.SelectedIndex < 0)
                 return;
-            settings.Theme = theme.SelectedIndex switch
+            var selection = theme.SelectedIndex switch
             {
                 0 => "light",
                 2 => "system",
                 _ => "dark",
             };
-            ApplyTheme();
+            if (settings.Theme == selection)
+                return;
+            settings.Theme = selection;
+            ApplyTheme(refreshWallpaper: false);
             await SaveAppearance();
         };
         PageBody.Children.Add(
@@ -697,10 +704,13 @@ public sealed partial class MainWindow
         };
         glassStyle.SelectionChanged += async (_, _) =>
         {
-            if (syncingAppearanceControls)
+            if (syncingAppearanceControls || glassStyle.SelectedIndex < 0)
                 return;
-            settings.GlassStyle = glassStyle.SelectedIndex == 1 ? "aero" : "transparent";
-            ApplyTheme();
+            var selection = glassStyle.SelectedIndex == 1 ? "aero" : "transparent";
+            if (settings.GlassStyle == selection)
+                return;
+            settings.GlassStyle = selection;
+            ApplyTheme(refreshWallpaper: false);
             await SaveAppearance();
         };
         showGlassCardBorders.Toggled += async (_, _) =>

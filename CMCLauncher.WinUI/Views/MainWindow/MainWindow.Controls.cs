@@ -353,7 +353,7 @@ public sealed partial class MainWindow
                 or "terracotta"
                 or "minecraft-pfp"
                 or "datapack-generator"
-                or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map"
+                or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" or "developer-ui"
             ? Visibility.Visible
             : Visibility.Collapsed;
         PageHeader.ColumnSpacing = PageBackButton.Visibility == Visibility.Visible ? 10 : 0;
@@ -361,7 +361,7 @@ public sealed partial class MainWindow
             PageBackButton,
             Ui(
                 page is "resource-detail" or "blueprint-detail" ? "返回列表"
-                : page is "frpc" or "terracotta" or "minecraft-pfp" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" ? "Back to toolbox"
+                : page is "frpc" or "terracotta" or "minecraft-pfp" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" or "developer-ui" ? "Back to toolbox"
                 : "返回主页"
             )
         );
@@ -385,7 +385,7 @@ public sealed partial class MainWindow
     {
         if (page is "resource-detail" or "blueprint-detail")
             page = resourceReturnPage;
-        else if (page.StartsWith("plugin:", StringComparison.Ordinal) || page is "frpc" or "terracotta" or "minecraft-pfp" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map")
+        else if (page.StartsWith("plugin:", StringComparison.Ordinal) || page is "frpc" or "terracotta" or "minecraft-pfp" or "datapack-generator" or "command-generator" or "banner-designer" or "instance-transfer" or "seed-map" or "developer-ui")
             page = "toolbox";
         else if (page is "modpack-export")
             page = "version-settings";

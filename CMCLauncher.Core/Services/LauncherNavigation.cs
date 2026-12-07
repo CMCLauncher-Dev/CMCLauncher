@@ -59,6 +59,19 @@ public static class LauncherNavigation
         "M4,10 A2,2 0 1 0 4,14 A2,2 0 1 0 4,10 M12,10 A2,2 0 1 0 12,14 A2,2 0 1 0 12,10 M20,10 A2,2 0 1 0 20,14 A2,2 0 1 0 20,10";
     public const string TaskIcon =
         "M3,3 L21,3 L21,21 L3,21 Z M5,13 L8,13 L10,7 L13,18 L16,11 L19,11";
+    static readonly NavigationEntry DeveloperUi = new(
+        UiAssetExport.ToolLabel,
+        "\uE943",
+        "M8,6 L2,12 L8,18 M16,6 L22,12 L16,18 M14,4 L10,20",
+        "developer-ui",
+        "developer-ui"
+    );
+
+    public static IEnumerable<NavigationGroup> VisibleGroups(bool developerMode) =>
+        Groups.Select(group => developerMode && group.Key == "more"
+            ? group with { Entries = [.. group.Entries, DeveloperUi] }
+            : group);
+
     // 导航分组：下载、设置、更多。
     // Navigation groups: Downloads, Settings, More.
     public static IReadOnlyList<NavigationGroup> Groups { get; } =

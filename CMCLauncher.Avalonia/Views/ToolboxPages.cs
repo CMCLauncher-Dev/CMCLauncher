@@ -47,6 +47,8 @@ public sealed partial class MainWindow
             ("Command generator", "Build Minecraft Java Edition commands with a live preview.", "command-generator", "\uE756"),
         })
             AddTool(title, description, target, glyph);
+        if (session.Store.Config.Settings.DeveloperMode)
+            AddTool(UiAssetExport.ToolLabel, "Export editable UI assets", "developer-ui", "\uE943");
 
         var pluginCards = new List<Border>();
         Border AddTool(string title, string description, string target, string glyph)

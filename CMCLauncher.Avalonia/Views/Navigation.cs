@@ -278,7 +278,7 @@ public sealed partial class MainWindow
                 }
             )
         );
-        foreach (var group in LauncherNavigation.Groups)
+        foreach (var group in LauncherNavigation.VisibleGroups(session.Store.Config.Settings.DeveloperMode))
         {
             Button root = null!;
             root = NavigationButton(
@@ -393,7 +393,7 @@ public sealed partial class MainWindow
     global::Avalonia.Controls.Shapes.Path NavigationIcon(string path) =>
     new()
     {
-        Data = Geometry.Parse(path),
+        Data = PathGeometry.Parse(path),
         Width = 18,
         Height = 18,
         Stretch = Stretch.Uniform,
