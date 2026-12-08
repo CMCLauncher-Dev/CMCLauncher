@@ -613,6 +613,7 @@ try
     await ModpackExportTests.Run(root);
     await ModpackUpdateTests.Run(Path.Combine(root, "modpack-update"));
     await LoaderVersionChangeTests.Run(Path.Combine(root, "loader-version-change"), Check);
+    await LocalInstanceRefreshTests.Run(Path.Combine(root, "local-instance-refresh"), Check);
     try
     {
         ModrinthService.RequireDownloadFile(System.Text.Json.Nodes.JsonNode.Parse("""{"files":[]}""")!);
