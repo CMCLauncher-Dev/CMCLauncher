@@ -255,6 +255,8 @@ public sealed partial class MainWindow : Window
         session.GameCrashed += OfferCrashAnalysis;
         session.GameStarted += () =>
         {
+            if (installingDesktopUpdate)
+                return;
             switch (session.Store.Config.Settings.LauncherVisibility)
             {
                 case "minimize":
@@ -276,6 +278,8 @@ public sealed partial class MainWindow : Window
         };
         session.GameExited += async () =>
         {
+            if (installingDesktopUpdate && session.Store.Config.Settings.LauncherVisibility == "hide_close")
+                return;
             switch (session.Store.Config.Settings.LauncherVisibility)
             {
                 case "hide_close":

@@ -12,6 +12,7 @@ namespace CMCLauncher.Avalonia.Views;
 public sealed partial class MainWindow
 {
     bool checkingUpdate;
+    bool installingDesktopUpdate;
 
     async Task CheckDesktopUpdates(bool interactive)
     {
@@ -36,18 +37,15 @@ public sealed partial class MainWindow
                     ShowToast(Ui("No updates available."));
                 return;
             }
-            if (!await Confirm("Update available", release.Version + "\n" + release.Notes))
+            var installable = release.Asset != null && !DesktopUpdateInstaller.PackageManaged
+                && string.Equals(Path.GetFileName(Environment.ProcessPath), DesktopUpdateInstaller.ExecutableName,
+                    StringComparison.OrdinalIgnoreCase);
+            var detail = installable
+                ? Ui("The update downloads in the background. Running games can stay open. You will be asked before any unfinished tasks are interrupted.")
+                : Ui("This release requires a manual download. Open its release notes.");
+            if (!await Confirm("Update available", release.Version + "\n" + detail + "\n" + release.Notes))
                 return;
-            session.EnsureFilesIdle();
-            if (
-                release.Asset == null
-                || DesktopUpdateInstaller.PackageManaged
-                || !string.Equals(
-                    Path.GetFileName(Environment.ProcessPath),
-                    DesktopUpdateInstaller.ExecutableName,
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
+            if (!installable || release.Asset is not { } asset)
             {
                 Open(release.Page.ToString());
                 return;
@@ -57,7 +55,9 @@ public sealed partial class MainWindow
                 "cmcl-desktop-update-" + Guid.NewGuid().ToString("N")
             );
             Directory.CreateDirectory(directory);
+            installingDesktopUpdate = true;
             var ready = false;
+            var handoff = false;
             try
             {
                 var stage = Path.Combine(directory, "stage");
@@ -65,9 +65,9 @@ public sealed partial class MainWindow
                     "Install launcher update",
                     async ct =>
                     {
-                        var package = Path.Combine(directory, release.Asset.Name);
+                        var package = Path.Combine(directory, asset.Name);
                         await updates.Download(
-                            release.Asset,
+                            asset,
                             package,
                             null,
                             ct,
@@ -75,18 +75,32 @@ public sealed partial class MainWindow
                         );
                         await DesktopUpdateInstaller.Stage(package, stage, ct);
                         ready = true;
-                    }
+                    },
+                    backgroundKey: "launcher-update"
                 );
-                if (ready)
-                {
-                    DesktopUpdateInstaller.Start(stage, AppContext.BaseDirectory);
-                    Close();
-                }
+                if (!ready)
+                    return;
+                if (session.HasWorkToInterrupt && !await Dialog(
+                    "Restart launcher to update?",
+                    T("Unfinished tasks and game launches will be interrupted. Games already running will stay open."),
+                    true, confirmLabel: "Interrupt tasks and update"))
+                    return;
+
+                await session.StopTasksForLauncherUpdate();
+                await session.Save();
+                DesktopUpdateInstaller.Start(stage, AppContext.BaseDirectory);
+                handoff = true;
+                Close();
             }
             finally
             {
-                if (!ready && Directory.Exists(directory))
-                    Directory.Delete(directory, true);
+                if (!handoff)
+                {
+                    installingDesktopUpdate = false;
+                    session.AllowTasksAfterFailedLauncherUpdate();
+                    if (Directory.Exists(directory))
+                        Directory.Delete(directory, true);
+                }
             }
         }
         catch (Exception ex)

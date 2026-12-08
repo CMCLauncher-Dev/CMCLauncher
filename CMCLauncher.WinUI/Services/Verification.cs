@@ -475,6 +475,28 @@ public sealed partial class MainWindow
         page = "home";
         await RenderAsync();
 
+        using var updateGameProcess = System.Diagnostics.Process.GetCurrentProcess();
+        var updateGame = runningGames.Add(new Instance { Name = "Update running-game fixture" }, directory, updateGameProcess);
+        var updateForeground = Run(ct => Task.Delay(Timeout.InfiniteTimeSpan, ct), "Update foreground fixture", showSuccessToast: false);
+        var updateBackground = Run(ct => Task.Delay(Timeout.InfiniteTimeSpan, ct), "Update background fixture",
+            showSuccessToast: false, backgroundKey: "update-fixture");
+        try
+        {
+            await Run(_ => Task.CompletedTask, "Update download fixture", showSuccessToast: false, backgroundKey: "launcher-update");
+            Check(!updateForeground.IsCompleted && !updateBackground.IsCompleted,
+                "launcher update staging can run alongside existing tasks");
+            await StopTasksForLauncherUpdate(CancellationToken.None);
+            try { await Task.WhenAll(updateForeground, updateBackground); }
+            catch (OperationCanceledException) { }
+            Check(updateForeground.IsCanceled && updateBackground.IsCanceled && !HasWorkToInterrupt() && runningGames.Any,
+                "launcher update restart cancels and drains tasks while preserving already running games");
+        }
+        finally
+        {
+            runningGames.Remove(updateGame);
+            restartingForLauncherUpdate = false;
+        }
+
         await VerifyBannerDesigner(Check);
         await VerifyInstanceDebugMode(Check);
         await VerifyCrashExit(Check, directory);

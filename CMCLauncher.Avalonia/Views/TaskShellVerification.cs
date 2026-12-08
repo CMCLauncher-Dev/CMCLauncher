@@ -109,6 +109,28 @@ public sealed partial class MainWindow
             session.Cancel(backgroundItem);
             await background;
         }
+        using var updateGameProcess = System.Diagnostics.Process.GetCurrentProcess();
+        var updateGame = session.RunningGames.Add(new Instance { Name = "Update running-game fixture" },
+            VerificationDirectory!, updateGameProcess);
+        var foregroundUpdateFixture = session.Run("Update foreground fixture", ct => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+        var launchUpdateFixture = session.Run("Update background fixture", ct => Task.Delay(Timeout.InfiniteTimeSpan, ct),
+            backgroundKey: "update-fixture");
+        var updateDownload = session.Run("Update download fixture", _ => Task.CompletedTask,
+            backgroundKey: "launcher-update", showSuccessToast: false);
+        try
+        {
+            if (!await updateDownload || foregroundUpdateFixture.IsCompleted || launchUpdateFixture.IsCompleted)
+                throw new IOException("Staging an update should leave active tasks running.");
+            await session.StopTasksForLauncherUpdate();
+            if (await foregroundUpdateFixture || await launchUpdateFixture || session.HasWorkToInterrupt || !session.GameRunning)
+                throw new IOException("Update restart did not drain tasks and preserve the running game.");
+            checks.Add("PASS launcher update stages alongside active tasks and drains them without closing a running game");
+        }
+        finally
+        {
+            session.RunningGames.Remove(updateGame);
+            session.AllowTasksAfterFailedLauncherUpdate();
+        }
         await Navigate("logs");
         var toolbar = pageContent
             .GetVisualDescendants()

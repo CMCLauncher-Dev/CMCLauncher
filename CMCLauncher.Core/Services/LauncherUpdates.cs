@@ -472,6 +472,7 @@ public sealed class LauncherUpdates(HttpClient client)
             {
                 var bytes = new byte[81920];
                 long total = 0;
+                var progressInterval = System.Diagnostics.Stopwatch.StartNew();
                 int read;
                 while ((read = await input.ReadAsync(bytes, ct)) > 0)
                 {
@@ -480,7 +481,11 @@ public sealed class LauncherUpdates(HttpClient client)
                         throw new InvalidDataException("Unexpected update package size.");
                     await output.WriteAsync(bytes.AsMemory(0, read), ct);
                     hash.AppendData(bytes, 0, read);
-                    progress?.Report(total * 100.0 / asset.Size);
+                    if (progress != null && (progressInterval.ElapsedMilliseconds >= 200 || total == asset.Size))
+                    {
+                        progress.Report(total * 100.0 / asset.Size);
+                        progressInterval.Restart();
+                    }
                 }
                 if (
                     total != asset.Size

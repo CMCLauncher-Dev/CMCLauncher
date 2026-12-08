@@ -259,7 +259,7 @@ public sealed partial class MainWindow
     // 根据「启动器可见性」设置决定游戏启动后对窗口的处置。
     void ApplyLaunchVisibility()
     {
-        if (AppWindow.Presenter is not OverlappedPresenter presenter)
+        if (installingLauncherUpdate || restartingForLauncherUpdate || AppWindow.Presenter is not OverlappedPresenter presenter)
             return;
         switch (store.Config.Settings.LauncherVisibility)
         {
@@ -323,6 +323,8 @@ public sealed partial class MainWindow
     // 将字符串行为码映射为具体的窗口副作用。
     void ApplyWindowBehavior(string behavior)
     {
+        if (behavior == "close" && (installingLauncherUpdate || restartingForLauncherUpdate))
+            return;
         // 分派表：把「行为标识 -> 副作用」的对应关系收敛到一处，方便后续扩展新行为。
         var dispatchTable = new Dictionary<string, Action?>
         {

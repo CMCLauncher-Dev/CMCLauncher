@@ -339,6 +339,8 @@ public sealed partial class MainWindow
         bool isLaunch = false
     )
     {
+        if (restartingForLauncherUpdate)
+            throw new InvalidOperationException(Ui("The launcher is preparing to restart for an update."));
         if (backgroundKey == null ? task != null : backgroundWork.ContainsKey(backgroundKey))
             throw new InvalidOperationException(Ui("A task is already running."));
 

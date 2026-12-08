@@ -177,6 +177,27 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// <summary>是否有前台任务正在运行（UI 应禁用大部分操作）。</summary>
     /// <summary>Whether a foreground task is running (the UI should disable most operations).</summary>
     public bool Busy => task != null;
+    bool restartingForLauncherUpdate;
+    public bool HasWorkToInterrupt => Busy || backgroundWork.Count > 0 || Launching;
+
+    public async Task StopTasksForLauncherUpdate()
+    {
+        restartingForLauncherUpdate = true;
+        if (HasWorkToInterrupt)
+            Toast = Ui("Waiting for tasks to stop before restarting…");
+        task?.Cancel();
+        foreach (var work in backgroundWork.Values.ToArray())
+            work.Cancellation.Cancel();
+        var wait = Stopwatch.StartNew();
+        while (HasWorkToInterrupt)
+        {
+            if (wait.Elapsed >= TimeSpan.FromSeconds(30))
+                throw new TimeoutException(Ui("Some tasks have not stopped. The launcher was not restarted."));
+            await Task.Delay(50);
+        }
+    }
+
+    public void AllowTasksAfterFailedLauncherUpdate() => restartingForLauncherUpdate = false;
 
     /// <summary>是否有游戏正在运行。</summary>
     /// <summary>Whether any game is currently running.</summary>
@@ -512,6 +533,8 @@ public sealed class LauncherSession : ObservableState, IDisposable
     {
         // 前台任务：已有前台任务则拒绝；后台任务：同 key 已存在则拒绝
         // Foreground: reject if a foreground task already exists; Background: reject if the same key already exists.
+        if (restartingForLauncherUpdate)
+            throw new InvalidOperationException(Ui("The launcher is preparing to restart for an update."));
         if (backgroundKey == null ? Busy : backgroundWork.ContainsKey(backgroundKey))
             throw new InvalidOperationException(Ui("A task is already running."));
         using var cancellation = new CancellationTokenSource();

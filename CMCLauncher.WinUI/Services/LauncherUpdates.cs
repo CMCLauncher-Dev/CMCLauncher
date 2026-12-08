@@ -17,6 +17,8 @@ public sealed partial class MainWindow
     readonly CancellationTokenSource updateLifetime = new();
     bool checkingLauncherUpdate;
     bool installingLauncherUpdate;
+    bool restartingForLauncherUpdate;
+    double? launcherUpdateProgress;
     LauncherRelease? launcherRelease;
     TextBlock? launcherUpdateStatus;
     Button? launcherCheckButton;
@@ -30,12 +32,13 @@ public sealed partial class MainWindow
         panel.Children.Add(Text("Launcher updates", 18, true));
         launcherCheckButton = Action(
             "Check for updates",
-            async (_, _) => await CheckLauncherUpdate(false)
+            async (_, _) => await CheckLauncherUpdate(false),
+            independent: true
         );
         launcherInstallButton = Action(
             "Download and install update",
             async (_, _) => await InstallLauncherUpdate(),
-            true
+            true, independent: true
         );
         var updateActions = Buttons(launcherCheckButton, launcherInstallButton);
         panel.Children.Add(updateActions);
@@ -133,7 +136,10 @@ public sealed partial class MainWindow
         if (launcherUpdateStatus == null)
             return;
         launcherUpdateStatus.Text =
-            checkingLauncherUpdate ? Ui("Checking for updates…")
+            restartingForLauncherUpdate ? Ui("Waiting for tasks to stop before restarting…")
+            : installingLauncherUpdate ? Ui("Downloading and verifying the launcher update…")
+                + (launcherUpdateProgress is double progress ? $" {progress:0}%" : "")
+            : checkingLauncherUpdate ? Ui("Checking for updates…")
             : launcherRelease is { } release ? UiFormat("Update available: {0}", release.Version)
             : Ui(launcherUpdateMessage);
         if (
@@ -244,8 +250,6 @@ public sealed partial class MainWindow
                     PrimaryButtonText = Ui(canInstall ? "Update now" : "View release notes"),
                     CloseButtonText = Ui("Later"),
                     DefaultButton = ContentDialogButton.Close,
-                    IsPrimaryButtonEnabled =
-                        !canInstall || (task == null && !AnyGameLaunching && !runningGames.Any),
                 };
                 result = await dialog.ShowAsync();
             }
@@ -282,10 +286,6 @@ public sealed partial class MainWindow
             return;
         if (release.IsBeta && !store.Config.Settings.ReceiveBetaUpdates)
             return;
-        if (task != null || AnyGameLaunching || runningGames.Any)
-            throw new InvalidOperationException(
-                Ui("Finish active tasks and close the game before installing an update.")
-            );
         if (!confirmed)
         {
             if (dialogOpen)
@@ -299,7 +299,7 @@ public sealed partial class MainWindow
                     RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark,
                     Title = UiFormat("Install update {0}?", release.Version),
                     Content = Ui(
-                        "The launcher will download and verify the update, then close and restart. Your accounts, instances, and settings will be kept."
+                        "The update downloads in the background. Running games can stay open. You will be asked before any unfinished tasks are interrupted."
                     ),
                     PrimaryButtonText = Ui("Download and install update"),
                     CloseButtonText = Ui("Cancel"),
@@ -316,15 +316,17 @@ public sealed partial class MainWindow
         if (release.IsBeta && !store.Config.Settings.ReceiveBetaUpdates)
             return;
         installingLauncherUpdate = true;
+        launcherUpdateProgress = null;
+        var handoff = false;
         RefreshLauncherUpdateControls();
+        var directory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CMCLauncher",
+            "updates",
+            Guid.NewGuid().ToString("N")
+        );
         try
         {
-            var directory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CMCLauncher",
-                "updates",
-                Guid.NewGuid().ToString("N")
-            );
             Directory.CreateDirectory(directory);
             var package = Path.Combine(
                 directory,
@@ -343,7 +345,13 @@ public sealed partial class MainWindow
                     await new LauncherUpdates(client).Download(
                         asset,
                         package,
-                        new Progress<double>(value => UpdateDownloadProgress(value)),
+                        new Progress<double>(value =>
+                        {
+                            if (!installingLauncherUpdate)
+                                return;
+                            launcherUpdateProgress = value;
+                            RefreshLauncherUpdateControls();
+                        }),
                         linked.Token,
                         store.Config.Settings.DownloadMirror
                     );
@@ -360,22 +368,78 @@ public sealed partial class MainWindow
                     );
                     linked.Token.ThrowIfCancellationRequested();
                 },
-                Ui("Download launcher update")
+                Ui("Download launcher update"), backgroundKey: "launcher-update"
             );
             if (release.IsBeta && !store.Config.Settings.ReceiveBetaUpdates)
                 return;
-            if (task != null || AnyGameLaunching || runningGames.Any)
-                throw new InvalidOperationException(
-                    Ui("Finish active tasks and close the game before installing an update.")
-                );
+            if (!await ConfirmLauncherRestart())
+                return;
+            await StopTasksForLauncherUpdate(updateLifetime.Token);
             await store.Save();
+            updateLifetime.Token.ThrowIfCancellationRequested();
             await LauncherUpdateInstaller.Start(directory, stage, files!);
+            handoff = true;
             Close();
         }
         finally
         {
+            if (!handoff)
+            {
+                restartingForLauncherUpdate = false;
+                try
+                {
+                    if (Directory.Exists(directory))
+                        await Task.Run(() => Directory.Delete(directory, recursive: true));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    AddLog("Launcher update cleanup failed: " + ex.Message);
+                }
+            }
             installingLauncherUpdate = false;
             RefreshLauncherUpdateControls();
         }
+    }
+
+    bool HasWorkToInterrupt() => task != null || backgroundWork.Count > 0 || AnyGameLaunching;
+
+    async Task StopTasksForLauncherUpdate(CancellationToken token)
+    {
+        restartingForLauncherUpdate = true;
+        RefreshLauncherUpdateControls();
+        task?.Cancel();
+        foreach (var work in backgroundWork.Values.ToArray())
+            work.Cancellation.Cancel();
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while (HasWorkToInterrupt())
+        {
+            if (wait.Elapsed >= TimeSpan.FromSeconds(30))
+                throw new TimeoutException(Ui("Some tasks have not stopped. The launcher was not restarted."));
+            await Task.Delay(50, token);
+        }
+    }
+
+    async Task<bool> ConfirmLauncherRestart()
+    {
+        while (dialogOpen)
+            await Task.Delay(100, updateLifetime.Token);
+        if (!HasWorkToInterrupt())
+            return true;
+
+        dialogOpen = true;
+        try
+        {
+            return await new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark,
+                Title = Ui("Restart launcher to update?"),
+                Content = Ui("Unfinished tasks and game launches will be interrupted. Games already running will stay open."),
+                PrimaryButtonText = Ui("Interrupt tasks and update"),
+                CloseButtonText = Ui("Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            }.ShowAsync() == ContentDialogResult.Primary;
+        }
+        finally { dialogOpen = false; }
     }
 }
