@@ -20,6 +20,10 @@ public sealed partial class MainWindow
 {
     Task<Control> InstancesPage()
     {
+        // 进入页面时静默重扫本地目录，其他启动器或手动放入的版本无需手动刷新。
+        // Silently re-scans local directories on page entry so versions installed
+        // by other launchers or by hand appear without a manual refresh.
+        _ = RefreshInstanceLibrary();
         var search = Input("", "Search version name, description, or Minecraft version");
         var loader = Choice(
             new[] { "All versions", "Favorites", "vanilla", "fabric", "quilt", "forge", "neoforge" }
@@ -361,6 +365,86 @@ public sealed partial class MainWindow
 
     Task ImportLocal() => ImportLocalFrom(null);
 
+    bool instanceLibraryRefreshing;
+
+    // 每次进入列表页都会走到这里，扫描因此限频，避免同一目录被反复全盘遍历。
+    // This page is entered often, so scans are rate limited instead of walking
+    // the same directories over and over.
+    static readonly TimeSpan InstanceLibraryScanInterval = TimeSpan.FromSeconds(5);
+    DateTime instanceLibraryScanTime;
+
+    // 自动刷新实例列表：只读扫描已注册的 Minecraft 目录，登记新发现的版本。
+    // 发现新实例后重建页面，使列表与其他启动器写入的版本保持同步。
+    // Auto-refreshes the instance list with a read-only scan of the registered
+    // Minecraft directories. The page is rebuilt when new versions are found so
+    // the list follows versions written by other launchers.
+    async Task RefreshInstanceLibrary()
+    {
+        if (
+            instanceLibraryRefreshing
+            || DateTime.UtcNow - instanceLibraryScanTime < InstanceLibraryScanInterval
+        )
+            return;
+        instanceLibraryScanTime = DateTime.UtcNow;
+        instanceLibraryRefreshing = true;
+        try
+        {
+            var result = await session.Core.RefreshLocalInstances(
+                diagnostic: message => session.Log("DEBUG", message)
+            );
+            if (result.SelectionRepaired)
+                SyncSelectedInstance();
+            if (result.Added > 0)
+            {
+                ShowToast(
+                    string.Format(
+                        Ui("{0} new instance(s) found in local Minecraft directories"),
+                        result.Added
+                    )
+                );
+                if (route == "instances")
+                    await Navigate("instances");
+            }
+        }
+        catch (Exception ex)
+        {
+            session.Log("WARN", "Local instance refresh failed: " + ex.Message);
+        }
+        finally
+        {
+            instanceLibraryRefreshing = false;
+        }
+    }
+
+    // 启动时检查上次选中的实例是否仍然存在，文件已消失时改选可用的实例。
+    // Checks that the instance selected in the previous session still exists and
+    // switches to a usable one when its files are gone.
+    async Task CheckSelectedInstance()
+    {
+        if (!session.Core.EnsureSelectedInstance())
+            return;
+        await session.Save();
+        SyncSelectedInstance();
+        if (session.Selected is { } replacement)
+            ShowToast(
+                string.Format(
+                    Ui("The selected instance is no longer available. Switched to “{0}”."),
+                    replacement.Name
+                )
+            );
+    }
+
+    // 把会话中的选中项同步到配置里被修正后的实例。
+    // Syncs the session selection with the instance repaired in the configuration.
+    void SyncSelectedInstance()
+    {
+        var selected = session.Store.Config.Instances.FirstOrDefault(i =>
+            i.Id == session.Store.Config.SelectedInstanceId
+        );
+        if (!ReferenceEquals(selected, session.Selected))
+            session.Selected = selected;
+    }
+
     async Task ImportLocalFrom(string? directory, bool fromDirectoryDrawer = false)
     {
         var path = directory ?? await Folder();
@@ -370,7 +454,11 @@ public sealed partial class MainWindow
             "Import local instances",
             async ct =>
             {
-                var scan = await session.Core.ScanLocalInstances(path, ct);
+                var scan = await session.Core.ScanLocalInstances(
+                    path,
+                    ct,
+                    includeIgnoredVersions: true
+                );
                 var store = session.Store;
                 var registered = new MinecraftDirectory { Path = scan.Root };
                 var addDirectory = !store.Config.MinecraftDirectories.Any(item =>
@@ -667,6 +755,12 @@ public sealed partial class MainWindow
             info.Children.Add(T("Shared or dependent game files will be kept."));
         if (!await Dialog("Delete version?", info, true, danger: true))
             return;
+        // 只移除记录、保留文件时记下这个版本目录，自动刷新不会把它重新加回来。
+        // Removing the record but keeping the files records the version
+        // directory, so the auto refresh will not add it back.
+        var kept = delete.IsChecked == true ? null : session.Store.LocalVersionDirectory(instance);
+        if (kept != null)
+            session.Store.SetLocalVersionIgnored(kept, true);
         if (delete.IsChecked == true && inspection.DeletableDirectory is { } folder)
             await Trash(folder);
         session.Store.Config.Instances.Remove(instance);

@@ -476,6 +476,8 @@ public sealed partial class MainWindow : Window
                     if (await dialog.ShowAsync() == ContentDialogResult.Primary)
                         await store.ForgetHiddenImportedInstances();
                 }
+                // Verify that the instance selected in the previous session still exists.
+                await CheckSelectedInstance();
                 // First-run: prompt for the Minecraft directory if not yet set.
                 if (store.Config.Settings.MinecraftDirectorySetupPending)
                     await SetupMinecraftDirectory();
