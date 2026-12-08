@@ -406,7 +406,9 @@ public sealed partial class MainWindow
                     if (match is not null)
                     {
                         releaseCategory = match.Category;
-                        categoryButtons[Array.IndexOf(releaseTypes, releaseCategory)].IsChecked = true;
+                        var categoryIndex = Array.IndexOf(releaseTypes, releaseCategory);
+                        if (categoryIndex >= 0)
+                            categoryButtons[categoryIndex].IsChecked = true;
                         versionSearch.Text = match.Id;
                         FilterVersions();
                         versions.SelectedItem = match.Id;
