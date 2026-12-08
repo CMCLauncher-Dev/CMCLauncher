@@ -35,6 +35,10 @@ public sealed partial class MainWindow
     // 两种布局使用相同筛选和排序，切换视图不会改变版本顺序。
     void Instances()
     {
+        // 进入页面时静默重扫本地目录，其他启动器或手动放入的版本无需手动刷新。
+        // Silently re-scans local directories on page entry so versions installed
+        // by other launchers or by hand appear without a manual refresh.
+        _ = RefreshInstanceLibrary();
         Header("Instances", "");
         var directoryPaths = store
             .Config.Instances.Select(store.StorageDirectory)
@@ -579,6 +583,86 @@ public sealed partial class MainWindow
     string? DeletableInstanceDirectory(Instance instance) =>
         store.DeletableInstanceDirectory(instance);
 
+    bool instanceLibraryRefreshing;
+
+    // 列表页每次重绘都会走到这里，扫描因此限频，避免同一目录被反复全盘遍历。
+    // This page is rebuilt often, so scans are rate limited instead of walking
+    // the same directories over and over.
+    static readonly TimeSpan InstanceLibraryScanInterval = TimeSpan.FromSeconds(5);
+    DateTime instanceLibraryScanTime;
+
+    // 自动刷新实例列表：只读扫描已注册的 Minecraft 目录，登记新发现的版本。
+    // 发现新实例后重建页面，使列表与其他启动器写入的版本保持同步。
+    // Auto-refreshes the instance list with a read-only scan of the registered
+    // Minecraft directories. The page is rebuilt when new versions are found so
+    // the list follows versions written by other launchers.
+    async Task RefreshInstanceLibrary()
+    {
+        if (
+            instanceLibraryRefreshing
+            || DateTime.UtcNow - instanceLibraryScanTime < InstanceLibraryScanInterval
+        )
+            return;
+        instanceLibraryScanTime = DateTime.UtcNow;
+        instanceLibraryRefreshing = true;
+        try
+        {
+            var result = await core.RefreshLocalInstances(diagnostic: RuntimeLog.Debug);
+            if (result.SelectionRepaired)
+                SyncSelectedInstance();
+            if (result.Added > 0)
+            {
+                var message = UiFormat(
+                    "{0} new instance(s) found in local Minecraft directories",
+                    result.Added
+                );
+                Report(message);
+                ShowToast(message);
+                if (page == "instances")
+                    Render();
+            }
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.Write("WARN", "Local instance refresh failed: " + ex.Message);
+        }
+        finally
+        {
+            instanceLibraryRefreshing = false;
+        }
+    }
+
+    // 启动时检查上次选中的实例是否仍然存在，文件已消失时改选可用的实例。
+    // Checks that the instance selected in the previous session still exists and
+    // switches to a usable one when its files are gone.
+    async Task CheckSelectedInstance()
+    {
+        if (!core.EnsureSelectedInstance())
+            return;
+        await store.Save();
+        SyncSelectedInstance();
+        if (selected is { } replacement)
+        {
+            var message = UiFormat(
+                "The selected instance is no longer available. Switched to “{0}”.",
+                replacement.Name
+            );
+            Report(message);
+            ShowToast(message, InfoBarSeverity.Warning);
+        }
+    }
+
+    // 把列表中的选中项同步到配置里被修正后的实例。
+    // Syncs the selected instance with the one repaired in the configuration.
+    void SyncSelectedInstance()
+    {
+        var current = store.Config.Instances.FirstOrDefault(i =>
+            i.Id == store.Config.SelectedInstanceId
+        );
+        if (!ReferenceEquals(current, selected))
+            selected = current;
+    }
+
     async Task ConfirmDeleteInstance(Instance instance, FrameworkElement anchor)
     {
         if (task != null || AnyGameLaunching || runningGames.Contains(instance, store.GameDirectory(instance)))
@@ -718,6 +802,12 @@ public sealed partial class MainWindow
             return;
         var previousSelected = selected;
         var previousSelectedId = store.Config.SelectedInstanceId;
+        // 只移除记录、保留文件时记下这个版本目录，自动刷新不会把它重新加回来。
+        // Removing the record but keeping the files records the version
+        // directory, so the auto refresh will not add it back.
+        var kept = directory == null ? store.LocalVersionDirectory(instance) : null;
+        if (kept != null)
+            store.SetLocalVersionIgnored(kept, true);
         store.Config.Instances.RemoveAt(index);
         if (selected?.Id == instance.Id)
         {
@@ -734,6 +824,8 @@ public sealed partial class MainWindow
         catch
         {
             store.Config.Instances.Insert(Math.Min(index, store.Config.Instances.Count), instance);
+            if (kept != null)
+                store.SetLocalVersionIgnored(kept, false);
             selected = previousSelected;
             store.Config.SelectedInstanceId = previousSelectedId;
             await store.Save();
@@ -828,7 +920,12 @@ public sealed partial class MainWindow
         await Run(async ct =>
         {
             await core.RefreshImportedMetadata(ct);
-            var scan = await core.ScanLocalInstances(path, ct, AddLog);
+            var scan = await core.ScanLocalInstances(
+                path,
+                ct,
+                AddLog,
+                includeIgnoredVersions: true
+            );
             var root = scan.Root;
             var pending = scan.Instances;
             var failed = scan.Failed;

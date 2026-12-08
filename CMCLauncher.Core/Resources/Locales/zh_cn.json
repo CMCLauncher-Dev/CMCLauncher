@@ -640,6 +640,8 @@
     "Upload": "上传速率",
     "No content found.": "未找到内容。",
     "No instances found.": "未找到实例。",
+    "{0} new instance(s) found in local Minecraft directories": "在本地 Minecraft 目录中发现 {0} 个新实例",
+    "The selected instance is no longer available. Switched to “{0}”.": "所选实例已不存在，已切换到“{0}”。",
     "No updates available.": "暂无可用更新。",
     "Online version": "在线版本",
     "Open website": "打开网站",
