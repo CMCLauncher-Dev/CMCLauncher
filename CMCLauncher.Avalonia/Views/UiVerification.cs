@@ -782,7 +782,7 @@ public sealed partial class MainWindow
                 .Single(l => l.Name == "GameVersionList");
             if (
                 list.ItemCount != 151
-                || pageContent.GetVisualDescendants().OfType<RadioButton>().Count() != 3
+                || pageContent.GetVisualDescendants().OfType<RadioButton>().Count() != 4
             )
                 throw new IOException(
                     "Game downloads still truncate the catalog or lack release categories."
