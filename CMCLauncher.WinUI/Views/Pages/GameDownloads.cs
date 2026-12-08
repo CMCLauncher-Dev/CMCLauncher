@@ -44,7 +44,7 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Tag = "game-download-form",
         };
-        var releaseTypes = new[] { "正式版", "快照版", "愚人节版" };
+        var releaseTypes = new[] { "正式版", "快照版", "愚人节版", "远古版" };
         var category = new Grid { ColumnSpacing = 6 };
         var categoryButtons = new List<RadioButton>();
         foreach (var value in releaseTypes)
