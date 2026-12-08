@@ -431,12 +431,17 @@ public sealed partial class MainWindow
                 menu.Items.Add(deleteItem);
                 var launch = Action("Launch game", async (_, _) => await Launch(instance));
                 launch.Tag = "instance-launch";
-                launch.Content = new FontIcon { Glyph = "\uE768", FontSize = 13 };
+                launch.Content = new Viewbox
+                {
+                    Width = 10,
+                    Height = 10,
+                    Child = new SymbolIcon(Symbol.Play)
+                };
                 launch.Width = launch.MinWidth = 32;
                 launch.Height = launch.MinHeight = 32;
                 launch.Padding = new Thickness(0);
-                launch.Opacity = 0;
-                launch.IsHitTestVisible = false;
+                launch.Opacity = 1;
+                launch.IsHitTestVisible = true;
                 launch.IsEnabled = task == null && HomeButtonAvailable(launch);
                 ToolTipService.SetToolTip(launch, Ui("Launch game"));
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(launch, Ui("Launch game"));
@@ -466,7 +471,7 @@ public sealed partial class MainWindow
                 foreach (
                     var button in actions
                         .Children.OfType<Button>()
-                        .Where(b => b.Content is not FontIcon)
+                        .Where(b => b.Content is not IconElement && b != launch)
                 )
                 {
                     button.MinWidth = 56;
@@ -524,25 +529,7 @@ public sealed partial class MainWindow
                             card.Height = e.NewSize.Width;
                     };
                 }
-                var pointerOver = false;
-                void UpdateLaunchVisibility()
-                {
-                    var visible = pointerOver || launch.FocusState != FocusState.Unfocused;
-                    launch.Opacity = visible ? 1 : 0;
-                    launch.IsHitTestVisible = visible;
-                }
-                card.PointerEntered += (_, _) =>
-                {
-                    pointerOver = true;
-                    UpdateLaunchVisibility();
-                };
-                card.PointerExited += (_, _) =>
-                {
-                    pointerOver = false;
-                    UpdateLaunchVisibility();
-                };
-                launch.GotFocus += (_, _) => UpdateLaunchVisibility();
-                launch.LostFocus += (_, _) => UpdateLaunchVisibility();
+
                 card.Tag = "instance-card";
                 if (instance == selected)
                     card.BorderBrush = Brush(
