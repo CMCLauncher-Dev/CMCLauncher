@@ -1340,6 +1340,8 @@
     "Delete test item": "删除测试项目",
     "Delete version": "删除版本",
     "Delete version?": "删除版本？",
+    "Its files are also moved to the system recycle bin.": "文件也会一并移入系统回收站。",
+    "Files are shared with other versions or cannot be verified; nothing was removed.": "文件与其他版本共用或无法校验，因此没有删除任何内容。",
     "Delete configuration?": "删除配置？",
     "Delete item?": "删除项目？",
     "Delete preset?": "删除预设？",
