@@ -48,7 +48,7 @@ public sealed partial class MainWindow
                 : Microsoft.UI.Text.FontWeights.Normal,
             TextWrapping = TextWrapping.Wrap,
         };
-        originalAppearances.Add(block, new() { FontSize = size });
+        SetOriginalAppearance(block, new() { FontSize = size });
         block.FontSize =
             size
             * (
