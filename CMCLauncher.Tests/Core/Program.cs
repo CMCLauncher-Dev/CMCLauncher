@@ -524,7 +524,20 @@ try
     var languages = new LocalizationCatalog(Path.Combine(root, "locales"));
     Check(
         languages.Languages.Select(language => language.Code).SequenceEqual(
-            new[] { "en_us", "zh_cn", "zh_wy", "ar_sa", "es_es", "fr_fr", "ja_jp", "ru_ru", "en_bs", "lo_ls" }
+            new[]
+            {
+                "en_us",
+                "zh_cn",
+                "zh_tw",
+                "zh_wy",
+                "ar_sa",
+                "es_es",
+                "fr_fr",
+                "ja_jp",
+                "ru_ru",
+                "en_bs",
+                "lo_ls",
+            }
         )
             && languages.Languages.Single(language => language.Code == "en_bs").DisplayName
                 == languages.Translate("en_bs", "Upside-down English"),
