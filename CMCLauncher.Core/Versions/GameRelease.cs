@@ -35,5 +35,7 @@ public sealed record GameRelease(string Id, string Type)
     public string Category =>
         IsAprilFoolsVersion(Id) ? "愚人节版"
         : Type == "release" ? "正式版"
-        : "快照版";
+        : Type == "snapshot" ? "快照版"
+        : Type is "old_alpha" or "old_beta" ? "远古版"
+        : "其他";
 }

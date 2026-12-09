@@ -2525,11 +2525,37 @@ public sealed partial class MainWindow
             "confirmed preset deletion removes it and disables the delete action"
         );
         popconfirmOverride = null;
+        store.Config.Settings.UiFontSize = 12;
+        for (var pass = 0; pass < 3; pass++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            ApplyPersonalization();
+        }
+        var shrunkSidebarFont = NavigationMenu
+            .Children.OfType<Button>()
+            .Select(button => ((Grid)button.Content).Children.OfType<TextBlock>().Single().FontSize)
+            .ToArray();
+        Check(
+            shrunkSidebarFont.Length > 0
+                && shrunkSidebarFont.All(size => Math.Abs(size - 12) < 0.01),
+            "sidebar labels keep baseline font size across GC and repeated personalization"
+        );
         store.Config.Settings.UiScale = 1;
         store.Config.Settings.UiFontSize = 14;
         store.Config.Settings.UiFontFamily = "Segoe UI Variable Text";
         await store.Save();
         ApplyPersonalization();
+        var restoredSidebarFont = NavigationMenu
+            .Children.OfType<Button>()
+            .Select(button => ((Grid)button.Content).Children.OfType<TextBlock>().Single().FontSize)
+            .ToArray();
+        Check(
+            restoredSidebarFont.Length > 0
+                && restoredSidebarFont.All(size => Math.Abs(size - 14) < 0.01),
+            "sidebar labels restore to baseline 14px after font size reset"
+        );
         await Task.Delay(150);
         page = "settings";
         await RenderAsync();

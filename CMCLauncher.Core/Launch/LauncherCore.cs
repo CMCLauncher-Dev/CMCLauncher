@@ -529,7 +529,8 @@ public sealed partial class LauncherCore : IDisposable
         );
         return manifest["versions"]
             .Items()
-            .Where(v => v.S("type") is "release" or "snapshot")
+            .Where(v => v.S("type") is
+                "release" or "snapshot" or "old_alpha" or "old_beta")
             .Select(v => new GameRelease(v.S("id"), v.S("type")))
             .ToList();
     }

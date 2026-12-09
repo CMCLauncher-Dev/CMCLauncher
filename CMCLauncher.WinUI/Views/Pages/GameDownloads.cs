@@ -44,7 +44,7 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Tag = "game-download-form",
         };
-        var releaseTypes = new[] { "正式版", "快照版", "愚人节版" };
+        var releaseTypes = new[] { "正式版", "快照版", "愚人节版", "远古版" };
         var category = new Grid { ColumnSpacing = 6 };
         var categoryButtons = new List<RadioButton>();
         foreach (var value in releaseTypes)
@@ -406,7 +406,9 @@ public sealed partial class MainWindow
                     if (match is not null)
                     {
                         releaseCategory = match.Category;
-                        categoryButtons[Array.IndexOf(releaseTypes, releaseCategory)].IsChecked = true;
+                        var categoryIndex = Array.IndexOf(releaseTypes, releaseCategory);
+                        if (categoryIndex >= 0)
+                            categoryButtons[categoryIndex].IsChecked = true;
                         versionSearch.Text = match.Id;
                         FilterVersions();
                         versions.SelectedItem = match.Id;

@@ -53,7 +53,7 @@ public sealed partial class MainWindow
             status.Text = Ui(gameReleaseCategory) + " · " + values.Length + " " + Ui("versions");
             empty.IsVisible = values.Length == 0;
         }
-        foreach (var category in new[] { "正式版", "快照版", "愚人节版" })
+        foreach (var category in new[] { "正式版", "快照版", "愚人节版", "远古版" })
         {
             var button = new RadioButton
             {

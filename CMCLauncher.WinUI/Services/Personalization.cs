@@ -8,7 +8,6 @@
 // window  composition,  plus  related  types.
 // ============================================================================
 
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -90,8 +89,32 @@ public sealed partial class MainWindow
         public Thickness Padding;
     }
 
-    // 按控件保存原始尺寸，每次都从原值缩放，避免反复应用后越变越大；控件回收时记录随之释放。
-    readonly ConditionalWeakTable<DependencyObject, OriginalAppearance> originalAppearances = new();
+    // 按原生 DependencyObject 附加属性保存原始尺寸，每次都从原值缩放。
+    // 不能用 ConditionalWeakTable：WinUI 3 的 TextBlock 等控件由原生可视树持有，
+    // 托管 RCW 被 GC 回收后重新投影时会变成新对象，弱引用表丢失基线会导致反复缩放（字号越缩越小）。
+    // 附加属性随原生对象释放，既不会丢失基线也不会泄漏内存。
+    static readonly DependencyProperty OriginalAppearanceProperty =
+        DependencyProperty.RegisterAttached(
+            "OriginalAppearance",
+            typeof(object),
+            typeof(MainWindow),
+            new PropertyMetadata(null)
+        );
+
+    static void SetOriginalAppearance(DependencyObject element, OriginalAppearance appearance) =>
+        element.SetValue(OriginalAppearanceProperty, appearance);
+
+    static OriginalAppearance GetOrCreateOriginalAppearance(
+        DependencyObject element,
+        Func<OriginalAppearance> factory
+    )
+    {
+        if (element.GetValue(OriginalAppearanceProperty) is OriginalAppearance existing)
+            return existing;
+        var created = factory();
+        element.SetValue(OriginalAppearanceProperty, created);
+        return created;
+    }
 
     // 遍历页面持有的内容，包括抽屉 Pane；无需进入每个原生控件的内部模板。
     static IEnumerable<DependencyObject> AppearanceElements(DependencyObject node)
@@ -284,16 +307,16 @@ public sealed partial class MainWindow
         {
             if (element is TextBlock t)
             {
-                originalAppearances.GetValue(t, _ => new() { FontSize = t.FontSize });
+                GetOrCreateOriginalAppearance(t, () => new() { FontSize = t.FontSize });
             }
             else if (element is Control c)
             {
                 // Lazy content may reach personalization before its theme template is applied.
                 // Read themed defaults before storing local size and padding overrides.
                 c.ApplyTemplate();
-                originalAppearances.GetValue(
+                GetOrCreateOriginalAppearance(
                     c,
-                    _ =>
+                    () =>
                         new()
                         {
                             FontSize = c.FontSize,
@@ -312,7 +335,10 @@ public sealed partial class MainWindow
                 && !text.FontFamily.Source.Contains("Icons", StringComparison.OrdinalIgnoreCase)
             )
             {
-                var original = originalAppearances.GetValue(text, _ => new() { FontSize = text.FontSize });
+                var original = GetOrCreateOriginalAppearance(
+                    text,
+                    () => new() { FontSize = text.FontSize }
+                );
                 text.FontSize = original.FontSize * fontScale;
                 text.FontFamily = family;
             }
@@ -322,9 +348,9 @@ public sealed partial class MainWindow
                 && !control.FontFamily.Source.Contains("Icons", StringComparison.OrdinalIgnoreCase)
             )
             {
-                var original = originalAppearances.GetValue(
+                var original = GetOrCreateOriginalAppearance(
                     control,
-                    _ =>
+                    () =>
                         new()
                         {
                             FontSize = control.FontSize,
