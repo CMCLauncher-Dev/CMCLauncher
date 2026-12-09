@@ -269,11 +269,6 @@ public sealed class Configuration
     public Settings Settings { get; set; } = new();
     public List<Instance> Instances { get; set; } = [];
     public List<Instance> HiddenImportedInstances { get; set; } = [];
-
-    // 用户从列表移除、但文件仍留在磁盘上的版本目录，避免自动刷新把它们重新登记。
-    // Version directories kept on disk after the user removed them from the
-    // list; the auto refresh must not register them again.
-    public List<string> IgnoredLocalVersions { get; set; } = [];
     public List<Account> Accounts { get; set; } = [];
     public List<MinecraftDirectory> MinecraftDirectories { get; set; } = [];
     public string? SelectedAccount { get; set; }
@@ -303,60 +298,6 @@ public sealed class Store
     public string StorageDirectory(Instance instance) =>
         instance.ImportRoot ?? instance.StorageRoot ?? Library;
 
-    // 规范化版本目录路径；无效路径（例如已拔出的网络驱动器）返回 null。
-    // Normalizes a version directory; invalid paths return null.
-    static string? NormalizeLocalVersion(string directory)
-    {
-        try
-        {
-            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        }
-        catch (Exception ex)
-            when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return null;
-        }
-    }
-
-    // 记录或取消记录“用户从列表移除、文件仍留在磁盘上”的版本目录，自动刷新会跳过它们。
-    // Records or clears a version directory whose files stay on disk after the
-    // user removed it; the auto refresh skips those directories.
-    public void SetLocalVersionIgnored(string directory, bool ignored)
-    {
-        if (NormalizeLocalVersion(directory) is not { } path)
-            return;
-        var known = Config.IgnoredLocalVersions;
-        var index = known.FindIndex(item =>
-            string.Equals(item, path, StringComparison.OrdinalIgnoreCase)
-        );
-        if (ignored && index < 0)
-            known.Add(path);
-        else if (!ignored && index >= 0)
-            known.RemoveAt(index);
-    }
-
-    // 版本目录是否被用户在移除实例后保留了下来。
-    // Whether the version directory was kept after the user removed it.
-    public bool IsLocalVersionIgnored(string directory) =>
-        NormalizeLocalVersion(directory) is { } path
-        && Config.IgnoredLocalVersions.Contains(path, StringComparer.OrdinalIgnoreCase);
-
-    // 显式扫描会重新发现目录内的全部版本，先清掉该目录下的忽略记录。
-    // An explicit scan rediscovers every version under the directory, so its
-    // ignored entries are cleared first.
-    public void ClearIgnoredLocalVersions(string root)
-    {
-        if (NormalizeLocalVersion(root) is not { } prefix)
-            return;
-        Config.IgnoredLocalVersions.RemoveAll(path =>
-            string.Equals(path, prefix, StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith(
-                prefix + Path.DirectorySeparatorChar,
-                StringComparison.OrdinalIgnoreCase
-            )
-        );
-    }
-
     public Configuration Config { get; }
 
     public Store(string? root = null)
@@ -382,7 +323,6 @@ public sealed class Store
                     || config.HiddenImportedInstances.Any(x => x == null)
                     || config.Accounts == null
                     || config.MinecraftDirectories == null
-                    || config.IgnoredLocalVersions == null
                     || config.Instances.Any(x => x == null)
                     || config.Accounts.Any(x => x == null)
                     || config.MinecraftDirectories.Any(x => x == null)

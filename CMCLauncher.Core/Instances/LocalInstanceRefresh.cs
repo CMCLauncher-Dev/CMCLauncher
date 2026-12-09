@@ -25,8 +25,8 @@ public sealed partial class LauncherCore
     /// <summary>
     /// 刷新实例列表：遍历已注册的目录（含库目录、当前 .minecraft 与实例存储
     /// 目录），把尚未登记的本地版本加入配置并保存。扫描只读版本 JSON，不下载、
-    /// 不移动文件；损坏的版本只计入失败数，不中断其他目录。已登记的实例与
-    /// 用户移除后保留文件的版本目录会被跳过，重复调用不会产生重复记录。
+    /// 不移动文件；损坏的版本只计入失败数，不中断其他目录。已登记的实例会被
+    /// 跳过，重复调用不会产生重复记录。
     /// </summary>
     /// <summary>
     /// Refreshes the instance list: walks the registered directories (the
@@ -34,9 +34,8 @@ public sealed partial class LauncherCore
     /// adds local versions that are not registered yet, and saves the result.
     /// The scan only reads version JSON files; nothing is downloaded or moved.
     /// Broken versions only increment the failure count and never stop the
-    /// other directories. Known instances and version directories the user
-    /// removed but kept on disk are skipped, so repeated calls cannot create
-    /// duplicates.
+    /// other directories. Known instances are skipped, so repeated calls cannot
+    /// create duplicates.
     /// </summary>
     /// <param name="ct">取消令牌。/ The cancellation token.</param>
     /// <param name="diagnostic">诊断输出。/ Diagnostic output.</param>
@@ -52,10 +51,6 @@ public sealed partial class LauncherCore
             .Where(path => path != null && Directory.Exists(path))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        // 目录已经消失的忽略记录没有意义，顺手清掉以免列表一直变长。
-        // Ignored entries whose directory is gone are pointless; dropping them
-        // keeps the list from growing.
-        store.Config.IgnoredLocalVersions.RemoveAll(path => !Directory.Exists(path));
         var added = new List<Instance>();
         var failed = 0;
         foreach (var root in roots)

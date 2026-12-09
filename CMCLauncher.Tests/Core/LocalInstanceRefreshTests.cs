@@ -108,26 +108,19 @@ static class LocalInstanceRefreshTests
                 && pending.Config.SelectedInstanceId == waiting.Id,
             "startup check ignores instances without a local directory"
         );
-        // 用户只移除记录、保留文件时，记下的版本目录不会被自动刷新重新加回来。
-        // When the user removes a record but keeps the files, the recorded
-        // version directory is not added back by the auto refresh.
-        var kept = store.LocalVersionDirectory(
-            store.Config.Instances.Single(i => i.VersionId == "1.21.1")
-        );
-        store.SetLocalVersionIgnored(kept, true);
-        store.Config.Instances.RemoveAll(i => i.VersionId == "1.21.1");
-        var ignored = await core.RefreshLocalInstances();
+        // 删除实例会连同文件一起删除，之后的刷新不会把它重新登记回来。
+        // Deleting an instance removes its files too, so a later refresh cannot
+        // register it again.
+        var removed = store.Config.Instances.Single(i => i.VersionId == "1.21.1");
+        var removedFolder = store.LocalVersionDirectory(removed);
+        store.Config.Instances.Remove(removed);
+        Directory.Delete(removedFolder, true);
+        var afterDelete = await core.RefreshLocalInstances();
         check(
-            ignored.Added == 0 && store.Config.Instances.All(i => i.VersionId != "1.21.1"),
-            "auto refresh skips versions the user removed but kept on disk"
-        );
-        // 重新选择该目录是显式操作，被移除的版本会被重新发现。
-        // Selecting the directory again is explicit, so the removed version is
-        // discovered once more.
-        var manual = await core.ScanLocalInstances(store.Library, includeIgnoredVersions: true);
-        check(
-            manual.Instances.Any(i => i.VersionId == "1.21.1"),
-            "explicit directory scan rediscovers ignored versions"
+            afterDelete.Added == 0
+                && store.Config.Instances.All(i => i.VersionId != "1.21.1")
+                && !Directory.Exists(removedFolder),
+            "deleted instances stay deleted because their files are gone"
         );
         Console.WriteLine(
             "PASS silent local instance refresh, idempotent rescans and startup selection checks"

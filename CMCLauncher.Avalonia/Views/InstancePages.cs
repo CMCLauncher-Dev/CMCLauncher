@@ -454,11 +454,7 @@ public sealed partial class MainWindow
             "Import local instances",
             async ct =>
             {
-                var scan = await session.Core.ScanLocalInstances(
-                    path,
-                    ct,
-                    includeIgnoredVersions: true
-                );
+                var scan = await session.Core.ScanLocalInstances(path, ct);
                 var store = session.Store;
                 var registered = new MinecraftDirectory { Path = scan.Root };
                 var addDirectory = !store.Config.MinecraftDirectories.Any(item =>
@@ -745,23 +741,36 @@ public sealed partial class MainWindow
     {
         session.EnsureFilesIdle();
         var inspection = session.Store.InspectVersionDeletion(instance);
-        var delete = new CheckBox
+        // 删除实例必须连文件一起删；文件被其他版本共享或无法安全判定时不提供
+        // “只删记录”，否则会在磁盘上留下无人管理的版本目录。
+        // Deleting an instance always removes its files as well; when the files
+        // are shared or cannot be verified safely there is no "entry only"
+        // option, so no unmanaged version folder is left on disk.
+        if (inspection.DeletableDirectory == null && Directory.Exists(inspection.Directory))
         {
-            Content = Ui("Also move version files to the recycle bin"),
-            IsEnabled = inspection.DeletableDirectory != null,
-        };
-        var info = Stack(T(instance.Name), delete);
-        if (inspection.DeletableDirectory == null)
-            info.Children.Add(T("Shared or dependent game files will be kept."));
+            var blocked = Stack(T(instance.Name));
+            blocked.Children.Add(
+                T(Ui("Files are shared with other versions or cannot be verified; nothing was removed."), 12)
+            );
+            if (inspection.RelatedVersions.Count > 0)
+                blocked.Children.Add(T(string.Join(", ", inspection.RelatedVersions), 12));
+            await Dialog("Delete version?", blocked, false);
+            return;
+        }
+        var info = Stack(T(instance.Name));
+        info.Children.Add(T(Ui("Its files are also moved to the system recycle bin."), 12));
+        if (inspection.Directory is { } path)
+            info.Children.Add(
+                new SelectableTextBlock
+                {
+                    Text = path,
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                }
+            );
         if (!await Dialog("Delete version?", info, true, danger: true))
             return;
-        // 只移除记录、保留文件时记下这个版本目录，自动刷新不会把它重新加回来。
-        // Removing the record but keeping the files records the version
-        // directory, so the auto refresh will not add it back.
-        var kept = delete.IsChecked == true ? null : session.Store.LocalVersionDirectory(instance);
-        if (kept != null)
-            session.Store.SetLocalVersionIgnored(kept, true);
-        if (delete.IsChecked == true && inspection.DeletableDirectory is { } folder)
+        if (inspection.Directory is { } folder && Directory.Exists(folder))
             await Trash(folder);
         session.Store.Config.Instances.Remove(instance);
         if (session.Selected == instance)

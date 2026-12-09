@@ -30,9 +30,7 @@ public sealed partial class LauncherCore
     /// 定位版本根目录 → 枚举 versions/ 下的版本文件夹（或指定单个版本）→
     /// 解析版本 JSON（支持 inheritsFrom 继承链，最多 10 层防循环）→
     /// 识别加载器并构建 Instance 记录。
-    /// 已导入的实例（ImportRoot + VersionId 或 Directory 匹配）会被跳过；
-    /// 用户从列表移除、文件仍在的版本目录默认也会被跳过，只有显式扫描
-    /// （includeIgnoredVersions）才会重新发现它们。
+    /// 已导入的实例（ImportRoot + VersionId 或 Directory 匹配）会被跳过。
     /// </summary>
     /// <summary>
     /// Scans a local Minecraft versions directory (read-only; no downloads
@@ -42,21 +40,16 @@ public sealed partial class LauncherCore
     /// inheritsFrom chains, max 10 levels to prevent cycles) → identifies the
     /// loader and builds an Instance record.
     /// Already-imported instances (matching ImportRoot + VersionId or
-    /// Directory) are skipped. Version directories removed from the list while
-    /// their files stay on disk are skipped too unless the caller scans
-    /// explicitly (includeIgnoredVersions).
+    /// Directory) are skipped.
     /// </summary>
     public async Task<LocalInstanceScan> ScanLocalInstances(
         string path,
         CancellationToken ct = default,
-        Action<string>? diagnostic = null,
-        bool includeIgnoredVersions = false
+        Action<string>? diagnostic = null
     )
     {
         var selection = LauncherInstanceFormat.Locate(path);
         var root = selection.Root;
-        if (includeIgnoredVersions)
-            store.ClearIgnoredLocalVersions(root);
         var versions = Path.Combine(root, "versions");
         var folders =
             selection.VersionId != null
@@ -70,8 +63,6 @@ public sealed partial class LauncherCore
             ct.ThrowIfCancellationRequested();
             var id = Path.GetFileName(folder);
             if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
-                continue;
-            if (store.IsLocalVersionIgnored(folder))
                 continue;
             if (
                 store.AllInstances.Any(i =>

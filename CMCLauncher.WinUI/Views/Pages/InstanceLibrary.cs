@@ -673,44 +673,24 @@ public sealed partial class MainWindow
             );
         var inspection = store.InspectVersionDeletion(instance);
         var directory = inspection.DeletableDirectory;
-        var deleteFiles = new CheckBox
-        {
-            Content = Ui("Also delete version files (move to Recycle Bin)"),
-            IsChecked = directory != null && Directory.Exists(directory),
-            IsEnabled = directory != null && Directory.Exists(directory),
-        };
+        // 删除实例必须连文件一起删；文件被其他版本共享或无法安全判定时不给删，
+        // 否则会在磁盘上留下无人管理的版本目录。
+        // Deleting an instance always removes its files as well; when the files
+        // are shared or cannot be verified safely the deletion is refused, so no
+        // unmanaged version folder is left on disk.
+        var blocked = directory == null && Directory.Exists(inspection.Directory);
+        var note = blocked
+            ? "Files are shared with other versions or cannot be verified; nothing was removed."
+            : "Its files are also moved to the system recycle bin.";
         var content = new StackPanel { Spacing = 10 };
-        content.Children.Add(Text(UiFormat("Remove “{0}” from the launcher.", instance.Name), 14));
-        content.Children.Add(deleteFiles);
-        if (directory == null)
+        content.Children.Add(Text(Ui(note), 13));
+        if (blocked && inspection.RelatedVersions.Count > 0)
         {
-            var related = string.Join(", ", inspection.RelatedVersions);
-            var reason = inspection.Reason switch
-            {
-                VersionDeletionBlockReason.Dependency => UiFormat(
-                    "Version files are kept because these versions reference this profile or client JAR: {0}. Remove or migrate those versions first.",
-                    related
-                ),
-                VersionDeletionBlockReason.SharedDirectory => UiFormat(
-                    "This version directory overlaps with: {0}. Only the launcher entry will be removed.",
-                    related
-                ),
-                VersionDeletionBlockReason.UnreadableProfile => UiFormat(
-                    "Cannot verify version references because a profile could not be read: {0}. Version files will be kept.",
-                    related
-                ),
-                VersionDeletionBlockReason.UnsafePath => Ui(
-                    "The version path could not be verified safely. Version files will be kept."
-                ),
-                _ => Ui(
-                    "This path is not an individual version folder. Shared Minecraft files will be kept."
-                ),
-            };
-            content.Children.Add(Text(reason, 12));
+            content.Children.Add(Text(string.Join(", ", inspection.RelatedVersions), 12));
             if (inspection.Directory != null)
                 content.Children.Add(Text(inspection.Directory, 12));
         }
-        else
+        else if (directory != null)
         {
             var path = Text(directory, 12);
             path.Opacity = .7;
@@ -730,8 +710,8 @@ public sealed partial class MainWindow
                 HorizontalScrollMode = ScrollMode.Disabled,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             },
-            PrimaryButtonText = Ui("Delete version"),
-            CloseButtonText = Ui("Cancel"),
+            PrimaryButtonText = blocked ? null : Ui("Delete version"),
+            CloseButtonText = Ui(blocked ? "Close" : "Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         dialog.PrimaryButtonStyle = new Style(typeof(Button))
@@ -770,7 +750,7 @@ public sealed partial class MainWindow
         {
             dialogOpen = false;
         }
-        if (result != ContentDialogResult.Primary)
+        if (blocked || result != ContentDialogResult.Primary)
             return;
         if (task != null || AnyGameLaunching || runningGames.Contains(instance, store.GameDirectory(instance)))
             throw new InvalidOperationException(
@@ -779,7 +759,7 @@ public sealed partial class MainWindow
                 )
             );
         if (
-            deleteFiles.IsChecked == true
+            directory != null
             && !string.Equals(
                 directory,
                 DeletableInstanceDirectory(instance),
@@ -791,7 +771,7 @@ public sealed partial class MainWindow
                     "context.instancelibrary.the_version_directory_has_changed_please_confirm_deletion_again"
                 )
             );
-        await DeleteInstance(instance, deleteFiles.IsChecked == true ? directory : null);
+        await DeleteInstance(instance, directory);
     }
 
     // 先保存配置再移入回收站；出错时恢复列表位置和选中项。
@@ -802,12 +782,6 @@ public sealed partial class MainWindow
             return;
         var previousSelected = selected;
         var previousSelectedId = store.Config.SelectedInstanceId;
-        // 只移除记录、保留文件时记下这个版本目录，自动刷新不会把它重新加回来。
-        // Removing the record but keeping the files records the version
-        // directory, so the auto refresh will not add it back.
-        var kept = directory == null ? store.LocalVersionDirectory(instance) : null;
-        if (kept != null)
-            store.SetLocalVersionIgnored(kept, true);
         store.Config.Instances.RemoveAt(index);
         if (selected?.Id == instance.Id)
         {
@@ -824,8 +798,6 @@ public sealed partial class MainWindow
         catch
         {
             store.Config.Instances.Insert(Math.Min(index, store.Config.Instances.Count), instance);
-            if (kept != null)
-                store.SetLocalVersionIgnored(kept, false);
             selected = previousSelected;
             store.Config.SelectedInstanceId = previousSelectedId;
             await store.Save();
@@ -920,12 +892,7 @@ public sealed partial class MainWindow
         await Run(async ct =>
         {
             await core.RefreshImportedMetadata(ct);
-            var scan = await core.ScanLocalInstances(
-                path,
-                ct,
-                AddLog,
-                includeIgnoredVersions: true
-            );
+            var scan = await core.ScanLocalInstances(path, ct, AddLog);
             var root = scan.Root;
             var pending = scan.Instances;
             var failed = scan.Failed;
