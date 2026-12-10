@@ -122,14 +122,44 @@ public sealed partial class MainWindow
         sidebarCollapsed = false;
         SyncSidebarCollapse(false);
         ApplyPersonalization();
+        ((FrameworkElement)Content).UpdateLayout();
+        var expandedLogoOrigin = TitleIcon.TransformToVisual(CustomTitleBar)
+            .TransformPoint(new Windows.Foundation.Point(0, 0));
         sidebarCollapsed = true;
+        ApplySidebarVisuals(true);
+        ((FrameworkElement)Content).UpdateLayout();
+        var collapseStartLogoOrigin = TitleIcon.TransformToVisual(CustomTitleBar)
+            .TransformPoint(new Windows.Foundation.Point(0, 0));
         SyncSidebarCollapse(false);
         ApplyPersonalization();
+        ((FrameworkElement)Content).UpdateLayout();
+        var collapsedLogoOrigin = TitleIcon.TransformToVisual(CustomTitleBar)
+            .TransformPoint(new Windows.Foundation.Point(0, 0));
+        var collapsedToggleOrigin = SidebarToggleIcon.TransformToVisual(CustomTitleBar)
+            .TransformPoint(new Windows.Foundation.Point(0, 0));
+        SetSidebarColumnWidth(
+            (SidebarScaledWidth(SidebarCollapsedWidth) + SidebarScaledWidth(SidebarExpandedWidth)) / 2
+        );
+        ((FrameworkElement)Content).UpdateLayout();
+        var midExpandLogoOrigin = TitleIcon.TransformToVisual(CustomTitleBar)
+            .TransformPoint(new Windows.Foundation.Point(0, 0));
+        SyncSidebarCollapse(false);
         ((FrameworkElement)Content).UpdateLayout();
         Check(TaskManagerButton.Padding.Left == 0 && TaskManagerButton.Padding.Right == 0 &&
             TaskManagerIcon.ActualWidth >= TaskManagerIcon.FontSize &&
             SidebarToggle.Padding.Left == 0 && SidebarToggle.Padding.Right == 0,
             "Collapsed sidebar keeps its icons unclipped after personalization");
+        Check(TitleBrandContent.HorizontalAlignment == HorizontalAlignment.Left &&
+            Math.Abs(collapseStartLogoOrigin.X - expandedLogoOrigin.X) < 0.5 &&
+            Math.Abs(collapseStartLogoOrigin.Y - expandedLogoOrigin.Y) < 0.5 &&
+            Math.Abs(collapsedLogoOrigin.Y - expandedLogoOrigin.Y) < 0.5 &&
+            Math.Abs(
+                (collapsedLogoOrigin.X + TitleIcon.ActualWidth / 2)
+                - (collapsedToggleOrigin.X + SidebarToggleIcon.ActualWidth / 2)
+            ) <= 1.0 &&
+            midExpandLogoOrigin.X >= Math.Min(expandedLogoOrigin.X, collapsedLogoOrigin.X) - 0.5 &&
+            midExpandLogoOrigin.X <= Math.Max(expandedLogoOrigin.X, collapsedLogoOrigin.X) + 0.5,
+            "Title logo stays aligned without shifting during sidebar collapse and expand");
         sidebarCollapsed = previousSidebarCollapsed;
         SyncSidebarCollapse(false);
 

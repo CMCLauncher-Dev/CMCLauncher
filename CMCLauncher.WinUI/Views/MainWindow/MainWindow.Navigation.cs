@@ -532,6 +532,32 @@ public sealed partial class MainWindow
             layout.ColumnDefinitions[0].Width = new GridLength(scaledWidth);
             CustomTitleBar.ColumnDefinitions[0].Width = new GridLength(scaledWidth);
         }
+        SyncTitleBrandOffset(scaledWidth);
+    }
+
+    void SyncTitleBrandOffset(double scaledWidth)
+    {
+        var collapsedWidth = SidebarScaledWidth(SidebarCollapsedWidth);
+        var expandedWidth = SidebarScaledWidth(SidebarExpandedWidth);
+        var span = expandedWidth - collapsedWidth;
+        var progress = span > 0
+            ? Math.Clamp((scaledWidth - collapsedWidth) / span, 0d, 1d)
+            : (sidebarCollapsed ? 0d : 1d);
+        var iconWidth = double.IsFinite(TitleIcon.Width) ? TitleIcon.Width : TitleIcon.ActualWidth;
+        var collapsedLeft = Math.Max(
+            0d,
+            (
+                collapsedWidth
+                + Sidebar.Padding.Left
+                + Sidebar.BorderThickness.Left
+                - Sidebar.Padding.Right
+                - Sidebar.BorderThickness.Right
+                - iconWidth
+            ) / 2
+        );
+        var left = collapsedLeft + (18d - collapsedLeft) * progress;
+        TitleBrandContent.HorizontalAlignment = HorizontalAlignment.Left;
+        TitleBrandContent.Margin = new Thickness(left, 0, 0, 0);
     }
 
     /// <summary>Gets the current actual sidebar width from the layout grid.</summary>
@@ -682,16 +708,7 @@ public sealed partial class MainWindow
         else
             NavigationScroll.ClearValue(Control.HorizontalContentAlignmentProperty);
         TitleLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        TitleBrandContent.HorizontalAlignment = collapsed
-            ? HorizontalAlignment.Center
-            : HorizontalAlignment.Stretch;
-        TitleBrandContent.Margin = collapsed
-            ? new Thickness(
-                Sidebar.Padding.Left + Sidebar.BorderThickness.Left,
-                0,
-                Sidebar.Padding.Right + Sidebar.BorderThickness.Right,
-                0)
-            : new Thickness(18, 0, 0, 0);
+        SyncTitleBrandOffset(CurrentSidebarWidth());
         ApplyToggleButtonCollapse(collapsed);
         ApplyTaskManagerCollapse(collapsed);
         SyncProfileButtonLabel();
