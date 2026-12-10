@@ -120,7 +120,7 @@ public sealed partial class MainWindow
         WindowBackground.Color = ContentBackdrop(bgBrush.Color);
         Sidebar.Background = new SolidColorBrush(ContentBackdrop(Brush(sidebar).Color));
         // 液态玻璃下各层底色都是半透明，不透明的分隔线会显成一条黑线，直接隐藏。
-        Sidebar.BorderBrush = micaEnabled
+        var sidebarSeparator = micaEnabled
             ? new SolidColorBrush(Colors.Transparent)
             : new SolidColorBrush(
                 ContentBackdrop(
@@ -131,6 +131,9 @@ public sealed partial class MainWindow
                         )
                 )
             );
+        Sidebar.BorderBrush = sidebarSeparator;
+        // 标题栏侧栏底色必须与侧边栏共用同一条分隔线，否则衔接处会错开 1 像素。
+        TitleBrandBackground.BorderBrush = sidebarSeparator;
         SidebarNote.Foreground = Brush(muted);
         Eyebrow.Foreground = Brush(accent);
         PageTitle.Foreground = Brush(text);
