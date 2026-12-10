@@ -337,6 +337,7 @@ public sealed partial class CMCApp : Application
                 await window.VerifyCmsUi(directory);
             else
                 await window.VerifyUi(directory);
+            File.WriteAllText(Path.Combine(directory, "completed.txt"), "Verification completed.");
         }
         catch (Exception ex)
         {
