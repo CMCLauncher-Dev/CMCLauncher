@@ -127,14 +127,19 @@ public sealed partial class MainWindow
     bool IsGroupExpanded(string key) => expandedGroups.Contains(key);
 
     /// <summary>Sidebar width in the expanded state (px).</summary>
+    /// <summary>侧栏展开状态的宽度（px）。</summary>
     const double SidebarExpandedWidth = 204;
     /// <summary>Sidebar width in the collapsed state (px).</summary>
+    /// <summary>侧栏折叠状态的宽度（px）。</summary>
     const double SidebarCollapsedWidth = 60;
     /// <summary>Duration of the sidebar collapse/expand animation (ms).</summary>
+    /// <summary>侧栏折叠/展开动画的时长（ms）。</summary>
     const double SidebarCollapseAnimationMs = 450;
     /// <summary>Whether the sidebar is currently collapsed.</summary>
+    /// <summary>侧栏当前是否处于折叠状态。</summary>
     bool sidebarCollapsed;
     /// <summary>The running sidebar animation timer, if any.</summary>
+    /// <summary>正在运行的侧栏动画计时器（如有）。</summary>
     DispatcherTimer? sidebarAnimator;
     /// <summary>Scale factor applied to sidebar widths (from UI font size).</summary>
     /// <summary>应用于侧栏宽度的缩放系数（来自 UI 字体大小）。</summary>
