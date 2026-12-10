@@ -122,6 +122,37 @@ static class LocalInstanceRefreshTests
                 && !Directory.Exists(removedFolder),
             "deleted instances stay deleted because their files are gone"
         );
+
+        await WriteVersion(store.Library, "1.21.4", "1.21.4");
+        var refresh = core.RefreshLocalInstances();
+        var import = core.RegisterLocalInstances(store.Library, selectDefault: false);
+        await Task.WhenAll(refresh, import);
+        check(
+            refresh.Result.Added + import.Result.Instances.Count == 1
+                && new Store(settings).Config.Instances.Count(i => i.VersionId == "1.21.4") == 1,
+            "overlapping automatic refresh and explicit import register a version only once"
+        );
+
+        var dependent = Path.Combine(store.Library, "versions", "dependent");
+        Directory.CreateDirectory(dependent);
+        await File.WriteAllTextAsync(
+            Path.Combine(dependent, "dependent.json"),
+            """{"id":"dependent","inheritsFrom":"1.21.1"}"""
+        );
+        store.Config.Instances.Add(removed);
+        var beforeConfirmation = store.InspectVersionDeletion(removed);
+        check(
+            beforeConfirmation.Reason == VersionDeletionBlockReason.Dependency
+                && store.TryConfirmVersionDeletion(removed, beforeConfirmation, out var missingFolder)
+                && missingFolder == null,
+            "an absent version directory only permits record removal"
+        );
+        await WriteVersion(store.Library, "1.21.1", "1.21.1");
+        check(
+            !store.TryConfirmVersionDeletion(removed, beforeConfirmation, out var restoredFolder)
+                && restoredFolder == null,
+            "a referenced directory restored during confirmation cannot be recycled"
+        );
         Console.WriteLine(
             "PASS silent local instance refresh, idempotent rescans and startup selection checks"
         );

@@ -452,30 +452,7 @@ public sealed partial class MainWindow
             return;
         await session.Run(
             "Import local instances",
-            async ct =>
-            {
-                var scan = await session.Core.ScanLocalInstances(path, ct);
-                var store = session.Store;
-                var registered = new MinecraftDirectory { Path = scan.Root };
-                var addDirectory = !store.Config.MinecraftDirectories.Any(item =>
-                    string.Equals(Path.GetFullPath(item.Path), Path.GetFullPath(scan.Root), StringComparison.OrdinalIgnoreCase));
-                if (addDirectory)
-                    store.Config.MinecraftDirectories.Add(registered);
-                store.Config.Instances.AddRange(scan.Instances);
-                try
-                {
-                    await session.Save();
-                }
-                catch
-                {
-                    if (addDirectory)
-                        store.Config.MinecraftDirectories.Remove(registered);
-                    foreach (var instance in scan.Instances)
-                        store.Config.Instances.Remove(instance);
-                    throw;
-                }
-
-            }
+            ct => session.Core.RegisterLocalInstances(path, selectDefault: false, ct)
         );
         if (fromDirectoryDrawer)
             await RefreshMinecraftDirectoryDrawer();
@@ -770,7 +747,15 @@ public sealed partial class MainWindow
             );
         if (!await Dialog("Delete version?", info, true, danger: true))
             return;
-        if (inspection.Directory is { } folder && Directory.Exists(folder))
+        session.EnsureFilesIdle();
+        if (!session.Store.Config.Instances.Contains(instance))
+            return;
+        if (!session.Store.TryConfirmVersionDeletion(instance, inspection, out var folder))
+        {
+            ShowToast(Ui("Files are shared with other versions or cannot be verified; nothing was removed."));
+            return;
+        }
+        if (folder != null && Directory.Exists(folder))
             await Trash(folder);
         session.Store.Config.Instances.Remove(instance);
         if (session.Selected == instance)

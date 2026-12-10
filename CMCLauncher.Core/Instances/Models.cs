@@ -598,6 +598,23 @@ public sealed class Store
     public string? DeletableInstanceDirectory(Instance instance) =>
         InspectVersionDeletion(instance).DeletableDirectory;
 
+    public bool TryConfirmVersionDeletion(
+        Instance instance,
+        VersionDeletionInspection original,
+        out string? directory
+    )
+    {
+        var current = InspectVersionDeletion(instance);
+        directory = null;
+        if (!string.Equals(original.Directory, current.Directory, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (current.DeletableDirectory == null)
+            return !Directory.Exists(current.Directory);
+
+        directory = current.DeletableDirectory;
+        return true;
+    }
+
     // 实例背后的版本目录：共享运行时的导入实例是 versions/<id>，其余是游戏目录。
     // The version directory behind an instance: versions/<id> for imported
     // versions that share their runtime, the game directory otherwise.

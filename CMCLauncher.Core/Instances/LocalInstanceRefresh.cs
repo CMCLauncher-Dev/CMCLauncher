@@ -22,6 +22,55 @@ public sealed record LocalInstanceRefreshResult(int Added, int Failed, bool Sele
 
 public sealed partial class LauncherCore
 {
+    readonly SemaphoreSlim localInstanceRegistration = new(1);
+
+    // Keep explicit imports and automatic refreshes serialized through the save.
+    public async Task<LocalInstanceScan> RegisterLocalInstances(
+        string path,
+        bool selectDefault,
+        CancellationToken ct = default,
+        Action<string>? diagnostic = null
+    )
+    {
+        await localInstanceRegistration.WaitAsync(ct);
+        try
+        {
+            var scan = await ScanLocalInstances(path, ct, diagnostic);
+            ct.ThrowIfCancellationRequested();
+            var config = store.Config;
+            var previousRoot = config.Settings.MinecraftRoot;
+            var directory = new MinecraftDirectory { Path = scan.Root };
+            var normalizedRoot = Normalize(scan.Root);
+            var addDirectory = !config.MinecraftDirectories.Any(record =>
+                string.Equals(Normalize(record.Path), normalizedRoot, StringComparison.OrdinalIgnoreCase)
+            );
+            if (addDirectory)
+                config.MinecraftDirectories.Add(directory);
+            if (selectDefault)
+                config.Settings.MinecraftRoot = scan.Root;
+            config.Instances.AddRange(scan.Instances);
+            try
+            {
+                await store.Save();
+            }
+            catch
+            {
+                if (selectDefault)
+                    config.Settings.MinecraftRoot = previousRoot;
+                if (addDirectory)
+                    config.MinecraftDirectories.Remove(directory);
+                foreach (var instance in scan.Instances)
+                    config.Instances.Remove(instance);
+                throw;
+            }
+            return scan;
+        }
+        finally
+        {
+            localInstanceRegistration.Release();
+        }
+    }
+
     /// <summary>
     /// 刷新实例列表：遍历已注册的目录（含库目录、当前 .minecraft 与实例存储
     /// 目录），把尚未登记的本地版本加入配置并保存。扫描只读版本 JSON，不下载、
@@ -44,6 +93,22 @@ public sealed partial class LauncherCore
         Action<string>? diagnostic = null
     )
     {
+        await localInstanceRegistration.WaitAsync(ct);
+        try
+        {
+            return await RefreshRegisteredDirectories(ct, diagnostic);
+        }
+        finally
+        {
+            localInstanceRegistration.Release();
+        }
+    }
+
+    async Task<LocalInstanceRefreshResult> RefreshRegisteredDirectories(
+        CancellationToken ct,
+        Action<string>? diagnostic
+    )
+    {
         var roots = new MinecraftDirectoryManager(store)
             .List()
             .Select(record => record.Path)
@@ -55,16 +120,23 @@ public sealed partial class LauncherCore
         var failed = 0;
         foreach (var root in roots)
         {
-            ct.ThrowIfCancellationRequested();
             try
             {
+                ct.ThrowIfCancellationRequested();
                 var scan = await ScanLocalInstances(root!, ct, diagnostic);
+                ct.ThrowIfCancellationRequested();
                 // 立即登记，使后续目录不会为同一个版本目录再建一条记录。
                 // Register right away so a later directory cannot create a
                 // second record for the same version folder.
                 store.Config.Instances.AddRange(scan.Instances);
                 added.AddRange(scan.Instances);
                 failed += scan.Failed;
+            }
+            catch (OperationCanceledException)
+            {
+                foreach (var instance in added)
+                    store.Config.Instances.Remove(instance);
+                throw;
             }
             catch (Exception ex)
                 when (ex is not OperationCanceledException and not OutOfMemoryException)

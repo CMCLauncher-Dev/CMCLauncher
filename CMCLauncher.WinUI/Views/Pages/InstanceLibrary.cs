@@ -628,6 +628,8 @@ public sealed partial class MainWindow
             return;
         await store.Save();
         SyncSelectedInstance();
+        pendingPageBody = null;
+        await RenderAsync();
         if (selected is { } replacement)
         {
             var message = UiFormat(
@@ -745,14 +747,7 @@ public sealed partial class MainWindow
                     "context.instancelibrary.wait_for_the_current_task_to_finish_or_cancel_it_before_deleting"
                 )
             );
-        if (
-            directory != null
-            && !string.Equals(
-                directory,
-                DeletableInstanceDirectory(instance),
-                StringComparison.OrdinalIgnoreCase
-            )
-        )
+        if (!store.TryConfirmVersionDeletion(instance, inspection, out directory))
             throw new InvalidOperationException(
                 Ui(
                     "context.instancelibrary.the_version_directory_has_changed_please_confirm_deletion_again"
@@ -879,38 +874,9 @@ public sealed partial class MainWindow
         await Run(async ct =>
         {
             await core.RefreshImportedMetadata(ct);
-            var scan = await core.ScanLocalInstances(path, ct, AddLog);
-            var root = scan.Root;
+            var scan = await core.RegisterLocalInstances(path, selectDefault, ct, AddLog);
             var pending = scan.Instances;
             var failed = scan.Failed;
-            var previousRoot = store.Config.Settings.MinecraftRoot;
-            var addedDirectory = !store.Config.MinecraftDirectories.Any(d =>
-                string.Equals(
-                    Path.GetFullPath(d.Path).TrimEnd('\\', '/'),
-                    Path.GetFullPath(root).TrimEnd('\\', '/'),
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-                ? new MinecraftDirectory { Path = Path.GetFullPath(root) }
-                : null;
-            if (addedDirectory != null)
-                store.Config.MinecraftDirectories.Add(addedDirectory);
-            if (selectDefault)
-                store.Config.Settings.MinecraftRoot = root;
-            store.Config.Instances.AddRange(pending);
-            try
-            {
-                await store.Save();
-            }
-            catch
-            {
-                store.Config.Settings.MinecraftRoot = previousRoot;
-                if (addedDirectory != null)
-                    store.Config.MinecraftDirectories.Remove(addedDirectory);
-                foreach (var instance in pending)
-                    store.Config.Instances.Remove(instance);
-                throw;
-            }
             Report(
                 UiFormat(selectDefault ? "Minecraft folder set, found {0} new versions" : "Found {0} new versions", pending.Count)
                     + (
