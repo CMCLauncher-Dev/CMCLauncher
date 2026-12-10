@@ -12,6 +12,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
 
@@ -238,6 +239,7 @@ public sealed partial class LauncherCore
                 if (File.Exists(temp))
                     File.Delete(temp);
             }
+            var allowDetectedChunking = true;
             for (var attempt = 0; ; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -245,6 +247,7 @@ public sealed partial class LauncherCore
                 if (batch != null)
                     await batch.Enter(ct);
                 var switchedSource = false;
+                var immediateRetry = false;
                 try
                 {
                     var offset = File.Exists(temp) ? new FileInfo(temp).Length : 0;
@@ -291,7 +294,8 @@ public sealed partial class LauncherCore
                     partialSource = endpoint;
                     partialTotal = responseTotal;
                     if (
-                        offset == 0
+                        allowDetectedChunking
+                        && offset == 0
                         && response.StatusCode == HttpStatusCode.OK
                         && responseTotal is long detectedTotal
                         && detectedTotal >= MultiThreadThreshold
@@ -300,21 +304,31 @@ public sealed partial class LauncherCore
                         && (hasHash || partialTag != null)
                     )
                     {
-                        await DownloadChunksFromInitialResponse(
-                            response,
-                            false,
-                            endpoint,
-                            partialTag,
-                            sources,
-                            official,
-                            mirror,
-                            policy,
-                            temp,
-                            detectedTotal,
-                            hasHash,
-                            maxWorkers,
-                            ct
-                        );
+                        try
+                        {
+                            await DownloadChunksFromInitialResponse(
+                                response,
+                                endpoint,
+                                partialTag,
+                                sources,
+                                official,
+                                mirror,
+                                policy,
+                                temp,
+                                detectedTotal,
+                                hasHash,
+                                maxWorkers,
+                                ct
+                            );
+                        }
+                        catch (Exception ex) when (!ct.IsCancellationRequested)
+                        {
+                            allowDetectedChunking = false;
+                            partialTotal = null;
+                            if (ex is InvalidDownloadRangeException)
+                                immediateRetry = true;
+                            throw;
+                        }
                     }
                     else
                         await CopyDownload(response.Content, temp, offset, responseTotal, ct);
@@ -362,7 +376,7 @@ public sealed partial class LauncherCore
                     }
                 }
                 finally { batch?.Leave(); }
-                if (!switchedSource)
+                if (!switchedSource && !immediateRetry)
                     await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct);
             }
         }
@@ -477,7 +491,6 @@ public sealed partial class LauncherCore
                     return false;
                 await DownloadChunksFromInitialResponse(
                     response,
-                    true,
                     endpoint,
                     strongTag,
                     sources,
@@ -512,7 +525,6 @@ public sealed partial class LauncherCore
 
     async Task DownloadChunksFromInitialResponse(
         HttpResponseMessage initialResponse,
-        bool initialIsPartial,
         Uri initialEndpoint,
         EntityTagHeaderValue? initialTag,
         Uri[] sources,
@@ -558,98 +570,123 @@ public sealed partial class LauncherCore
             }
         }
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using (var handle = File.OpenHandle(
-            temp,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            FileOptions.Asynchronous | FileOptions.RandomAccess,
-            preallocationSize: total
-        ))
+        Exception? firstError = null;
+        void RecordFailure(Exception ex)
         {
-            var tasks = new Task[ranges.Length];
-            tasks[0] = Task.Run(async () =>
+            if (ex is not OperationCanceledException || ct.IsCancellationRequested)
+                Interlocked.CompareExchange(ref firstError, ex, null);
+            linked.Cancel();
+        }
+        var completed = false;
+        try
+        {
+            using (var handle = File.OpenHandle(
+                temp,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                FileOptions.Asynchronous | FileOptions.RandomAccess,
+                preallocationSize: total
+            ))
             {
-                try
-                {
-                    var (start, end) = ranges[0];
-                    var expected = end - start + 1;
-                    long chunkWritten = 0;
-                    try
-                    {
-                        await CopyChunkToHandle(
-                            initialResponse.Content,
-                            handle,
-                            start,
-                            expected,
-                            initialIsPartial,
-                            bytes =>
-                            {
-                                chunkWritten += bytes;
-                                ReportChunkProgress(bytes);
-                            },
-                            linked.Token
-                        );
-                    }
-                    catch (InterruptedDownloadException) when (!linked.Token.IsCancellationRequested)
-                    {
-                        var resumeIndex = chunkSources.Length > 1 ? (startIndex + 1) % chunkSources.Length : startIndex;
-                        await DownloadSingleChunk(
-                            handle,
-                            start + chunkWritten,
-                            end,
-                            total,
-                            chunkSources,
-                            resumeIndex,
-                            official,
-                            mirror,
-                            policy,
-                            hasHash,
-                            initialTag,
-                            ReportChunkProgress,
-                            linked.Token
-                        );
-                    }
-                }
-                catch
-                {
-                    linked.Cancel();
-                    throw;
-                }
-            }, linked.Token);
-            for (var i = 1; i < ranges.Length; i++)
-            {
-                var (start, end) = ranges[i];
-                tasks[i] = Task.Run(async () =>
+                var tasks = new Task[ranges.Length];
+                tasks[0] = Task.Run(async () =>
                 {
                     try
                     {
-                        await DownloadSingleChunk(
-                            handle,
-                            start,
-                            end,
-                            total,
-                            chunkSources,
-                            startIndex,
-                            official,
-                            mirror,
-                            policy,
-                            hasHash,
-                            initialTag,
-                            ReportChunkProgress,
-                            linked.Token
-                        );
+                        var (start, end) = ranges[0];
+                        var expected = end - start + 1;
+                        long chunkWritten = 0;
+                        try
+                        {
+                            await CopyChunkToHandle(
+                                initialResponse.Content,
+                                handle,
+                                start,
+                                expected,
+                                bytes =>
+                                {
+                                    chunkWritten += bytes;
+                                    ReportChunkProgress(bytes);
+                                },
+                                linked.Token
+                            );
+                        }
+                        catch (InterruptedDownloadException) when (!linked.Token.IsCancellationRequested)
+                        {
+                            var resumeIndex = chunkSources.Length > 1 ? (startIndex + 1) % chunkSources.Length : startIndex;
+                            await DownloadSingleChunk(
+                                handle,
+                                start + chunkWritten,
+                                end,
+                                total,
+                                chunkSources,
+                                resumeIndex,
+                                official,
+                                mirror,
+                                policy,
+                                hasHash,
+                                initialTag,
+                                ReportChunkProgress,
+                                linked.Token
+                            );
+                        }
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        linked.Cancel();
+                        RecordFailure(ex);
                         throw;
                     }
                 }, linked.Token);
+                for (var i = 1; i < ranges.Length; i++)
+                {
+                    var (start, end) = ranges[i];
+                    tasks[i] = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await DownloadSingleChunk(
+                                handle,
+                                start,
+                                end,
+                                total,
+                                chunkSources,
+                                startIndex,
+                                official,
+                                mirror,
+                                policy,
+                                hasHash,
+                                initialTag,
+                                ReportChunkProgress,
+                                linked.Token
+                            );
+                        }
+                        catch (Exception ex)
+                        {
+                            RecordFailure(ex);
+                            throw;
+                        }
+                    }, linked.Token);
+                }
+                try
+                {
+                    await Task.WhenAll(tasks);
+                }
+                catch
+                {
+                    if (firstError != null)
+                        ExceptionDispatchInfo.Capture(firstError).Throw();
+                    throw;
+                }
+                if (RandomAccess.GetLength(handle) != total)
+                    throw new InvalidDataException("文件大小校验失败");
             }
-            await Task.WhenAll(tasks);
-            if (RandomAccess.GetLength(handle) != total)
-                throw new InvalidDataException("文件大小校验失败");
+            completed = true;
+        }
+        finally
+        {
+            if (!completed && File.Exists(temp))
+                File.Delete(temp);
         }
         if (pendingBytes > 0)
             DownloadBytes?.Invoke(pendingBytes);
@@ -712,7 +749,6 @@ public sealed partial class LauncherCore
                     handle,
                     currentStart,
                     expected,
-                    true,
                     bytes =>
                     {
                         chunkWritten += bytes;
@@ -727,7 +763,7 @@ public sealed partial class LauncherCore
             {
                 currentStart += chunkWritten;
                 var retryable = RetryableDownload(ex);
-                if (!retryable && ex is not InvalidDownloadRangeException)
+                if (!retryable)
                     rejected.Add(endpoint);
                 var alternate = (sourceIndex + 1) % sources.Length;
                 if (attempt == 3 || rejected.Count == sources.Length)
@@ -749,7 +785,6 @@ public sealed partial class LauncherCore
         SafeFileHandle handle,
         long fileOffset,
         long expectedLength,
-        bool exactEnd,
         Action<long> onBytes,
         CancellationToken ct
     )
@@ -784,7 +819,7 @@ public sealed partial class LauncherCore
                 written += count;
                 onBytes(count);
             }
-            if (exactEnd && written < expectedLength)
+            if (written < expectedLength)
                 throw new InterruptedDownloadException(new EndOfStreamException());
         }
         finally

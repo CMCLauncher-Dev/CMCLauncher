@@ -150,6 +150,52 @@ static class DownloadRecoveryTests
         if (fullRequests != 1 || !(await File.ReadAllBytesAsync(noRangeTarget)).SequenceEqual(largePayload))
             throw new InvalidOperationException("Server ignoring Range did not reuse the 200 OK response");
 
+        var detectedIgnoreGets = 0;
+        using var detectedIgnoreRange = new LauncherCore(store, new Handler(_ =>
+        {
+            Interlocked.Increment(ref detectedIgnoreGets);
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(largePayload),
+            };
+            response.Headers.AcceptRanges.Add("bytes");
+            response.Headers.ETag = new EntityTagHeaderValue("\"v1\"");
+            return response;
+        }));
+        var detectedIgnoreTarget = Path.Combine(root, "detected-ignore-range.jar");
+        await detectedIgnoreRange.Download("https://fixture.invalid/detected-ignore-range.jar", detectedIgnoreTarget);
+        if (detectedIgnoreGets < 2 || !(await File.ReadAllBytesAsync(detectedIgnoreTarget)).SequenceEqual(largePayload))
+            throw new InvalidOperationException("Detected-size chunked download did not fall back to single-stream when Range was ignored");
+
+        var sparseOuterGets = 0;
+        using var sparseRecovery = new LauncherCore(store, new Handler(request =>
+        {
+            if (request.Headers.Range?.Ranges.SingleOrDefault() is { From: long from, To: long to })
+            {
+                if (from == largePayload.Length / 4)
+                    return new(HttpStatusCode.ServiceUnavailable);
+                var slice = new ByteArrayContent(largePayload, (int)from, (int)(to - from + 1));
+                slice.Headers.ContentRange = new ContentRangeHeaderValue(from, to, largePayload.Length);
+                var partial = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = slice };
+                partial.Headers.ETag = new EntityTagHeaderValue("\"v2\"");
+                return partial;
+            }
+            if (request.Headers.Range != null)
+                throw new InvalidOperationException("Sparse chunked temp file was not cleared before prefix resumption");
+            Interlocked.Increment(ref sparseOuterGets);
+            var full = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(largePayload),
+            };
+            full.Headers.AcceptRanges.Add("bytes");
+            full.Headers.ETag = new EntityTagHeaderValue("\"v2\"");
+            return full;
+        }));
+        var sparseTarget = Path.Combine(root, "sparse-recovery.jar");
+        await sparseRecovery.Download("https://fixture.invalid/sparse-recovery.jar", sparseTarget);
+        if (sparseOuterGets != 2 || !(await File.ReadAllBytesAsync(sparseTarget)).SequenceEqual(largePayload))
+            throw new InvalidOperationException("Failed chunked download without hash did not discard sparse temp file");
+
         store.Config.Settings.DownloadThreads = 1;
         store.Config.Settings.GameDownloadSource = "auto";
         var officialHits = 0;
