@@ -194,16 +194,17 @@ public sealed partial class MainWindow
         ApplyWindowBlur(glass && store.Config.Settings.GlassBackgroundBlur);
     }
 
-    // 背景模糊与卡片不透明度相互独立：模糊由 DWM 对窗口背后内容做 BlurBehind，
+    // 背景模糊与卡片不透明度相互独立：模糊由 DWM 对窗口背后内容做 AcrylicBlurBehind，
     // 卡片表面的半透明（GlassOpacityPercent）始终叠加在模糊之上由 UI 单独控制。
+    // 着色色值使用低 Alpha 的 Win7 Aero 水蓝，让模糊与桌面之间浮现浅色玻璃层次。
     void ApplyWindowBlur(bool blur)
     {
         var hWnd = WindowNative.GetWindowHandle(this);
         var policy = new AccentPolicy
         {
-            AccentState = blur ? AccentState.ACCENT_ENABLE_BLURBEHIND : AccentState.ACCENT_DISABLED,
+            AccentState = blur ? AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND : AccentState.ACCENT_DISABLED,
             AccentFlags = 0,
-            GradientColor = 0,
+            GradientColor = blur ? 0x59E0EEF8u : 0,
             AnimationId = 0,
         };
         var size = Marshal.SizeOf<AccentPolicy>();
@@ -591,6 +592,12 @@ public sealed partial class MainWindow
         opacitySaveTimer.Interval = TimeSpan.FromMilliseconds(250);
         opacitySaveTimer.IsRepeating = false;
         opacitySaveTimer.Tick += async (_, _) => await SaveAppearance(applyPersonalization: false);
+        // 拖动滑块时重绘按 50ms 合并，避免每帧重建整幅半透明画刷导致闪屏；
+        // 最终值由该计时器落定后立即呈现，滑块松手前不会出现逐帧跳变。
+        var appearanceRedrawTimer = DispatcherQueue.CreateTimer();
+        appearanceRedrawTimer.Interval = TimeSpan.FromMilliseconds(50);
+        appearanceRedrawTimer.IsRepeating = false;
+        appearanceRedrawTimer.Tick += (_, _) => ApplyTheme(refreshWallpaper: false);
         Slider SurfaceOpacitySlider(string label, string tag, int value, Action<int> apply)
         {
             var slider = new Slider
@@ -610,7 +617,8 @@ public sealed partial class MainWindow
                 if (syncingAppearanceControls)
                     return;
                 apply(percent);
-                ApplyTheme(refreshWallpaper: false);
+                appearanceRedrawTimer.Stop();
+                appearanceRedrawTimer.Start();
                 opacitySaveTimer.Stop();
                 opacitySaveTimer.Start();
             };
@@ -656,7 +664,10 @@ public sealed partial class MainWindow
             settings.GlassOpacityPercent = (int)Math.Round(Math.Clamp(args.NewValue, 0, 100));
             glassOpacity.Header = OpacityLabel(settings.GlassOpacityPercent);
             SyncSurfaceOpacity();
-            ApplyTheme(refreshWallpaper: false);
+            // 与卡面不透明度滑块一致：拖动过程中的重绘合并到 appearanceRedrawTimer，
+            // 只在最终值稳定后落定，避免每帧重建半透明画刷引起的闪屏。
+            appearanceRedrawTimer.Stop();
+            appearanceRedrawTimer.Start();
             opacitySaveTimer.Stop();
             opacitySaveTimer.Start();
         };

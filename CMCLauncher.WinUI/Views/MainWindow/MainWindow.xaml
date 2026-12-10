@@ -612,17 +612,22 @@
           <GradientStop
             x:Name="AeroHighlightStart"
             Offset="0"
-            Color="#99FFFFFF"
+            Color="#E6FFFFFF"
           />
           <GradientStop
             x:Name="AeroHighlightMid"
-            Offset="0.16"
-            Color="#1FFFFFFF"
+            Offset="0.14"
+            Color="#59FFFFFF"
+          />
+          <GradientStop
+            x:Name="AeroHighlightBlue"
+            Offset="0.32"
+            Color="#241E90FF"
           />
           <GradientStop
             x:Name="AeroHighlightEnd"
-            Offset="0.35"
-            Color="#00FFFFFF"
+            Offset="0.5"
+            Color="#00000000"
           />
         </LinearGradientBrush>
       </Border.Background>
