@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         File.WriteAllText(file, "resourcePacks:[\"file/broken.zip\"]\n");
         var bad = core.OptionsBackups.BeforeLaunch(instance)!;
         core.OptionsBackups.Observe(instance, bad.Id, "[ERROR] Failed to load resource packs");
-        var previousShow = showCrashReportDialog;
+        var previousShow = showCrashReportWindow;
         var previousOptionsShow = showOptionsRecoveryDialog;
         var offered = false;
         store.Config.Instances.Add(instance);
@@ -66,12 +66,20 @@ public sealed partial class MainWindow
                         .Single(b => Equals(b.Tag, "options-backups"))
                 );
             }
-            showCrashReportDialog = dialog =>
+            showCrashReportWindow = async window =>
             {
                 offered =
-                    dialog.Title?.ToString() == Ui("Resource reload failed")
-                    && dialog.SecondaryButtonText == Ui("Restore options");
-                return Task.FromResult(ContentDialogResult.Secondary);
+                    window.Title == Ui("Resource reload failed")
+                    && window.Content is Microsoft.UI.Xaml.Controls.Grid layout
+                    && layout.Children.OfType<ScrollViewer>()
+                        .Select(scroll => scroll.Content)
+                        .OfType<StackPanel>()
+                        .SelectMany(panel => panel.Children)
+                        .OfType<Button>()
+                        .Any(button => Equals(button.Content, Ui("Restore options")));
+                var showing = ShowCrashReportWindow(window, () => CrashWindowAction.Restore);
+                window.Close();
+                return await showing;
             };
             var shell = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.System),
@@ -119,7 +127,7 @@ public sealed partial class MainWindow
         }
         finally
         {
-            showCrashReportDialog = previousShow;
+            showCrashReportWindow = previousShow;
             showOptionsRecoveryDialog = previousOptionsShow;
             store.Config.Instances.Remove(instance);
             await store.Save();

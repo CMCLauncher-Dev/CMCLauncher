@@ -29,6 +29,15 @@ public sealed partial class MainWindow
         var checks = new List<string>();
         try
         {
+            ShowGameCrash(new("Crash window fixture", 7, "Crash log fixture", null));
+            var crashWindow = OwnedWindows.Single(window => window.Title == Ui("The game crashed"));
+            if (!crashWindow.IsVisible || ReferenceEquals(crashWindow, this))
+                throw new IOException("The crash report did not open in its own visible window.");
+            crashWindow.Close();
+            if (gameCrashWindowsOpen != 0)
+                throw new IOException("Closing the crash window left it registered.");
+            checks.Add("PASS game crash report opens and closes in a separate native window");
+
             var icon = IconGlyph("\uE80F", 18);
             if (!FontManager.Current.TryGetGlyphTypeface(new Typeface(icon.FontFamily), out var iconTypeface)
                 || iconTypeface.FamilyName != "CMC Launcher Icons" || iconTypeface.GetGlyph('\uE80F') == 0)

@@ -67,32 +67,6 @@ public sealed partial class MainWindow
     }
 
     
-    private bool crashAnalysisPromptOpen;
-
-    private async void OfferCrashAnalysis(Func<string> readLog)
-    {
-        try
-        {
-            if (crashAnalysisPromptOpen || !CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.AvaloniaPluginId))
-                return;
-            crashAnalysisPromptOpen = true;
-            try
-            {
-                var log = await Task.Run(readLog);
-                var chinese = MarketLocale?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
-                if (await Confirm(chinese ? "Minecraft 异常退出" : "Minecraft exited unexpectedly",
-                    chinese ? "是否打开 AI 日志分析并预览本次崩溃日志？"
-                            : "Open AI Log Analysis to review this crash log?") &&
-                    CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.AvaloniaPluginId))
-                {
-                    await Navigate("plugin:" + CrashAnalysis.AvaloniaPluginId, crashLog: log);
-                }
-            }
-            finally { crashAnalysisPromptOpen = false; }
-        }
-        catch (Exception error) { session.Log("WARN", "Crash analysis: " + error.Message); }
-    }
-
     private Button CreateMarketButton()
     {
         var button = MarketButton("Market", () => ToggleMarket());

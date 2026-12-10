@@ -13,6 +13,7 @@ using CMCLauncher.Plugins;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
 using Microsoft.UI.Text;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -21,8 +22,31 @@ namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
-    internal Func<ContentDialog, Task<ContentDialogResult>> showCrashReportDialog =
-        async dialog => await dialog.ShowAsync();
+    enum CrashWindowAction { Close, Export, Restore, Analyze }
+
+    Func<Window, Task<CrashWindowAction>>? showCrashReportWindow;
+
+    async Task<CrashWindowAction> ShowCrashReportWindow(Window window, Func<CrashWindowAction> result)
+    {
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Closed += (_, _) => closed.TrySetResult();
+        void CloseWithLauncher(object sender, WindowEventArgs args)
+        {
+            if (!closed.Task.IsCompleted)
+                window.Close();
+        }
+        Closed += CloseWithLauncher;
+        try
+        {
+            window.Activate();
+            await closed.Task;
+            return result();
+        }
+        finally
+        {
+            Closed -= CloseWithLauncher;
+        }
+    }
 
     // 正常退出且没有本次新产生的崩溃文件时，不弹报告对话框。
     async Task HandleGameExit(Instance instance, Process process, DateTimeOffset launchStarted)
@@ -50,25 +74,29 @@ public sealed partial class MainWindow
                 )
             )
                 return;
-            // A crash needs a visible dialog owner even when the launcher was hidden
-            // or minimized for play. A clean exit returns before changing the window.
+            // Restore the launcher for actions that use its window, including the export picker.
             await RestoreLauncherWindowAsync();
             AppWindow.Show();
             if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter
                 && presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
                 presenter.Restore();
             Activate();
-            while (dialogOpen)
-                await Task.Delay(150);
             var logSnapshot = logs.ToArray();
-            var report = await Task.Run(() =>
-                CrashReport.Build(store, instance, process, logSnapshot, launchStarted)
-            );
-            // Another dialog may have opened while the report was being read.
-            while (dialogOpen)
-                await Task.Delay(150);
+            var gameDirectory = store.GameDirectory(instance);
+            var summary = $"Minecraft {instance.GameVersion} ({instance.Loader}){Environment.NewLine}Exit code: {exitCode}";
+            var (report, log) = await Task.Run(() => (
+                CrashReport.Build(store, instance, process, logSnapshot, launchStarted),
+                GameCrashArchive.ReadForAnalysis(process, gameDirectory, launchStarted, summary)
+            ));
             AddLog(Ui("The game exited unexpectedly; a crash report summary is ready."));
-            var content = new StackPanel { Spacing = 8 };
+            var content = new StackPanel { Spacing = 10 };
+            content.Children.Add(new TextBlock
+            {
+                Text = instance.Name,
+                FontSize = 19,
+                FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+            });
             content.Children.Add(
                 new TextBlock
                 {
@@ -133,68 +161,110 @@ public sealed partial class MainWindow
                     content.Children.Add(item);
                 }
             }
-            if (optionsRecovery != null) content.Children.Insert(0, Text(OptionsRecoveryText(optionsRecovery)));
-            var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+            if (optionsRecovery != null)
+                content.Children.Insert(0, Text(OptionsRecoveryText(optionsRecovery)));
+            content.Children.Add(new Expander
             {
-                XamlRoot = Content.XamlRoot,
-                RequestedTheme = lightTheme
-                    ? Microsoft.UI.Xaml.ElementTheme.Light
-                    : Microsoft.UI.Xaml.ElementTheme.Dark,
-                Title = Ui(optionsRecovery == null ? "The game crashed" : "Resource reload failed"),
-                Content = content,
-                PrimaryButtonText = Ui("Export error report"),
-                SecondaryButtonText = optionsRecovery == null ? "" : Ui(optionsRecovery.Recommended == null ? "Choose a backup" : "Restore options"),
-                CloseButtonText = Ui("context.crashreport.close"),
-                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Primary,
+                Header = Ui("Game logs"),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = new TextBlock
+                {
+                    Text = log,
+                    IsTextSelectionEnabled = true,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            });
+            var title = Ui(optionsRecovery == null ? "The game crashed" : "Resource reload failed");
+            var window = new Window { Title = title };
+            var layout = new Grid
+            {
+                Padding = new Thickness(24),
+                RowSpacing = 16,
+                RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark,
+                Background = new SolidColorBrush(lightTheme ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black),
+                RowDefinitions =
+                {
+                    new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
+                    new RowDefinition { Height = GridLength.Auto },
+                },
             };
-            var openAnalysis = false;
+            layout.Children.Add(new ScrollViewer { Content = content });
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var actionScroll = new ScrollViewer
+            {
+                Content = buttons,
+                HorizontalScrollMode = ScrollMode.Enabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            };
+            Grid.SetRow(actionScroll, 1);
+            layout.Children.Add(actionScroll);
+            window.Content = layout;
+            var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
+                AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest
+            ).WorkArea;
+            var scale = Content.XamlRoot?.RasterizationScale ?? 1;
+            var width = Math.Min((int)(760 * scale), area.Width);
+            var height = Math.Min((int)(500 * scale), area.Height);
+            window.AppWindow.MoveAndResize(new RectInt32(
+                area.X + (area.Width - width) / 2,
+                area.Y + (area.Height - height) / 2,
+                width,
+                height
+            ));
+            window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "assets", "cmc-logo.ico"));
+
+            var action = CrashWindowAction.Close;
+            void AddAction(string label, CrashWindowAction choice)
+            {
+                var button = new Button { Content = label };
+                button.Click += (_, _) =>
+                {
+                    action = choice;
+                    window.Close();
+                };
+                buttons.Children.Add(button);
+            }
+
+            AddAction(Ui("Export error report"), CrashWindowAction.Export);
+            if (optionsRecovery != null)
+                AddAction(
+                    Ui(optionsRecovery.Recommended == null ? "Choose a backup" : "Restore options"),
+                    CrashWindowAction.Restore
+                );
             if ((exitCode != 0 || crashFile != null) && CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.WinUIPluginId))
             {
                 var chinese = MarketLocale?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
-                var analyze = new Button { Content = chinese ? "打开 AI 日志分析" : "Open AI Log Analysis" };
-                analyze.Click += (_, _) =>
-                {
-                    openAnalysis = true;
-                    dialog.Hide();
-                };
-                content.Children.Insert(0, analyze);
+                AddAction(chinese ? "打开 AI 日志分析" : "Open AI Log Analysis", CrashWindowAction.Analyze);
             }
-            dialogOpen = true;
-            try
+            AddAction(Ui("context.crashreport.close"), CrashWindowAction.Close);
+
+            var result = showCrashReportWindow is { } show
+                ? await show(window)
+                : await ShowCrashReportWindow(window, () => action);
+            if (result == CrashWindowAction.Export)
+                await ExportCrashReport(report, process, gameDirectory, launchStarted);
+            else if (result == CrashWindowAction.Restore && optionsRecovery?.Recommended != null)
             {
-                var result = await showCrashReportDialog(dialog);
-                dialogOpen = false;
-                if (result == ContentDialogResult.Primary)
-                    await ExportCrashReport(report, process, store.GameDirectory(instance), launchStarted);
-                else if (result == ContentDialogResult.Secondary && optionsRecovery?.Recommended != null)
-                {
-                    restoringOptions = true;
-                    EnsureGameFilesIdle();
-                    await Task.Run(() => core.OptionsBackups.Restore(instance, optionsRecovery.Recommended.Id));
-                    Report(Ui("Options restored. They will take effect on the next game launch."));
-                }
-                else if (result == ContentDialogResult.Secondary && optionsRecovery != null)
-                {
-                    restoringOptions = true;
-                    await ShowOptionsBackups(instance);
-                }
-                if (optionsRecovery != null)
-                    await Task.Run(() => core.OptionsBackups.Acknowledge(instance, optionsRecovery.Failure.Id));
-                if (openAnalysis && CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.WinUIPluginId))
-                {
-                    var summary = $"Minecraft {instance.GameVersion} ({instance.Loader}){Environment.NewLine}Exit code: {exitCode}";
-                    var log = await Task.Run(() =>
-                        GameCrashArchive.ReadForAnalysis(process, store.GameDirectory(instance), launchStarted, summary));
-                    if (CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.WinUIPluginId))
-                    {
-                        page = "plugin:" + CrashAnalysis.WinUIPluginId;
-                        await RenderAsync(crashLog: log);
-                    }
-                }
+                restoringOptions = true;
+                EnsureGameFilesIdle();
+                await Task.Run(() => core.OptionsBackups.Restore(instance, optionsRecovery.Recommended.Id));
+                Report(Ui("Options restored. They will take effect on the next game launch."));
             }
-            finally
+            else if (result == CrashWindowAction.Restore && optionsRecovery != null)
             {
-                dialogOpen = false;
+                restoringOptions = true;
+                while (dialogOpen)
+                    await Task.Delay(150);
+                await ShowOptionsBackups(instance);
+            }
+            if (optionsRecovery != null)
+                await Task.Run(() => core.OptionsBackups.Acknowledge(instance, optionsRecovery.Failure.Id));
+            if (result == CrashWindowAction.Analyze && CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.WinUIPluginId))
+            {
+                page = "plugin:" + CrashAnalysis.WinUIPluginId;
+                await RenderAsync(crashLog: log);
             }
         }
         catch (Exception ex)
