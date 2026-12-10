@@ -203,8 +203,8 @@ public sealed partial class MainWindow
         var policy = new AccentPolicy
         {
             AccentState = blur ? AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND : AccentState.ACCENT_DISABLED,
-            AccentFlags = 0,
-            GradientColor = blur ? 0x59E0EEF8u : 0,
+            AccentFlags = blur ? 2u : 0u,
+            GradientColor = blur ? BlurAccentTint() : 0u,
             AnimationId = 0,
         };
         var size = Marshal.SizeOf<AccentPolicy>();
@@ -224,6 +224,14 @@ public sealed partial class MainWindow
         {
             Marshal.FreeHGlobal(pointer);
         }
+    }
+
+    uint BlurAccentTint()
+    {
+        if (store.Config.Settings.GlassStyle == "aero")
+            return lightTheme ? 0x59F8EEE0u : 0x5934261Au;
+        var bg = PaletteColor(lightTheme ? ThemeTokens.LightBg : ThemeTokens.DarkBg);
+        return (0x26u << 24) | ((uint)bg.B << 16) | ((uint)bg.G << 8) | bg.R;
     }
 
     enum AccentState

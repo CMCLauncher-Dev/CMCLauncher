@@ -159,7 +159,6 @@ public sealed partial class MainWindow
         TaskCountBadge.Background = Brush(PrimaryColor);
         TaskCountText.Foreground = new SolidColorBrush(Colors.White);
         var titleSurface = ContentBackdrop(Brush(bg).Color);
-        titleSurface.A = Math.Max(titleSurface.A, (byte)12);
         normalCaptionBackground = new SolidColorBrush(titleSurface);
         SetMarketCaption();
         TitleBrandBackground.Background = new SolidColorBrush(
@@ -168,11 +167,12 @@ public sealed partial class MainWindow
         TitleLabel.Foreground = Brush(text);
         foreach (var card in themeCards.Concat(taskCards))
             ApplyCardTheme(card);
-        // 标题栏按钮由系统绘制，不会跟随 XAML 画刷刷新，需要单独赋色。
+        if (!Verifying)
+            ApplyWindowBlur(micaEnabled && store.Config.Settings.GlassBackgroundBlur);
         if (AppWindowTitleBar.IsCustomizationSupported())
         {
             var bar = AppWindow.TitleBar;
-            bar.BackgroundColor = Backdrop(Brush(bg).Color);
+            bar.BackgroundColor = Colors.Transparent;
             bar.ForegroundColor = Brush(text).Color;
             bar.ButtonBackgroundColor = Colors.Transparent;
             bar.ButtonForegroundColor = Brush(text).Color;
@@ -184,7 +184,7 @@ public sealed partial class MainWindow
                 lightTheme ? ThemeTokens.LightTitlebarPressed : ThemeTokens.DarkTitlebarPressed
             ).Color;
             bar.ButtonPressedForegroundColor = Brush(text).Color;
-            bar.InactiveBackgroundColor = Backdrop(Brush(bg).Color);
+            bar.InactiveBackgroundColor = Colors.Transparent;
             bar.InactiveForegroundColor = Brush(muted).Color;
             bar.ButtonInactiveBackgroundColor = Colors.Transparent;
             bar.ButtonInactiveForegroundColor = Brush(muted).Color;
