@@ -39,7 +39,7 @@
     <!-- Major version + commit form the minor version identifier; the release flag is auto-filled at build time. -->
     <!-- 主版本号 + 提交号构成小版本识别号；发布标识在构建阶段自动填写。 -->
     <LauncherMajorVersion>1.0</LauncherMajorVersion>
-    <LauncherIsRelease Condition="'$(LauncherIsRelease)' == ''">true</LauncherIsRelease>
+    <LauncherIsRelease Condition="'$(LauncherIsRelease)' == ''">false</LauncherIsRelease>
     <IncludeNativeLibrariesForSelfExtract
       Condition="'$(PublishSingleFile)' == 'true'"
     >true</IncludeNativeLibrariesForSelfExtract>

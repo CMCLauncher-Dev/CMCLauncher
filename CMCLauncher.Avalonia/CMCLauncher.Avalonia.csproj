@@ -12,6 +12,9 @@
     <Version>1.0.5</Version>
     <ApplicationIcon>../CMCLauncher.WinUI/assets/cmc-logo.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup Condition="'$(LauncherIsRelease)' == 'true'">
+    <AssemblyMetadata Include="LauncherIsRelease" Value="true" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Condition="'$(Windows81)' == 'true'" Include="../CMCLauncher.Platform/Windows/CMCLauncher.Platform.Windows.csproj" />
     <ProjectReference Include="../CMCLauncher.Core/CMCLauncher.Core.csproj" />

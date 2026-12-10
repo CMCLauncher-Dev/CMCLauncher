@@ -73,7 +73,7 @@ jobs:
             if ($env:GITHUB_REF_NAME -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:[.-]\d+)?))?$') { throw 'Unsupported release tag' }
             $version = $Matches['version']
             if ($Matches['channel'] -in @('beta', 'alpha')) { $version += '-' + $Matches['channel'] + $Matches['revision'] }
-            $versionArguments = @("-p:Version=$version", "-p:InformationalVersion=$version")
+            $versionArguments = @("-p:Version=$version", "-p:InformationalVersion=$version", "-p:LauncherIsRelease=true")
           }
           if ($IsWindows) { $versionArguments += '-p:Windows81=true' }
           dotnet publish CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o .artifacts/avalonia-publish -p:CurseForgeConfigurationFile="$env:RUNNER_TEMP/curseforge-api.json" "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
@@ -439,7 +439,7 @@ jobs:
         shell: pwsh
         run: |
           $versionArguments = @()
-          if ($env:CMC_RELEASE_VERSION) { $versionArguments = @("-p:Version=$env:CMC_RELEASE_VERSION", "-p:InformationalVersion=$env:CMC_RELEASE_VERSION") }
+          if ($env:CMC_RELEASE_VERSION) { $versionArguments = @("-p:Version=$env:CMC_RELEASE_VERSION", "-p:InformationalVersion=$env:CMC_RELEASE_VERSION", "-p:LauncherIsRelease=true") }
           dotnet publish CMCLauncher.WinUI/CMCLauncher.WinUI.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true "-p:CurseForgeConfigurationFile=$env:RUNNER_TEMP/curseforge-api.json" -o dist/cmc-launcher "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
       - name: Verify WinUI pages
         if: matrix.format == 'zip'
