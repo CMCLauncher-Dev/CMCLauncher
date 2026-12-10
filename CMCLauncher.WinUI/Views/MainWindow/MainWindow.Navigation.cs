@@ -101,18 +101,14 @@ public sealed partial class MainWindow
     /// <summary>分组键到动画子菜单包装器的映射。</summary>
     readonly Dictionary<string, AnimatedSubmenu> animatedSubmenus = new();
     /// <summary>Groups whose inline submenu is currently open.</summary>
-    /// <summary>当前展开了内联子菜单的分组。</summary>
     readonly HashSet<string> expandedGroups = new();
     /// <summary>Backing field for the navigation target group.</summary>
-    /// <summary>导航目标分组字段的存储。</summary>
     string expandedNavigationTarget = "home";
 
     /// <summary>
     /// The group the current page belongs to. Setting it also opens that group, so callers
     /// that jump straight to a page still see its submenu; passing an empty string closes
     /// every group, which is what the previous single-value field did.
-    /// 当前页面所属的分组。赋值时同时展开该分组，直接跳转到某页的调用方仍能看到子菜单；
-    /// 传入空串会收起全部分组，与原先的单值字段行为一致。
     /// </summary>
     internal string expandedNavigation
     {
@@ -128,23 +124,17 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Whether the given group's submenu is open (groups open independently).</summary>
-    /// <summary>给定分组的子菜单是否展开（各分组独立展开）。</summary>
     bool IsGroupExpanded(string key) => expandedGroups.Contains(key);
 
     /// <summary>Sidebar width in the expanded state (px).</summary>
-    /// <summary>侧栏展开状态的宽度（px）。</summary>
     const double SidebarExpandedWidth = 204;
     /// <summary>Sidebar width in the collapsed state (px).</summary>
-    /// <summary>侧栏折叠状态的宽度（px）。</summary>
     const double SidebarCollapsedWidth = 60;
     /// <summary>Duration of the sidebar collapse/expand animation (ms).</summary>
-    /// <summary>侧栏折叠/展开动画的时长（ms）。</summary>
     const double SidebarCollapseAnimationMs = 450;
     /// <summary>Whether the sidebar is currently collapsed.</summary>
-    /// <summary>侧栏当前是否处于折叠状态。</summary>
     bool sidebarCollapsed;
     /// <summary>The running sidebar animation timer, if any.</summary>
-    /// <summary>正在运行的侧栏动画计时器（如有）。</summary>
     DispatcherTimer? sidebarAnimator;
     /// <summary>Scale factor applied to sidebar widths (from UI font size).</summary>
     /// <summary>应用于侧栏宽度的缩放系数（来自 UI 字体大小）。</summary>
