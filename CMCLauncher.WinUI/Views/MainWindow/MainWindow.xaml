@@ -80,7 +80,7 @@
       Height="40"
       ColumnDefinitions="204,*,Auto"
     >
-      <Border x:Name="TitleBrandBackground" />
+      <Border x:Name="TitleBrandBackground" BorderThickness="0,0,1,0" />
       <StackPanel
         x:Name="TitleBrandContent"
         Orientation="Horizontal"

@@ -3072,10 +3072,11 @@ public sealed partial class MainWindow
                 "version deletion uses a modal with cancel as the safe default"
             );
             var panel = (StackPanel)((ScrollViewer)dialog.Content).Content;
+            // 删除实例不再提供“只删记录”的选项：确认框只说明文件会一并移入回收站。
             Check(
-                panel.Children.OfType<CheckBox>().Single().IsChecked == true
+                !panel.Children.OfType<CheckBox>().Any()
                     && panel.Children.OfType<TextBlock>().Any(t => t.Text == deleteDirectory),
-                "version deletion modal shows the exact folder and keeps file deletion optional"
+                "version deletion modal shows the exact folder and always deletes its files"
             );
             var shown = dialog.ShowAsync();
             await Task.Delay(150);

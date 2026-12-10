@@ -319,6 +319,11 @@ public sealed partial class MainWindow : Window
             try
             {
                 await session.Core.RefreshImportedMetadata();
+                // 启动时校验上次选中的实例是否仍存在于本地目录。
+                // Verifies at startup that the previously selected instance still
+                // exists in its local directory.
+                if (!Verifying)
+                    await CheckSelectedInstance();
                 await Navigate("home");
                 if (Verifying)
                 {

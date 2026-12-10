@@ -35,6 +35,10 @@ public sealed partial class MainWindow
     // 两种布局使用相同筛选和排序，切换视图不会改变版本顺序。
     void Instances()
     {
+        // 进入页面时静默重扫本地目录，其他启动器或手动放入的版本无需手动刷新。
+        // Silently re-scans local directories on page entry so versions installed
+        // by other launchers or by hand appear without a manual refresh.
+        _ = RefreshInstanceLibrary();
         Header("Instances", "");
         var directoryPaths = store
             .Config.Instances.Select(store.StorageDirectory)
@@ -105,6 +109,7 @@ public sealed partial class MainWindow
         {
             "全部实例",
             "收藏",
+            "Hidden instances",
             "原版",
             "Fabric",
             "Forge",
@@ -115,6 +120,7 @@ public sealed partial class MainWindow
         {
             Ui("All versions"),
             Ui("Favorites"),
+            Ui("Hidden instances"),
             Ui("Vanilla"),
             "Fabric",
             "Forge",
@@ -223,11 +229,13 @@ public sealed partial class MainWindow
         Grid.SetColumn(sorting, 4);
         search.Children.Add(sorting);
         var allFilter = instanceFilter is "全部实例" or "All versions";
+        var hiddenFilter = instanceFilter == "Hidden instances";
         var favoriteFilter = instanceFilter is "收藏" or "Favorites";
         var loaderFilter = Ui(instanceFilter);
         var instances = store
             .Config.Instances.Where(i =>
-                (
+                i.HiddenFromInstanceList == hiddenFilter
+                && (
                     instanceDirectoryFilter.Length == 0
                     || string.Equals(
                         store.StorageDirectory(i),
@@ -236,7 +244,7 @@ public sealed partial class MainWindow
                     )
                 )
                 && (
-                    allFilter
+                    allFilter || hiddenFilter
                     || (favoriteFilter ? i.Favorite : LoaderCategory(i.Loader) == loaderFilter)
                 )
                 && (
@@ -427,6 +435,23 @@ public sealed partial class MainWindow
                 };
                 menu.Items.Add(settingsItem);
                 menu.Items.Add(openItem);
+                var visibilityItem = new MenuFlyoutItem
+                {
+                    Text = Ui(instance.HiddenFromInstanceList ? "Show in list" : "Hide from list"),
+                };
+                visibilityItem.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        await store.SetInstanceListHidden(instance, !instance.HiddenFromInstanceList);
+                        Render();
+                    }
+                    catch (Exception ex)
+                    {
+                        await Error(ex);
+                    }
+                };
+                menu.Items.Add(visibilityItem);
                 menu.Items.Add(new MenuFlyoutSeparator());
                 menu.Items.Add(deleteItem);
                 var launch = Action("Launch game", async (_, _) => await Launch(instance));
@@ -566,6 +591,88 @@ public sealed partial class MainWindow
     string? DeletableInstanceDirectory(Instance instance) =>
         store.DeletableInstanceDirectory(instance);
 
+    bool instanceLibraryRefreshing;
+
+    // 列表页每次重绘都会走到这里，扫描因此限频，避免同一目录被反复全盘遍历。
+    // This page is rebuilt often, so scans are rate limited instead of walking
+    // the same directories over and over.
+    static readonly TimeSpan InstanceLibraryScanInterval = TimeSpan.FromSeconds(5);
+    DateTime instanceLibraryScanTime;
+
+    // 自动刷新实例列表：只读扫描已注册的 Minecraft 目录，登记新发现的版本。
+    // 发现新实例后重建页面，使列表与其他启动器写入的版本保持同步。
+    // Auto-refreshes the instance list with a read-only scan of the registered
+    // Minecraft directories. The page is rebuilt when new versions are found so
+    // the list follows versions written by other launchers.
+    async Task RefreshInstanceLibrary()
+    {
+        if (
+            instanceLibraryRefreshing
+            || DateTime.UtcNow - instanceLibraryScanTime < InstanceLibraryScanInterval
+        )
+            return;
+        instanceLibraryScanTime = DateTime.UtcNow;
+        instanceLibraryRefreshing = true;
+        try
+        {
+            var result = await core.RefreshLocalInstances(diagnostic: RuntimeLog.Debug);
+            if (result.SelectionRepaired)
+                SyncSelectedInstance();
+            if (result.Added > 0)
+            {
+                var message = UiFormat(
+                    "{0} new instance(s) found in local Minecraft directories",
+                    result.Added
+                );
+                Report(message);
+                ShowToast(message);
+                if (page == "instances")
+                    Render();
+            }
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.Write("WARN", "Local instance refresh failed: " + ex.Message);
+        }
+        finally
+        {
+            instanceLibraryRefreshing = false;
+        }
+    }
+
+    // 启动时检查上次选中的实例是否仍然存在，文件已消失时改选可用的实例。
+    // Checks that the instance selected in the previous session still exists and
+    // switches to a usable one when its files are gone.
+    async Task CheckSelectedInstance()
+    {
+        if (!core.EnsureSelectedInstance())
+            return;
+        await store.Save();
+        SyncSelectedInstance();
+        pendingPageBody = null;
+        await RenderAsync();
+        if (selected is { } replacement)
+        {
+            var message = UiFormat(
+                "The selected instance is no longer available. Switched to “{0}”.",
+                replacement.Name
+            );
+            Report(message);
+            ShowToast(message, InfoBarSeverity.Warning);
+        }
+    }
+
+    // 把列表中的选中项同步到配置里被修正后的实例。
+    // Syncs the selected instance with the one repaired in the configuration.
+    void SyncSelectedInstance()
+    {
+        var current = store.Config.Instances.FirstOrDefault(i =>
+            i.Id == store.Config.SelectedInstanceId
+        );
+        if (!ReferenceEquals(current, selected))
+            selected = current;
+    }
+
     async Task ConfirmDeleteInstance(Instance instance, FrameworkElement anchor)
     {
         if (task != null || AnyGameLaunching || runningGames.Contains(instance, store.GameDirectory(instance)))
@@ -576,44 +683,24 @@ public sealed partial class MainWindow
             );
         var inspection = store.InspectVersionDeletion(instance);
         var directory = inspection.DeletableDirectory;
-        var deleteFiles = new CheckBox
-        {
-            Content = Ui("Also delete version files (move to Recycle Bin)"),
-            IsChecked = directory != null && Directory.Exists(directory),
-            IsEnabled = directory != null && Directory.Exists(directory),
-        };
+        // 删除实例必须连文件一起删；文件被其他版本共享或无法安全判定时不给删，
+        // 否则会在磁盘上留下无人管理的版本目录。
+        // Deleting an instance always removes its files as well; when the files
+        // are shared or cannot be verified safely the deletion is refused, so no
+        // unmanaged version folder is left on disk.
+        var blocked = directory == null && Directory.Exists(inspection.Directory);
+        var note = blocked
+            ? "Files are shared with other versions or cannot be verified; nothing was removed."
+            : "Its files are also moved to the system recycle bin.";
         var content = new StackPanel { Spacing = 10 };
-        content.Children.Add(Text(UiFormat("Remove “{0}” from the launcher.", instance.Name), 14));
-        content.Children.Add(deleteFiles);
-        if (directory == null)
+        content.Children.Add(Text(Ui(note), 13));
+        if (blocked && inspection.RelatedVersions.Count > 0)
         {
-            var related = string.Join(", ", inspection.RelatedVersions);
-            var reason = inspection.Reason switch
-            {
-                VersionDeletionBlockReason.Dependency => UiFormat(
-                    "Version files are kept because these versions reference this profile or client JAR: {0}. Remove or migrate those versions first.",
-                    related
-                ),
-                VersionDeletionBlockReason.SharedDirectory => UiFormat(
-                    "This version directory overlaps with: {0}. Only the launcher entry will be removed.",
-                    related
-                ),
-                VersionDeletionBlockReason.UnreadableProfile => UiFormat(
-                    "Cannot verify version references because a profile could not be read: {0}. Version files will be kept.",
-                    related
-                ),
-                VersionDeletionBlockReason.UnsafePath => Ui(
-                    "The version path could not be verified safely. Version files will be kept."
-                ),
-                _ => Ui(
-                    "This path is not an individual version folder. Shared Minecraft files will be kept."
-                ),
-            };
-            content.Children.Add(Text(reason, 12));
+            content.Children.Add(Text(string.Join(", ", inspection.RelatedVersions), 12));
             if (inspection.Directory != null)
                 content.Children.Add(Text(inspection.Directory, 12));
         }
-        else
+        else if (directory != null)
         {
             var path = Text(directory, 12);
             path.Opacity = .7;
@@ -633,8 +720,8 @@ public sealed partial class MainWindow
                 HorizontalScrollMode = ScrollMode.Disabled,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             },
-            PrimaryButtonText = Ui("Delete version"),
-            CloseButtonText = Ui("Cancel"),
+            PrimaryButtonText = blocked ? null : Ui("Delete version"),
+            CloseButtonText = Ui(blocked ? "Close" : "Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         dialog.PrimaryButtonStyle = new Style(typeof(Button))
@@ -673,7 +760,7 @@ public sealed partial class MainWindow
         {
             dialogOpen = false;
         }
-        if (result != ContentDialogResult.Primary)
+        if (blocked || result != ContentDialogResult.Primary)
             return;
         if (task != null || AnyGameLaunching || runningGames.Contains(instance, store.GameDirectory(instance)))
             throw new InvalidOperationException(
@@ -681,20 +768,13 @@ public sealed partial class MainWindow
                     "context.instancelibrary.wait_for_the_current_task_to_finish_or_cancel_it_before_deleting"
                 )
             );
-        if (
-            deleteFiles.IsChecked == true
-            && !string.Equals(
-                directory,
-                DeletableInstanceDirectory(instance),
-                StringComparison.OrdinalIgnoreCase
-            )
-        )
+        if (!store.TryConfirmVersionDeletion(instance, inspection, out directory))
             throw new InvalidOperationException(
                 Ui(
                     "context.instancelibrary.the_version_directory_has_changed_please_confirm_deletion_again"
                 )
             );
-        await DeleteInstance(instance, deleteFiles.IsChecked == true ? directory : null);
+        await DeleteInstance(instance, directory);
     }
 
     // 先保存配置再移入回收站；出错时恢复列表位置和选中项。
@@ -815,38 +895,9 @@ public sealed partial class MainWindow
         await Run(async ct =>
         {
             await core.RefreshImportedMetadata(ct);
-            var scan = await core.ScanLocalInstances(path, ct, AddLog);
-            var root = scan.Root;
+            var scan = await core.RegisterLocalInstances(path, selectDefault, ct, AddLog);
             var pending = scan.Instances;
             var failed = scan.Failed;
-            var previousRoot = store.Config.Settings.MinecraftRoot;
-            var addedDirectory = !store.Config.MinecraftDirectories.Any(d =>
-                string.Equals(
-                    Path.GetFullPath(d.Path).TrimEnd('\\', '/'),
-                    Path.GetFullPath(root).TrimEnd('\\', '/'),
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-                ? new MinecraftDirectory { Path = Path.GetFullPath(root) }
-                : null;
-            if (addedDirectory != null)
-                store.Config.MinecraftDirectories.Add(addedDirectory);
-            if (selectDefault)
-                store.Config.Settings.MinecraftRoot = root;
-            store.Config.Instances.AddRange(pending);
-            try
-            {
-                await store.Save();
-            }
-            catch
-            {
-                store.Config.Settings.MinecraftRoot = previousRoot;
-                if (addedDirectory != null)
-                    store.Config.MinecraftDirectories.Remove(addedDirectory);
-                foreach (var instance in pending)
-                    store.Config.Instances.Remove(instance);
-                throw;
-            }
             Report(
                 UiFormat(selectDefault ? "Minecraft folder set, found {0} new versions" : "Found {0} new versions", pending.Count)
                     + (
