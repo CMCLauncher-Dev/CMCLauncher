@@ -150,7 +150,7 @@ internal static class Program
         {
             OleUninitialize();
         }
-        return 0;
+        return Environment.ExitCode;
     }
 
     private static void RegisterLauncherProtocol(bool localBuild)
@@ -343,6 +343,7 @@ public sealed partial class CMCApp : Application
             await File.WriteAllTextAsync(Path.Combine(directory, "failure.txt"), ex.ToString());
             Environment.ExitCode = 1;
         }
-        Exit();
+        // Close through the window so its timers and services are stopped before XAML shuts down.
+        window.Close();
     }
 }
