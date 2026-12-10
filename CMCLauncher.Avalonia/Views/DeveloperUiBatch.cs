@@ -46,6 +46,7 @@ public sealed partial class MainWindow
     {
         var origin = route;
         var originalGroup = expandedNavigation;
+        var originalGroups = new HashSet<string>(expandedGroups);
         var originalOffset = uiExportScroll.Offset;
         var expected = route;
         var revision = generation;
@@ -116,6 +117,9 @@ public sealed partial class MainWindow
             {
                 await Navigate(origin);
                 expandedNavigation = originalGroup;
+                expandedGroups.Clear();
+                foreach (var group in originalGroups)
+                    expandedGroups.Add(group);
                 SyncNavigation(false);
                 await Dispatcher.UIThread.InvokeAsync(() => uiExportScroll.Offset = originalOffset, DispatcherPriority.Loaded);
             }

@@ -591,6 +591,20 @@ public sealed partial class MainWindow
                 && animatedSubmenus["downloads"].View.Visibility == Visibility.Collapsed,
             "collapsed submenu releases sidebar space after animation"
         );
+        // 展开第二个分组时第一个仍保持展开（#93）。
+        // Opening a second group leaves the first one open (#93).
+        expandedNavigation = "downloads";
+        SyncNavigation();
+        expandedNavigation = "settings";
+        SyncNavigation();
+        await Task.Delay(300);
+        Check(
+            navigationSubmenus["downloads"].Visibility == Visibility.Visible
+                && navigationSubmenus["settings"].Visibility == Visibility.Visible,
+            "opening another group keeps the previous submenu open"
+        );
+        expandedNavigation = "";
+        SyncNavigation();
         var oldHomeBrush = navigationButtons["root:home"].Background;
         page = "downloads";
         SyncNavigation();

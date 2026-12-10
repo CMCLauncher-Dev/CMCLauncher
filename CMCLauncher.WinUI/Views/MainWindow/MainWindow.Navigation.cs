@@ -100,9 +100,36 @@ public sealed partial class MainWindow
     /// <summary>Maps group keys to their animated submenu wrappers.</summary>
     /// <summary>分组键到动画子菜单包装器的映射。</summary>
     readonly Dictionary<string, AnimatedSubmenu> animatedSubmenus = new();
-    /// <summary>The key of the currently expanded navigation group.</summary>
-    /// <summary>当前展开的导航分组键。</summary>
-    internal string expandedNavigation = "home";
+    /// <summary>Groups whose inline submenu is currently open.</summary>
+    /// <summary>当前展开了内联子菜单的分组。</summary>
+    readonly HashSet<string> expandedGroups = new();
+    /// <summary>Backing field for the navigation target group.</summary>
+    /// <summary>导航目标分组字段的存储。</summary>
+    string expandedNavigationTarget = "home";
+
+    /// <summary>
+    /// The group the current page belongs to. Setting it also opens that group, so callers
+    /// that jump straight to a page still see its submenu; passing an empty string closes
+    /// every group, which is what the previous single-value field did.
+    /// 当前页面所属的分组。赋值时同时展开该分组，直接跳转到某页的调用方仍能看到子菜单；
+    /// 传入空串会收起全部分组，与原先的单值字段行为一致。
+    /// </summary>
+    internal string expandedNavigation
+    {
+        get => expandedNavigationTarget;
+        set
+        {
+            expandedNavigationTarget = value;
+            if (value.Length == 0)
+                expandedGroups.Clear();
+            else
+                expandedGroups.Add(value);
+        }
+    }
+
+    /// <summary>Whether the given group's submenu is open (groups open independently).</summary>
+    /// <summary>给定分组的子菜单是否展开（各分组独立展开）。</summary>
+    bool IsGroupExpanded(string key) => expandedGroups.Contains(key);
 
     /// <summary>Sidebar width in the expanded state (px).</summary>
     /// <summary>侧栏展开状态的宽度（px）。</summary>
@@ -244,7 +271,12 @@ public sealed partial class MainWindow
                     }
                     return;
                 }
-                expandedNavigation = expandedNavigation == key ? "" : key;
+                // 各分组独立展开：打开另一组不会收起已经展开的分组。
+                // Groups open independently: expanding another group leaves this one open.
+                if (IsGroupExpanded(key))
+                    expandedGroups.Remove(key);
+                else
+                    expandedGroups.Add(key);
                 SyncNavigation();
             }
         );
@@ -273,7 +305,7 @@ public sealed partial class MainWindow
                 CloseCollapsedSubmenu();
                 if (
                     page == child.Page
-                    && expandedNavigation == key
+                    && IsGroupExpanded(key)
                     && (page != "version-settings" || kind == "overview")
                 )
                     return;
@@ -429,7 +461,7 @@ public sealed partial class MainWindow
         }
         foreach (var (key, submenu) in navigationSubmenus)
         {
-            var visible = expandedNavigation == key && !sidebarCollapsed;
+            var visible = IsGroupExpanded(key) && !sidebarCollapsed;
             animatedSubmenus[key]
                 .SetExpanded(visible, pageFrameReady && systemUi.AnimationsEnabled);
         }
@@ -507,7 +539,7 @@ public sealed partial class MainWindow
                 && root.Content is Grid grid
                 && grid.Children.OfType<FontIcon>().LastOrDefault() is { } chevron
             )
-                chevron.Glyph = expandedNavigation == group ? "\uE70E" : "\uE70D";
+                chevron.Glyph = IsGroupExpanded(group) ? "\uE70E" : "\uE70D";
     }
 
     /// <summary>Applies the sidebar scale factor to a base width.</summary>
@@ -631,7 +663,7 @@ public sealed partial class MainWindow
     {
         var animate = pageFrameReady && systemUi.AnimationsEnabled;
         foreach (var (key, submenu) in navigationSubmenus)
-            animatedSubmenus[key].SetExpanded(!collapsed && expandedNavigation == key, animate);
+            animatedSubmenus[key].SetExpanded(!collapsed && IsGroupExpanded(key), animate);
         foreach (var button in navigationButtons.Values)
         {
             if (button.Content is not Grid row)

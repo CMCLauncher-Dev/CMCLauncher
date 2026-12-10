@@ -56,7 +56,30 @@ public sealed partial class MainWindow
     > navigationTweens = new();
     readonly DispatcherTimer navigationTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     bool navigationTimerReady;
-    string expandedNavigation = "home";
+    readonly HashSet<string> expandedGroups = new();
+    string expandedNavigationTarget = "home";
+
+    /// <summary>
+    /// 当前页面所属的分组。赋值时同时展开该分组，直接跳转到某页的调用方仍能看到子菜单；
+    /// 传入空串会收起全部分组，与原先单值字段的行为一致。
+    /// The group the current page belongs to. Setting it also opens that group; an empty
+    /// string closes every group, matching the previous single-value field.
+    /// </summary>
+    string expandedNavigation
+    {
+        get => expandedNavigationTarget;
+        set
+        {
+            expandedNavigationTarget = value;
+            if (value.Length == 0)
+                expandedGroups.Clear();
+            else
+                expandedGroups.Add(value);
+        }
+    }
+
+    /// <summary>分组子菜单是否展开（各分组独立展开）。</summary>
+    bool IsGroupExpanded(string key) => expandedGroups.Contains(key);
     string? previousRoot,
         previousPage;
 
@@ -292,7 +315,12 @@ public sealed partial class MainWindow
                         ShowCollapsedNavigationMenu(root, group);
                         return Task.CompletedTask;
                     }
-                    expandedNavigation = expandedNavigation == group.Key ? "" : group.Key;
+                    // 各分组独立展开：打开另一组不会收起已经展开的分组。
+                    // Groups open independently: expanding another group leaves this one open.
+                    if (IsGroupExpanded(group.Key))
+                        expandedGroups.Remove(group.Key);
+                    else
+                        expandedGroups.Add(group.Key);
                     SyncNavigation();
                     return Task.CompletedTask;
                 }
@@ -324,7 +352,7 @@ public sealed partial class MainWindow
                         entry.Glyph,
                         entry.AvaloniaRoute,
                         () =>
-                            route == entry.AvaloniaRoute && expandedNavigation == group.Key
+                            route == entry.AvaloniaRoute && IsGroupExpanded(group.Key)
                                 ? Task.CompletedTask
                                 : Navigate(entry.AvaloniaRoute),
                         true
@@ -632,7 +660,7 @@ public sealed partial class MainWindow
         if (expandForRoute && navigationGroups.ContainsKey(group))
             expandedNavigation = group;
         foreach (var (key, submenu) in navigationGroups)
-            SetGroupExpanded(submenu, !session.Store.Config.Settings.SidebarCollapsed && expandedNavigation == key, animate && IsLoaded);
+            SetGroupExpanded(submenu, !session.Store.Config.Settings.SidebarCollapsed && IsGroupExpanded(key), animate && IsLoaded);
         var rootKey = "root:" + group;
         var keys = navigationButtons.Keys.ToList();
         foreach (var (key, visual) in navigationVisuals)
@@ -681,7 +709,7 @@ public sealed partial class MainWindow
                     .LastOrDefault(p => p.Tag?.ToString() == "chevron")
                     is { } chevron
             )
-                chevron.Text = expandedNavigation == key.Replace("root:", "") ? "\uE70E" : "\uE70D";
+                chevron.Text = IsGroupExpanded(key.Replace("root:", "")) ? "\uE70E" : "\uE70D";
         }
         previousRoot = route == "logs" ? null : rootKey;
         previousPage = route == "logs" ? null : selected;

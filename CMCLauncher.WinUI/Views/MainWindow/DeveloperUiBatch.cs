@@ -38,6 +38,7 @@ public sealed partial class MainWindow
         var origin = page;
         var originalKind = kind;
         var originalGroup = expandedNavigation;
+        var originalGroups = new HashSet<string>(expandedGroups);
         var offsetX = PageViewport.HorizontalOffset;
         var offsetY = PageViewport.VerticalOffset;
         var expected = page;
@@ -93,6 +94,9 @@ public sealed partial class MainWindow
                 page = origin;
                 kind = originalKind;
                 expandedNavigation = originalGroup;
+                expandedGroups.Clear();
+                foreach (var group in originalGroups)
+                    expandedGroups.Add(group);
                 await RenderAsync();
                 await WaitForUiExportLayout();
                 PageViewport.ChangeView(offsetX, offsetY, null, true);
