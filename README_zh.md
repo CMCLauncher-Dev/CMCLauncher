@@ -56,6 +56,8 @@ Linux 和 macOS 构建供测试使用。macOS 构建 **尚未签名或公证**�
 
 平台要求与已知限制请参阅 [Linux 打包说明](docs/LINUX_PACKAGES.md)和 [Avalonia 前端说明](CMCLauncher.Avalonia/README.md)。
 
+想在手机上玩？[CMCLauncher PE](https://github.com/CMCLauncher-Dev/CMCLauncher-PE) 把同样的账号、版本与模组管理带到 Android 上的 Minecraft Java 版（Android 8.0+，arm64-v8a）。
+
 ## 为下一个世界准备就绪
 
 <table>

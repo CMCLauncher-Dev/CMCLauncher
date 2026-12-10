@@ -48,6 +48,8 @@ Linux と macOS のビルドはテスト用です。macOS ビルドは **署名�
 
 動作要件と既知の制限については、[Linux パッケージガイド](docs/LINUX_PACKAGES.md)と [Avalonia フロントエンドの説明](CMCLauncher.Avalonia/README.md)を参照してください。
 
+スマートフォンで遊ぶなら、[CMCLauncher PE](https://github.com/CMCLauncher-Dev/CMCLauncher-PE) が Android 上の Minecraft Java Edition に同じアカウント・バージョン・Mod 管理を提供します（Android 8.0 以上、arm64-v8a）。
+
 ## プレビュー
 
 <div align="center">

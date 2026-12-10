@@ -60,6 +60,8 @@ Linux and macOS builds are for testing. macOS builds are **not signed or notariz
 
 See the [Linux package guide](docs/LINUX_PACKAGES.md) and [Avalonia frontend notes](CMCLauncher.Avalonia/README.md) for platform requirements and known limitations.
 
+Playing on Android? [CMCLauncher PE](https://github.com/CMCLauncher-Dev/CMCLauncher-PE) brings the same account, version and mod management to Minecraft Java Edition on phones and tablets (Android 8.0+, arm64-v8a).
+
 ## Ready for your next world
 
 <table>
