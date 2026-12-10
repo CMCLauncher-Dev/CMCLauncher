@@ -427,7 +427,11 @@ public sealed partial class LauncherCore : IDisposable
             Proxy = proxy,
             UseProxy = useProxy,
             MaxConnectionsPerServer = 256,
+            EnableMultipleHttp2Connections = true,
+            InitialHttp2StreamWindowSize = 2 * 1024 * 1024,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
         };
         handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, chain, errors) =>
             CertificatePolicy.Validate(certificate, chain, errors, ignoreSslErrors, blocked);

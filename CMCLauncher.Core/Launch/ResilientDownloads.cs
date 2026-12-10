@@ -8,10 +8,12 @@
 // range  validation.
 // ============================================================================
 
+using System.Buffers;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
 
 namespace CMCLauncher;
 
@@ -28,15 +30,44 @@ public sealed partial class LauncherCore
     // 下载并发批次：限制同时进行的下载数量，并在连续失败时自动降低并发。
     // Download concurrency batch: limits simultaneous downloads and automatically reduces
     // concurrency after consecutive failures.
+    const long MultiThreadThreshold = 2 * 1024 * 1024;
+    const long MinChunkSize = 512 * 1024;
+    const int MaxChunksPerFile = 16;
+
     sealed class DownloadBatch(int limit)
     {
         readonly object gate = new();
+        readonly int maxLimit = limit;
         TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int active;
         int failures;
+        int successes;
+        bool preferAlternate;
 
-        // 进入批次：若已达并发上限则等待有下载完成（Leave 唤醒）。
-        // Enters the batch: waits for a download to finish (woken by Leave) when the limit is reached.
+        public int CurrentLimit
+        {
+            get
+            {
+                lock (gate)
+                    return limit;
+            }
+        }
+
+        public bool PreferAlternate
+        {
+            get
+            {
+                lock (gate)
+                    return preferAlternate;
+            }
+        }
+
+        public void SetPreferAlternate(bool value)
+        {
+            lock (gate)
+                preferAlternate = value;
+        }
+
         public async Task Enter(CancellationToken ct)
         {
             while (true)
@@ -56,8 +87,6 @@ public sealed partial class LauncherCore
             }
         }
 
-        // 离开批次：释放一个并发槽位并唤醒等待者。
-        // Leaves the batch: frees one concurrency slot and wakes waiters.
         public void Leave()
         {
             lock (gate)
@@ -68,18 +97,28 @@ public sealed partial class LauncherCore
             }
         }
 
-        // 记录一次下载结果；连续两次失败后将并发上限减半（最低 1），返回新的上限。
-        // Records a download result; after two consecutive failures the limit is halved (min 1),
-        // returning the new limit.
         public int? Record(bool failed)
         {
             lock (gate)
             {
-                if (!failed || ++failures == 2)
+                if (failed)
                 {
-                    failures = 0;
-                    if (failed && limit > 1)
-                        return limit = Math.Max(1, limit / 2);
+                    successes = 0;
+                    if (++failures == 2)
+                    {
+                        failures = 0;
+                        if (limit > 1)
+                            return limit = Math.Max(1, limit / 2);
+                    }
+                    return null;
+                }
+                failures = 0;
+                if (limit < maxLimit && ++successes >= 16)
+                {
+                    successes = 0;
+                    limit++;
+                    changed.TrySetResult();
+                    changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 }
                 return null;
             }
@@ -157,22 +196,57 @@ public sealed partial class LauncherCore
         EntityTagHeaderValue? partialTag = null;
         long? partialTotal = null;
         var rejected = new HashSet<Uri>();
-        var sourceIndex = 0;
         var batch = downloadBatch.Value;
+        var sourceIndex = sources.Length > 1 && batch is { PreferAlternate: true } ? 1 : 0;
+        var initialSourceIndex = sourceIndex;
+        var concurrency = batch?.CurrentLimit ?? DownloadConcurrency(store.Config.Settings);
+        var maxWorkers = batch == null
+            ? Math.Min(MaxChunksPerFile, concurrency)
+            : Math.Min(4, concurrency);
         try
         {
-            // 重试循环：最多 4 次尝试（attempt 0..3），失败后指数退避（1s、2s、4s）。
-            // Retry loop: up to 4 attempts (attempt 0..3) with exponential backoff (1s, 2s, 4s).
+            if (size is long knownSize && knownSize >= MultiThreadThreshold && maxWorkers > 1)
+            {
+                if (batch != null)
+                    await batch.Enter(ct);
+                var chunkedDone = false;
+                try
+                {
+                    chunkedDone = await TryDownloadChunked(
+                        sources,
+                        sourceIndex,
+                        official,
+                        mirror,
+                        policy,
+                        temp,
+                        knownSize,
+                        hasHash,
+                        maxWorkers,
+                        batch,
+                        ct
+                    );
+                }
+                finally { batch?.Leave(); }
+                if (chunkedDone && await Valid(temp))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    File.Move(temp, target, true);
+                    batch?.Record(false);
+                    DownloadProgress?.Invoke(100);
+                    return;
+                }
+                if (File.Exists(temp))
+                    File.Delete(temp);
+            }
             for (var attempt = 0; ; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
                 var endpoint = sources[sourceIndex];
                 if (batch != null)
                     await batch.Enter(ct);
+                var switchedSource = false;
                 try
                 {
-                    // 断点续传偏移量；无哈希且源/ETag 变化时从头开始。
-                    // Resume offset; restarts from the beginning when there is no hash and the source/ETag changed.
                     var offset = File.Exists(temp) ? new FileInfo(temp).Length : 0;
                     if (!hasHash && (partialSource != endpoint || partialTag == null))
                         offset = 0;
@@ -186,40 +260,16 @@ public sealed partial class LauncherCore
                             request.Headers.IfRange = new RangeConditionHeaderValue(partialTag);
                     }
 
-                    // 响应头超时：镜像源 15s、自动策略 5s、其余 30s，避免慢源长时间阻塞。
-                    // Response header timeout: 15s for mirrors, 5s for auto policy, 30s otherwise,
-                    // to avoid slow sources blocking for a long time.
-                    using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    headerTimeout.CancelAfter(TimeSpan.FromSeconds(
-                        endpoint == mirror && mirror != official ? 15 : policy == "auto" ? 5 : 30));
-                    // 发送请求；将底层 IO 异常与超时统一包装为可重试的中断异常。
-                    // Sends the request; wraps low-level IO errors and timeouts into retryable interruption exceptions.
-                    async Task<HttpResponseMessage> Send()
-                    {
-                        try
-                        {
-                            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token);
-                        }
-                        catch (IOException ex)
-                        {
-                            throw new InterruptedDownloadException(ex);
-                        }
-                        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested
-                            && (headerTimeout.IsCancellationRequested || ex.InnerException is TimeoutException))
-                        {
-                            throw new InterruptedDownloadException(ex);
-                        }
-                    }
-                    using var response = await Send();
+                    using var response = await SendDownloadRequest(
+                        request,
+                        DownloadHeaderTimeout(endpoint, official, mirror, policy),
+                        ct
+                    );
                     if (offset > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
                         throw new InvalidDownloadRangeException();
                     response.EnsureSuccessStatusCode();
                     var headers = response.Content.Headers;
                     var total = headers.ContentLength;
-                    // 严格校验 206 部分响应：范围必须与请求偏移、已知总长度及 ETag 一致，
-                    // 防止服务器返回错误范围导致文件损坏。
-                    // Strictly validates 206 partial responses: the range must match the requested offset,
-                    // the known total length and the ETag, preventing corrupted files from wrong ranges.
                     if (response.StatusCode == HttpStatusCode.PartialContent)
                     {
                         var range = headers.ContentRange;
@@ -236,22 +286,47 @@ public sealed partial class LauncherCore
                     var responseTotal = size ?? total;
                     if (size.HasValue && total.HasValue && total != size)
                         throw new InvalidDataException("文件大小校验失败");
-                    // 记录强 ETag 用于后续 If-Range 校验；弱 ETag 不可用于续传一致性判断。
-                    // Records the strong ETag for later If-Range checks; weak ETags cannot verify resume consistency.
                     partialTag = response.Headers.ETag is { IsWeak: false } strongTag ? strongTag
                         : offset > 0 && partialSource == endpoint ? partialTag : null;
                     partialSource = endpoint;
                     partialTotal = responseTotal;
-                    await CopyDownload(response.Content, temp, offset, responseTotal, ct);
+                    if (
+                        offset == 0
+                        && response.StatusCode == HttpStatusCode.OK
+                        && responseTotal is long detectedTotal
+                        && detectedTotal >= MultiThreadThreshold
+                        && maxWorkers > 1
+                        && SupportsByteRanges(response)
+                        && (hasHash || partialTag != null)
+                    )
+                    {
+                        await DownloadChunksFromInitialResponse(
+                            response,
+                            false,
+                            endpoint,
+                            partialTag,
+                            sources,
+                            official,
+                            mirror,
+                            policy,
+                            temp,
+                            detectedTotal,
+                            hasHash,
+                            maxWorkers,
+                            ct
+                        );
+                    }
+                    else
+                        await CopyDownload(response.Content, temp, offset, responseTotal, ct);
                     var actual = new FileInfo(temp).Length;
                     if (responseTotal.HasValue && actual < responseTotal.Value)
                         throw new InterruptedDownloadException(new EndOfStreamException());
                     if ((responseTotal.HasValue && actual != responseTotal.Value) || !await Valid(temp))
                         throw new InvalidDataException("文件大小、哈希或内容校验失败");
                     ct.ThrowIfCancellationRequested();
-                    // 校验通过后原子替换目标文件。
-                    // Atomically replaces the target file after validation passes.
                     File.Move(temp, target, true);
+                    if (sources.Length > 1 && sourceIndex != initialSourceIndex)
+                        batch?.SetPreferAlternate(sourceIndex == 1);
                     batch?.Record(false);
                     DownloadProgress?.Invoke(100);
                     return;
@@ -260,11 +335,6 @@ public sealed partial class LauncherCore
                     && (RetryableDownload(ex) || ex is HttpRequestException or InvalidDataException
                         or InvalidDownloadRangeException))
                 {
-                    // 失败处理：记录日志；不可重试的错误删除临时文件并拉黑该源；
-                    // 否则切换到备用源重试，超过 3 次或所有源被拉黑则抛出。
-                    // Failure handling: logs the error; non-retryable errors delete the temp file and
-                    // blacklist the source; otherwise switches to the alternate source, throwing after
-                    // 3 retries or when all sources are blacklisted.
                     var retryable = RetryableDownload(ex);
                     var sourceName = endpoint == official ? "official" : "mirror";
                     var exceptionName = ex is InterruptedDownloadException
@@ -284,20 +354,442 @@ public sealed partial class LauncherCore
                     var alternate = (sourceIndex + 1) % sources.Length;
                     if (attempt == 3 || rejected.Count == sources.Length)
                         throw;
-                    if (!rejected.Contains(sources[alternate])
+                    if (sources.Length > 1 && !rejected.Contains(sources[alternate])
                         && (retryable ? hasHash || partialTag == null || !File.Exists(temp) || attempt > 0 : true))
+                    {
                         sourceIndex = alternate;
+                        switchedSource = true;
+                    }
                 }
                 finally { batch?.Leave(); }
-                await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct);
+                if (!switchedSource)
+                    await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct);
             }
         }
         finally
         {
-            // 无论成功与否，清理残留的临时文件。
-            // Cleans up any leftover temp file regardless of success.
             if (File.Exists(temp))
                 File.Delete(temp);
+        }
+    }
+
+    static TimeSpan DownloadHeaderTimeout(Uri endpoint, Uri official, Uri mirror, string policy) =>
+        TimeSpan.FromSeconds(endpoint == mirror && mirror != official ? 15 : policy == "auto" ? 5 : 30);
+
+    static bool SupportsByteRanges(HttpResponseMessage response) =>
+        response.Headers.AcceptRanges.Any(unit => unit.Equals("bytes", StringComparison.OrdinalIgnoreCase));
+
+    static (long Start, long End)[] BuildChunkRanges(long total, int workers)
+    {
+        var count = (int)Math.Clamp(total / MinChunkSize, 1, workers);
+        var ranges = new (long Start, long End)[count];
+        var baseSize = total / count;
+        var remainder = total % count;
+        long cursor = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var length = baseSize + (i < remainder ? 1 : 0);
+            ranges[i] = (cursor, cursor + length - 1);
+            cursor += length;
+        }
+        return ranges;
+    }
+
+    async Task<HttpResponseMessage> SendDownloadRequest(
+        HttpRequestMessage request,
+        TimeSpan timeout,
+        CancellationToken ct
+    )
+    {
+        using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        headerTimeout.CancelAfter(timeout);
+        try
+        {
+            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token);
+        }
+        catch (IOException ex)
+        {
+            throw new InterruptedDownloadException(ex);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested
+            && (headerTimeout.IsCancellationRequested || ex.InnerException is TimeoutException))
+        {
+            throw new InterruptedDownloadException(ex);
+        }
+    }
+
+    async Task<bool> TryDownloadChunked(
+        Uri[] sources,
+        int initialSourceIndex,
+        Uri official,
+        Uri mirror,
+        string policy,
+        string temp,
+        long total,
+        bool hasHash,
+        int maxWorkers,
+        DownloadBatch? batch,
+        CancellationToken ct
+    )
+    {
+        var ranges = BuildChunkRanges(total, maxWorkers);
+        if (ranges.Length < 2)
+            return false;
+        for (var offset = 0; offset < sources.Length; offset++)
+        {
+            var sourceIndex = (initialSourceIndex + offset) % sources.Length;
+            var endpoint = sources[sourceIndex];
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+                request.Options.Set(ExplicitDownloadSource, true);
+                request.Headers.AcceptEncoding.ParseAdd("identity");
+                request.Headers.Range = new RangeHeaderValue(ranges[0].Start, ranges[0].End);
+                using var response = await SendDownloadRequest(
+                    request,
+                    DownloadHeaderTimeout(endpoint, official, mirror, policy),
+                    ct
+                );
+                if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    if (response.Content.Headers.ContentLength is long cl && cl != total)
+                        continue;
+                    await CopyDownload(response.Content, temp, 0, total, ct);
+                    if (File.Exists(temp) && new FileInfo(temp).Length == total)
+                    {
+                        if (sources.Length > 1 && sourceIndex != initialSourceIndex)
+                            batch?.SetPreferAlternate(sourceIndex == 1);
+                        return true;
+                    }
+                    continue;
+                }
+                if (response.StatusCode != HttpStatusCode.PartialContent)
+                    continue;
+                var headers = response.Content.Headers;
+                var range = headers.ContentRange;
+                var expected = ranges[0].End - ranges[0].Start + 1;
+                if (range is not { Unit: "bytes", Length: long length, To: long to }
+                    || range.From != 0 || to != ranges[0].End || length != total
+                    || (headers.ContentLength is long count && count != expected))
+                    continue;
+                var strongTag = response.Headers.ETag is { IsWeak: false } tag ? tag : null;
+                if (!hasHash && strongTag == null)
+                    return false;
+                await DownloadChunksFromInitialResponse(
+                    response,
+                    true,
+                    endpoint,
+                    strongTag,
+                    sources,
+                    official,
+                    mirror,
+                    policy,
+                    temp,
+                    total,
+                    hasHash,
+                    maxWorkers,
+                    ct
+                );
+                if (File.Exists(temp) && new FileInfo(temp).Length == total)
+                {
+                    if (sources.Length > 1 && sourceIndex != initialSourceIndex)
+                        batch?.SetPreferAlternate(sourceIndex == 1);
+                    return true;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                if (File.Exists(temp))
+                    File.Delete(temp);
+            }
+        }
+        return false;
+    }
+
+    async Task DownloadChunksFromInitialResponse(
+        HttpResponseMessage initialResponse,
+        bool initialIsPartial,
+        Uri initialEndpoint,
+        EntityTagHeaderValue? initialTag,
+        Uri[] sources,
+        Uri official,
+        Uri mirror,
+        string policy,
+        string temp,
+        long total,
+        bool hasHash,
+        int maxWorkers,
+        CancellationToken ct
+    )
+    {
+        var ranges = BuildChunkRanges(total, maxWorkers);
+        var chunkSources = hasHash ? sources : new[] { initialEndpoint };
+        var startIndex = Array.IndexOf(chunkSources, initialEndpoint);
+        if (startIndex < 0)
+            startIndex = 0;
+        var progressGate = new object();
+        long downloaded = 0, pendingBytes = 0;
+        var clock = Stopwatch.StartNew();
+        DownloadProgress?.Invoke(0);
+        void ReportChunkProgress(long bytes)
+        {
+            double? percent = null;
+            long emitBytes = 0;
+            lock (progressGate)
+            {
+                downloaded += bytes;
+                pendingBytes += bytes;
+                if (clock.ElapsedMilliseconds >= ProgressIntervalMs)
+                {
+                    percent = Math.Min(99, 100.0 * downloaded / total);
+                    emitBytes = pendingBytes;
+                    pendingBytes = 0;
+                    clock.Restart();
+                }
+            }
+            if (emitBytes > 0)
+            {
+                DownloadProgress?.Invoke(percent);
+                DownloadBytes?.Invoke(emitBytes);
+            }
+        }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using (var handle = File.OpenHandle(
+            temp,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            FileOptions.Asynchronous | FileOptions.RandomAccess,
+            preallocationSize: total
+        ))
+        {
+            var tasks = new Task[ranges.Length];
+            tasks[0] = Task.Run(async () =>
+            {
+                try
+                {
+                    var (start, end) = ranges[0];
+                    var expected = end - start + 1;
+                    long chunkWritten = 0;
+                    try
+                    {
+                        await CopyChunkToHandle(
+                            initialResponse.Content,
+                            handle,
+                            start,
+                            expected,
+                            initialIsPartial,
+                            bytes =>
+                            {
+                                chunkWritten += bytes;
+                                ReportChunkProgress(bytes);
+                            },
+                            linked.Token
+                        );
+                    }
+                    catch (InterruptedDownloadException) when (!linked.Token.IsCancellationRequested)
+                    {
+                        var resumeIndex = chunkSources.Length > 1 ? (startIndex + 1) % chunkSources.Length : startIndex;
+                        await DownloadSingleChunk(
+                            handle,
+                            start + chunkWritten,
+                            end,
+                            total,
+                            chunkSources,
+                            resumeIndex,
+                            official,
+                            mirror,
+                            policy,
+                            hasHash,
+                            initialTag,
+                            ReportChunkProgress,
+                            linked.Token
+                        );
+                    }
+                }
+                catch
+                {
+                    linked.Cancel();
+                    throw;
+                }
+            }, linked.Token);
+            for (var i = 1; i < ranges.Length; i++)
+            {
+                var (start, end) = ranges[i];
+                tasks[i] = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await DownloadSingleChunk(
+                            handle,
+                            start,
+                            end,
+                            total,
+                            chunkSources,
+                            startIndex,
+                            official,
+                            mirror,
+                            policy,
+                            hasHash,
+                            initialTag,
+                            ReportChunkProgress,
+                            linked.Token
+                        );
+                    }
+                    catch
+                    {
+                        linked.Cancel();
+                        throw;
+                    }
+                }, linked.Token);
+            }
+            await Task.WhenAll(tasks);
+            if (RandomAccess.GetLength(handle) != total)
+                throw new InvalidDataException("文件大小校验失败");
+        }
+        if (pendingBytes > 0)
+            DownloadBytes?.Invoke(pendingBytes);
+    }
+
+    async Task DownloadSingleChunk(
+        SafeFileHandle handle,
+        long start,
+        long end,
+        long total,
+        Uri[] sources,
+        int initialSourceIndex,
+        Uri official,
+        Uri mirror,
+        string policy,
+        bool hasHash,
+        EntityTagHeaderValue? expectedTag,
+        Action<long> onBytes,
+        CancellationToken ct
+    )
+    {
+        var currentStart = start;
+        var sourceIndex = initialSourceIndex;
+        var rejected = new HashSet<Uri>();
+        for (var attempt = 0; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var endpoint = sources[sourceIndex];
+            var expected = end - currentStart + 1;
+            if (expected <= 0)
+                return;
+            long chunkWritten = 0;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+                request.Options.Set(ExplicitDownloadSource, true);
+                request.Headers.AcceptEncoding.ParseAdd("identity");
+                request.Headers.Range = new RangeHeaderValue(currentStart, end);
+                if (!hasHash && expectedTag != null)
+                    request.Headers.IfRange = new RangeConditionHeaderValue(expectedTag);
+                using var response = await SendDownloadRequest(
+                    request,
+                    DownloadHeaderTimeout(endpoint, official, mirror, policy),
+                    ct
+                );
+                if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                    throw new InvalidDownloadRangeException();
+                response.EnsureSuccessStatusCode();
+                if (response.StatusCode != HttpStatusCode.PartialContent)
+                    throw new InvalidDownloadRangeException();
+                var headers = response.Content.Headers;
+                var range = headers.ContentRange;
+                if (range is not { Unit: "bytes", Length: long length, To: long to }
+                    || range.From != currentStart || to != end || length != total
+                    || (headers.ContentLength is long count && count != expected)
+                    || (!hasHash && response.Headers.ETag is { } tag && expectedTag != null && !tag.Equals(expectedTag)))
+                    throw new InvalidDownloadRangeException();
+                await CopyChunkToHandle(
+                    response.Content,
+                    handle,
+                    currentStart,
+                    expected,
+                    true,
+                    bytes =>
+                    {
+                        chunkWritten += bytes;
+                        onBytes(bytes);
+                    },
+                    ct
+                );
+                return;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested
+                && (RetryableDownload(ex) || ex is HttpRequestException or InvalidDownloadRangeException))
+            {
+                currentStart += chunkWritten;
+                var retryable = RetryableDownload(ex);
+                if (!retryable && ex is not InvalidDownloadRangeException)
+                    rejected.Add(endpoint);
+                var alternate = (sourceIndex + 1) % sources.Length;
+                if (attempt == 3 || rejected.Count == sources.Length)
+                    throw;
+                var switched = false;
+                if (sources.Length > 1 && !rejected.Contains(sources[alternate]))
+                {
+                    sourceIndex = alternate;
+                    switched = true;
+                }
+                if (!switched)
+                    await Task.Delay(TimeSpan.FromMilliseconds(250 * (1 << attempt)), ct);
+            }
+        }
+    }
+
+    async Task CopyChunkToHandle(
+        HttpContent content,
+        SafeFileHandle handle,
+        long fileOffset,
+        long expectedLength,
+        bool exactEnd,
+        Action<long> onBytes,
+        CancellationToken ct
+    )
+    {
+        Stream body;
+        try { body = await content.ReadAsStreamAsync(ct); }
+        catch (IOException ex) { throw new InterruptedDownloadException(ex); }
+        await using var input = body;
+        using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var buffer = ArrayPool<byte>.Shared.Rent(DownloadBufferSize);
+        long written = 0;
+        try
+        {
+            while (written < expectedLength)
+            {
+                var toRead = (int)Math.Min(DownloadBufferSize, expectedLength - written);
+                int count;
+                try
+                {
+                    idleTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+                    count = await input.ReadAsync(buffer.AsMemory(0, toRead), idleTimeout.Token);
+                    idleTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
+                }
+                catch (IOException ex) { throw new InterruptedDownloadException(ex); }
+                catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && idleTimeout.IsCancellationRequested)
+                {
+                    throw new InterruptedDownloadException(ex);
+                }
+                if (count == 0)
+                    break;
+                await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, count), fileOffset + written, ct);
+                written += count;
+                onBytes(count);
+            }
+            if (exactEnd && written < expectedLength)
+                throw new InterruptedDownloadException(new EndOfStreamException());
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
@@ -326,7 +818,7 @@ public sealed partial class LauncherCore
                 // 每次读取前设置 30 秒空闲超时，读取后取消，避免慢速连接永久挂起。
                 // Sets a 30-second idle timeout before each read and cancels it afterwards,
                 // preventing slow connections from hanging forever.
-                idleTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+                idleTimeout.CancelAfter(TimeSpan.FromSeconds(15));
                 count = await input.ReadAsync(buffer, idleTimeout.Token);
                 idleTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
             }

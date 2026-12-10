@@ -93,6 +93,84 @@ static class DownloadRecoveryTests
             adaptive.Download("https://fixture.invalid/" + Path.GetFileName(target), target,
                 sha1, size: payload.Length, ct: ct), deadline.Token);
 
+        store.Config.Settings.DownloadThreads = 4;
+        store.Config.Settings.GameDownloadSource = "mirror";
+        var largePayload = new byte[2 * 1024 * 1024 + 262_144];
+        new Random(75).NextBytes(largePayload);
+        var largeSha1 = Convert.ToHexString(SHA1.HashData(largePayload));
+        var rangeRequests = 0;
+        var chunkInFlight = 0;
+        var maxChunkConcurrency = 0;
+        var chunkDropped = 0;
+        using var chunked = new LauncherCore(store, new AsyncHandler(async (request, ct) =>
+        {
+            var range = request.Headers.Range?.Ranges.Single();
+            if (range is not { From: long from, To: long to })
+                throw new InvalidOperationException("Expected Range request for large file");
+            Interlocked.Increment(ref rangeRequests);
+            var now = Interlocked.Increment(ref chunkInFlight);
+            while (true)
+            {
+                var prev = Volatile.Read(ref maxChunkConcurrency);
+                if (now <= prev || Interlocked.CompareExchange(ref maxChunkConcurrency, now, prev) == prev)
+                    break;
+            }
+            try
+            {
+                await Task.Delay(40, ct);
+                if (from > 0 && request.RequestUri!.Host == "bmclapi2.bangbang93.com"
+                    && Interlocked.CompareExchange(ref chunkDropped, 1, 0) == 0)
+                {
+                    var partialLen = Math.Min(1024, (int)(to - from + 1) / 2);
+                    var truncated = new ByteArrayContent(largePayload, (int)from, partialLen);
+                    truncated.Headers.ContentRange = new ContentRangeHeaderValue(from, to, largePayload.Length);
+                    truncated.Headers.ContentLength = to - from + 1;
+                    return new(HttpStatusCode.PartialContent) { Content = truncated };
+                }
+                var slice = new ByteArrayContent(largePayload, (int)from, (int)(to - from + 1));
+                slice.Headers.ContentRange = new ContentRangeHeaderValue(from, to, largePayload.Length);
+                return new(HttpStatusCode.PartialContent) { Content = slice };
+            }
+            finally { Interlocked.Decrement(ref chunkInFlight); }
+        }));
+        var largeTarget = Path.Combine(root, "large.jar");
+        await chunked.Download("https://libraries.minecraft.net/large.jar", largeTarget, largeSha1, size: largePayload.Length);
+        if (rangeRequests < 4 || maxChunkConcurrency < 2 || chunkDropped != 1
+            || !(await File.ReadAllBytesAsync(largeTarget)).SequenceEqual(largePayload))
+            throw new InvalidOperationException("Multi-threaded chunked download did not parallelize or recover cleanly");
+
+        var fullRequests = 0;
+        using var noRange = new LauncherCore(store, new Handler(_ =>
+        {
+            fullRequests++;
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(largePayload) };
+        }));
+        var noRangeTarget = Path.Combine(root, "no-range.jar");
+        await noRange.Download("https://libraries.minecraft.net/no-range.jar", noRangeTarget, largeSha1, size: largePayload.Length);
+        if (fullRequests != 1 || !(await File.ReadAllBytesAsync(noRangeTarget)).SequenceEqual(largePayload))
+            throw new InvalidOperationException("Server ignoring Range did not reuse the 200 OK response");
+
+        store.Config.Settings.DownloadThreads = 1;
+        store.Config.Settings.GameDownloadSource = "auto";
+        var officialHits = 0;
+        var mirrorHits = 0;
+        using var batchSwitch = new LauncherCore(store, new Handler(request =>
+        {
+            if (request.RequestUri!.Host == "libraries.minecraft.net")
+            {
+                Interlocked.Increment(ref officialHits);
+                return new(HttpStatusCode.ServiceUnavailable);
+            }
+            Interlocked.Increment(ref mirrorHits);
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+        }));
+        var switchTargets = Enumerable.Range(1, 3).Select(i => Path.Combine(root, $"switch-{i}.jar")).ToArray();
+        await batchSwitch.DownloadMany(switchTargets, (target, ct) =>
+            batchSwitch.Download("https://libraries.minecraft.net/" + Path.GetFileName(target), target,
+                sha1, size: payload.Length, ct: ct));
+        if (officialHits != 1 || mirrorHits != 3)
+            throw new InvalidOperationException("Batch download did not switch source preference after primary failure");
+
         const string token = "FixtureSecretNotForExport";
         using var process = new Process();
         var game = Path.Combine(root, "game with spaces");
