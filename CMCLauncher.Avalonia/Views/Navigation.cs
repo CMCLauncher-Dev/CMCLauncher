@@ -72,8 +72,6 @@ public sealed partial class MainWindow
                 expandedGroups.Add(value);
         }
     }
-
-    /// <summary>分组子菜单是否展开（各分组独立展开）。</summary>
     bool IsGroupExpanded(string key) => expandedGroups.Contains(key);
     string? previousRoot,
         previousPage;
