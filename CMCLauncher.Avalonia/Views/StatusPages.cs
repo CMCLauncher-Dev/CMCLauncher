@@ -348,8 +348,13 @@ public sealed partial class MainWindow
         var details = Stack(
             T("CMCLauncher", 24, true),
             T("A fast, modern Minecraft launcher.", 13),
-            T(Ui("Version") + "  " + LauncherUpdates.CurrentVersion, 13),
-            T(Ui("Build") + "  " + (build?.InformationalVersion ?? LauncherUpdates.CurrentVersion), 12),
+            CopyableText(Ui("Version") + "  " + LauncherUpdates.CurrentVersion, 13),
+            CopyableText(
+                Ui("Build")
+                    + "  "
+                    + (build?.InformationalVersion ?? LauncherUpdates.CurrentVersion),
+                12
+            ),
             T(Ui("License") + "  " + Ui("GNU AGPL v3"), 12),
             Row(
                 AboutLink("Project repository", "https://github.com/CMCLauncher-Dev/CMCLauncher"),

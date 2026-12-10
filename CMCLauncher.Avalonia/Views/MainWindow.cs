@@ -729,6 +729,19 @@ public sealed partial class MainWindow : Window
         return block;
     }
 
+    // 可选择文本：支持框选和右键复制，不显示可编辑状态。
+    SelectableTextBlock CopyableText(string text, double size = 14)
+    {
+        var block = new SelectableTextBlock
+        {
+            Text = Ui(text),
+            FontSize = size * session.Store.Config.Settings.UiFontSize / 14,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        textSizes.Add(block, new TextSize(size, block.FontSize));
+        return block;
+    }
+
     StackPanel Stack(params Control[] controls)
     {
         var panel = new StackPanel { Spacing = 12 };

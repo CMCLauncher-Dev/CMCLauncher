@@ -65,6 +65,14 @@ public sealed partial class MainWindow
         return block;
     }
 
+    // 可选择文本：支持框选和右键复制，不显示可编辑状态。
+    internal TextBlock CopyableText(string text, double size = 14)
+    {
+        var block = Text(text, size);
+        block.IsTextSelectionEnabled = true;
+        return block;
+    }
+
     internal Button Action(
         string label,
         System.Action<object, RoutedEventArgs> click,
