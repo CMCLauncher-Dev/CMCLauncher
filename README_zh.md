@@ -15,8 +15,11 @@
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-7654c4?style=flat-square" /></a>
 <br />
 <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078d4?style=flat-square" />
+<img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-1793D1?style=flat-square" />
+<img alt="macOS x64 / arm64" src="https://img.shields.io/badge/macOS-x64%20%7C%20arm64-000000?style=flat-square" />
 <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8-512bd4?style=flat-square" />
 <img alt="WinUI 3" src="https://img.shields.io/badge/WinUI-3-00a4ef?style=flat-square" />
+<img alt="Avalonia 11" src="https://img.shields.io/badge/Avalonia-11-8B44AC?style=flat-square" />
 <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/CMCLauncher-Dev/CMCLauncher?style=flat-square" /></a>
 </p>
 
@@ -32,8 +35,7 @@
 <img width="2176" height="1352" alt="image" src="https://github.com/user-attachments/assets/b398e2d8-859d-4b17-b0ce-0b109cd44ac0" />
 在KDE下的预览
 </div>
-<br
-一款用于 Minecraft Java 版的 Windows 原生启动器，基于 C#、.NET 8 与 WinUI 3 构建。
+一款跨平台的 Minecraft Java 版启动器，基于 C# 与 .NET 构建。Windows 10/11 使用 WinUI 3 原生界面，Windows 8.1、Linux 与 macOS 使用功能一致的 Avalonia 前端。
 
 本启动器内置了英文、简体中文、日文、俄文、法文、西班牙文与阿拉伯文的界面翻译，可在**设置 → 常规 → 语言**中自动或手动选择.
 
@@ -53,6 +55,8 @@ Arch Linux x86_64 可用 `sudo pacman -U ./CMCLauncher-Avalonia-*-linux-x64.pkg.
 Linux 和 macOS 构建供测试使用。macOS 构建 **尚未签名或公证**。测试前请备份实例。
 
 平台要求与已知限制请参阅 [Linux 打包说明](docs/LINUX_PACKAGES.md)和 [Avalonia 前端说明](CMCLauncher.Avalonia/README.md)。
+
+想在手机上玩？[CMCLauncher PE](https://github.com/CMCLauncher-Dev/CMCLauncher-PE) 把同样的账号、版本与模组管理带到 Android 上的 Minecraft Java 版（Android 8.0+，arm64-v8a）。
 
 ## 为下一个世界准备就绪
 
@@ -91,18 +95,18 @@ Linux 和 macOS 构建供测试使用。macOS 构建 **尚未签名或公证**�
 
 ### 运行要求
 
-- Windows 10 2004 版本（内部版本 19041）或更高版本，x64、Linux、MacOS。
+- Windows 10 2004 版本（内部版本 19041）或更高版本，x64、Linux、macOS。
 - 用拥有 Minecraft Java 版档案的 Microsoft 账号登录。如您想使用离线账户，请至少登录一个 Microsoft 正版账户
 
 ### 开始使用
-1. 从 [Releases](https://github.com/CMCLauncher-Dev/CMCLauncher/releases) 下载 `CMCLauncher-1.0.5-win-x64.zip`，解压整个压缩包，并运行 `CMCLauncher.exe`。
+1. 从 [Releases](https://github.com/CMCLauncher-Dev/CMCLauncher/releases) 下载对应平台的压缩包。Windows 10/11 请解压 `CMCLauncher-*-win-x64.zip` 并运行 `CMCLauncher.exe`；Windows 8.1、Linux 与 macOS 请使用对应平台的 `CMCLauncher-Avalonia-*` 压缩包（见[平台支持](#平台支持)）。
 2. 打开 **设置 → Java**，扫描或导入已有的 Java 安装，或下载 Temurin Java。
 3. 打开 **设置 → 账号**，选择 Microsoft 设备代码登录。在浏览器中完成授权，然后等待启动器验证你的 Minecraft Java 档案。
 4. 下载游戏版本、导入已有的 `.minecraft` 文件夹，或导入整合包。在主界面选择版本与账号，然后启动。
 
 **设置 → 账号**下提供外部登录（authlib-injector）。在 Microsoft 账号通过 Minecraft Java 版档案验证后可用。
 
-发布压缩包已包含 .NET 与 Windows App SDK 运行时，因此你无需单独安装 .NET。
+Windows 发布压缩包已包含 .NET 与 Windows App SDK 运行时，因此你无需单独安装 .NET。
 
 
 ### URL 协议
