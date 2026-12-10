@@ -118,10 +118,50 @@ public sealed partial class MainWindow
                 (window.Right - 1, window.Bottom - 1, 17),
             }
         )
+        {
+            var point = (nint)((long)(ushort)x | ((long)(ushort)y << 16));
             check(
-                FrameResizeHit(window, x, y, 11, 11) == expected,
+                FrameResizeHit(window, x, y, 11, 11) == expected
+                    && FrameSendMessage(hwnd, FrameNcHitTest, 0, point) == expected,
                 "corner resize classification " + expected
             );
+        }
+        var childHandles = new List<nint>();
+        EnumChildWindows(
+            hwnd,
+            (child, _) =>
+            {
+                childHandles.Add(child);
+                return true;
+            },
+            0
+        );
+        foreach (
+            var (x, y, expected) in new[]
+            {
+                (window.Left + 1, centerY, 10),
+                (window.Right - 2, centerY, 11),
+                (centerX, window.Top + 1, 12),
+                (centerX, window.Bottom - 2, 15),
+                (window.Left, window.Top, 13),
+                (window.Right - 1, window.Top, 14),
+                (window.Left, window.Bottom - 1, 16),
+                (window.Right - 1, window.Bottom - 1, 17),
+            }
+        )
+        {
+            var point = (nint)((long)(ushort)x | ((long)(ushort)y << 16));
+            foreach (var child in childHandles)
+                if (
+                    FrameGetWindowRect(child, out var childRect)
+                    && x >= childRect.Left && x < childRect.Right
+                    && y >= childRect.Top && y < childRect.Bottom
+                )
+                    check(
+                        FrameSendMessage(child, FrameNcHitTest, 0, point) == FrameHitTransparent,
+                        "child window passes resize border hit test " + expected
+                    );
+        }
         // 保存当前玻璃/模糊设置，验证结束后恢复
         var settings = store.Config.Settings;
         var savedGlass = settings.MicaEffect;

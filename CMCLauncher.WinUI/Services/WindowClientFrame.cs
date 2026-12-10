@@ -19,11 +19,20 @@ public sealed partial class MainWindow
     const uint FrameNcHitTest = 0x0084;
     const uint FrameNcDestroy = 0x0082;
     const uint FrameNcLeftButtonDown = 0x00A1;
+    const uint FrameSetCursor = 0x0020;
     const uint FrameSystemCommand = 0x0112;
+    const uint FrameParentNotify = 0x0210;
+    const nuint FrameCreate = 0x0001;
+    const nuint FrameSystemSize = 0xF000;
     const nuint FrameSystemMove = 0xF010;
+    const int FrameHitTransparent = -1;
     const int FrameHitCaption = 2;
     const nuint FullClientSubclassId = 0x434D434C;
+    const nuint ChildClientSubclassId = 0x434D434D;
     FrameSubclassProc? fullClientCallback;
+    FrameSubclassProc? childClientCallback;
+    readonly HashSet<nint> childFrameWindows = new();
+    nint frameWindowHandle;
     bool? glassClientFrame;
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
@@ -87,6 +96,14 @@ public sealed partial class MainWindow
     [DllImport("user32.dll", EntryPoint = "GetClientRect")]
     static extern bool FrameGetClientRect(nint hwnd, out FrameRect rect);
 
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    delegate bool FrameEnumChildProc(nint hwnd, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool EnumChildWindows(nint parent, FrameEnumChildProc callback, nint lParam);
+
     [DllImport("user32.dll", EntryPoint = "ClientToScreen")]
     static extern bool FrameClientToScreen(nint hwnd, ref FramePoint point);
 
@@ -96,19 +113,112 @@ public sealed partial class MainWindow
     void InitializeFullClientFrame()
     {
         var hwnd = WindowNative.GetWindowHandle(this);
+        frameWindowHandle = hwnd;
         fullClientCallback = FullClientWindowProc;
+        childClientCallback = ChildClientWindowProc;
         if (!SetWindowSubclass(hwnd, fullClientCallback, FullClientSubclassId, 0))
             throw new Win32Exception(
                 Marshal.GetLastPInvokeError(),
                 "Cannot initialize the window client frame."
             );
+        AttachChildFrameSubclasses(hwnd);
+        if (Content is Microsoft.UI.Xaml.FrameworkElement root)
+            root.Loaded += (_, _) => AttachChildFrameSubclasses(hwnd);
         Closed += (_, _) =>
         {
+            if (childClientCallback != null)
+            {
+                foreach (var child in childFrameWindows.ToArray())
+                    RemoveWindowSubclass(child, childClientCallback, ChildClientSubclassId);
+                childFrameWindows.Clear();
+            }
             if (fullClientCallback != null)
                 RemoveWindowSubclass(hwnd, fullClientCallback, FullClientSubclassId);
         };
         UpdateClientFrame(store.Config.Settings.MicaEffect);
         InitializeTaskbarPreview();
+    }
+
+    void AttachChildFrameSubclasses(nint parent)
+    {
+        if (parent == 0 || childClientCallback == null)
+            return;
+        EnumChildWindows(
+            parent,
+            (child, _) =>
+            {
+                if (childFrameWindows.Add(child) &&
+                    !SetWindowSubclass(child, childClientCallback, ChildClientSubclassId, 0))
+                    childFrameWindows.Remove(child);
+                return true;
+            },
+            0
+        );
+    }
+
+    nint ChildClientWindowProc(
+        nint hwnd,
+        uint message,
+        nuint wParam,
+        nint lParam,
+        nuint id,
+        nuint data
+    )
+    {
+        if (message == FrameNcDestroy)
+        {
+            childFrameWindows.Remove(hwnd);
+            if (childClientCallback != null)
+                RemoveWindowSubclass(hwnd, childClientCallback, id);
+            return DefSubclassProc(hwnd, message, wParam, lParam);
+        }
+        if (message == FrameParentNotify && (wParam & 0xFFFF) == FrameCreate)
+            AttachChildFrameSubclasses(frameWindowHandle);
+        if (message == FrameNcHitTest)
+        {
+            var position = lParam.ToInt64();
+            var x = unchecked((short)position);
+            var y = unchecked((short)(position >> 16));
+            if (TryGetFrameResizeHit(frameWindowHandle, x, y, out var hit, out var inCaptionButtons)
+                && !inCaptionButtons
+                && hit != 0)
+                return FrameHitTransparent;
+        }
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+
+    bool TryGetFrameResizeHit(
+        nint hwnd,
+        int x,
+        int y,
+        out int hit,
+        out bool inCaptionButtons
+    )
+    {
+        hit = 0;
+        inCaptionButtons = false;
+        if (
+            hwnd == 0
+            || IsZoomed(hwnd)
+            || (GetWindowLong(hwnd, -16) & 0x00040000) == 0
+            || !FrameGetWindowRect(hwnd, out var rect)
+        )
+            return false;
+        var dpi = GetDpiForWindow(hwnd);
+        var horizontal = GetSystemMetricsForDpi(32, dpi) + GetSystemMetricsForDpi(92, dpi);
+        var vertical = GetSystemMetricsForDpi(33, dpi) + GetSystemMetricsForDpi(92, dpi);
+        var captionWidth = Math.Max(138, CaptionButtonInset.ActualWidth) * dpi / 96.0;
+        var captionTopGuard = Math.Min(vertical, Math.Max(1, (int)Math.Round(4 * dpi / 96.0)));
+        if (
+            x >= rect.Right - captionWidth && x < rect.Right
+            && y >= rect.Top + captionTopGuard && y < rect.Top + CaptionButtonInset.Height * dpi / 96.0
+        )
+        {
+            inCaptionButtons = true;
+            return true;
+        }
+        hit = FrameResizeHit(rect, x, y, horizontal, vertical);
+        return hit != 0;
     }
 
     void UpdateClientFrame(bool glass, bool refresh = false)
@@ -137,6 +247,7 @@ public sealed partial class MainWindow
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | 0x0010
         );
+        AttachChildFrameSubclasses(hwnd);
     }
 
     nint FullClientWindowProc(
@@ -159,20 +270,31 @@ public sealed partial class MainWindow
                 RemoveWindowSubclass(hwnd, fullClientCallback, id);
             return DefSubclassProc(hwnd, message, wParam, lParam);
         }
+        if (message == FrameParentNotify && (wParam & 0xFFFF) == FrameCreate)
+            AttachChildFrameSubclasses(hwnd);
         if (message == FrameNcCalcSize && wParam != 0 && lParam != 0 && !IsZoomed(hwnd))
         {
-            // NCCALCSIZE_PARAMS starts with the proposed window RECT. Let WinUI process
-            // the message first, then retain that complete rectangle as the client area.
             var proposed = Marshal.PtrToStructure<FrameRect>(lParam);
             DefSubclassProc(hwnd, message, wParam, lParam);
             Marshal.StructureToPtr(proposed, lParam, false);
             return 0;
         }
-        // WinUI handles its own drag region. A caption hit supplied by this subclass
-        // also needs default Win32 processing to start the native move loop.
         if (
-            (message == FrameNcLeftButtonDown && wParam == FrameHitCaption)
-            || (message == FrameSystemCommand && (wParam & 0xFFF0) == FrameSystemMove)
+            message == FrameSetCursor
+            && (lParam.ToInt64() & 0xFFFF) is var hitCode
+            && hitCode >= 10
+            && hitCode <= 17
+        )
+            return FrameDefWindowProc(hwnd, message, wParam, lParam);
+        if (
+            (
+                message == FrameNcLeftButtonDown
+                && (wParam == FrameHitCaption || (wParam >= 10 && wParam <= 17))
+            )
+            || (
+                message == FrameSystemCommand
+                && ((wParam & 0xFFF0) == FrameSystemMove || (wParam & 0xFFF0) == FrameSystemSize)
+            )
         )
             return FrameDefWindowProc(hwnd, message, wParam, lParam);
 
@@ -184,28 +306,17 @@ public sealed partial class MainWindow
         var position = lParam.ToInt64();
         var x = unchecked((short)position);
         var y = unchecked((short)(position >> 16));
-        if (
-            !IsZoomed(hwnd)
-            && (GetWindowLong(hwnd, -16) & 0x00040000) != 0
-            && FrameGetWindowRect(hwnd, out var rect)
-        )
+        if (TryGetFrameResizeHit(hwnd, x, y, out var hit, out var inCaptionButtons))
         {
-            var horizontal = GetSystemMetricsForDpi(32, dpi) + GetSystemMetricsForDpi(92, dpi);
-            var vertical = GetSystemMetricsForDpi(33, dpi) + GetSystemMetricsForDpi(92, dpi);
-            var captionWidth = Math.Max(138, CaptionButtonInset.ActualWidth) * dpi / 96.0;
-            if (
-                x >= rect.Right - captionWidth && x < rect.Right
-                && y >= rect.Top + 1 && y < rect.Top + CaptionButtonInset.Height * dpi / 96.0
-            )
+            if (inCaptionButtons)
                 return 1;
-            var hit = FrameResizeHit(
-                rect,
-                x,
-                y,
-                horizontal,
-                vertical
-            );
-            if (hit != 0 && (result == 1 || result == FrameHitCaption))
+            if (
+                result == FrameHitTransparent
+                || result == 0
+                || result == 1
+                || result == FrameHitCaption
+                || (result >= 10 && result <= 17)
+            )
                 return hit;
         }
 
