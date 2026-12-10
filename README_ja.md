@@ -15,8 +15,11 @@
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-7654c4?style=flat-square" /></a>
 <br />
 <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078d4?style=flat-square" />
+<img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-1793D1?style=flat-square" />
+<img alt="macOS x64 / arm64" src="https://img.shields.io/badge/macOS-x64%20%7C%20arm64-000000?style=flat-square" />
 <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8-512bd4?style=flat-square" />
 <img alt="WinUI 3" src="https://img.shields.io/badge/WinUI-3-00a4ef?style=flat-square" />
+<img alt="Avalonia 11" src="https://img.shields.io/badge/Avalonia-11-8B44AC?style=flat-square" />
 <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/CMCLauncher-Dev/CMCLauncher?style=flat-square" /></a>
 </p>
 
@@ -24,7 +27,7 @@
 
 </div>
 
-Minecraft Java Edition 向けの Windows ネイティブランチャーです。C#、.NET 8、WinUI 3 で構築されています。
+Minecraft Java Edition 向けのクロスプラットフォームランチャーです。C# と .NET で構築され、Windows 10/11 では WinUI 3 のネイティブ UI、Windows 8.1・Linux・macOS では同じ機能を備えた Avalonia フロントエンドを使用します。
 
 英語・簡体中文・日本語・ロシア語・フランス語・スペイン語・アラビア語の UI 翻訳を内蔵しており、**設定 → 全般 → 言語**で自動または手動で選択できます。
 
@@ -93,14 +96,14 @@ Linux と macOS のビルドはテスト用です。macOS ビルドは **署名�
 
 ### 使い始める
 
-1. [Releases](https://github.com/CMCLauncher-Dev/CMCLauncher/releases) から `CMCLauncher-1.0.5-win-x64.zip` をダウンロードし、全体を展開して `CMCLauncher.exe` を実行します。
+1. [Releases](https://github.com/CMCLauncher-Dev/CMCLauncher/releases) からお使いのプラットフォーム向けのパッケージをダウンロードします。Windows 10/11 では `CMCLauncher-*-win-x64.zip` を展開して `CMCLauncher.exe` を実行し、Windows 8.1・Linux・macOS では対応する `CMCLauncher-Avalonia-*` アーカイブを使用します（[プラットフォーム対応](#プラットフォーム対応)を参照）。
 2. **設定 → Java** で既存の Java をスキャンまたはインポートするか、Temurin Java をダウンロードします。
 3. **設定 → アカウント** で Microsoft デバイスコードログインを選択します。ブラウザーで認証を完了し、Minecraft Java プロフィールの確認を待ちます。
 4. ゲームバージョンをダウンロードするか、既存の `.minecraft` フォルダーまたは Modpack をインポートします。ホーム画面でバージョンとアカウントを選択し、起動します。
 
 **設定 → アカウント** の外部ログイン（authlib-injector）は、Microsoft アカウントの Minecraft Java Edition プロフィール確認後に利用できます。
 
-配布アーカイブには .NET と Windows App SDK ランタイムが含まれているため、.NET を別途インストールする必要はありません。
+Windows 版の配布アーカイブには .NET と Windows App SDK ランタイムが含まれているため、.NET を別途インストールする必要はありません。
 
 ## 機能
 
