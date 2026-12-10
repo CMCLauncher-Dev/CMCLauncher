@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         _ = RefreshInstanceLibrary();
         var search = Input("", "Search version name, description, or Minecraft version");
         var loader = Choice(
-            new[] { "All versions", "Favorites", "vanilla", "fabric", "quilt", "forge", "neoforge" }
+            new[] { "All versions", "Favorites", "Hidden instances", "vanilla", "fabric", "quilt", "forge", "neoforge" }
         );
         var sort = Choice(
             new[] { "Default (by loader)", "Recently played", "Name", "Minecraft version" }
@@ -47,24 +47,23 @@ public sealed partial class MainWindow
             results.Children.Clear();
             var entries = session
                 .Store.Config.Instances.Where(i =>
-                    (
+                    i.HiddenFromInstanceList == (loader.SelectedIndex == 2)
+                    && (
                         string.IsNullOrWhiteSpace(search.Text)
                         || (i.Name + " " + i.Description + " " + i.GameVersion).Contains(
                             search.Text,
                             StringComparison.OrdinalIgnoreCase
                         )
                     )
-                    && (
-                        loader.SelectedIndex == 0
-                        || (
-                            loader.SelectedIndex == 1
-                                ? i.Favorite
-                                : i.Loader.Equals(
-                                    loader.SelectedItem?.ToString(),
-                                    StringComparison.OrdinalIgnoreCase
-                                )
-                        )
-                    )
+                    && (loader.SelectedIndex switch
+                    {
+                        0 or 2 => true,
+                        1 => i.Favorite,
+                        _ => i.Loader.Equals(
+                            loader.SelectedItem?.ToString(),
+                            StringComparison.OrdinalIgnoreCase
+                        ),
+                    })
                     && (
                         directory.SelectedIndex == 0
                         || session.Store.StorageDirectory(i) == directory.SelectedItem?.ToString()
@@ -157,6 +156,15 @@ public sealed partial class MainWindow
                                 flyout.Hide();
                                 Open(session.Store.GameDirectory(item));
                                 return Task.CompletedTask;
+                            }
+                        ),
+                        Btn(
+                            item.HiddenFromInstanceList ? "Show in list" : "Hide from list",
+                            async () =>
+                            {
+                                flyout.Hide();
+                                await session.Store.SetInstanceListHidden(item, !item.HiddenFromInstanceList);
+                                Draw();
                             }
                         ),
                         DangerButton(

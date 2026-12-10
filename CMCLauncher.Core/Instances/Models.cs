@@ -213,6 +213,7 @@ public sealed class Instance
     public string? VersionId { get; set; }
     public DateTime? LastPlayed { get; set; }
     public bool Favorite { get; set; }
+    public bool HiddenFromInstanceList { get; set; }
     public bool DebugMode { get; set; }
     public bool? OptimizeMemoryBeforeLaunch { get; set; }
     public int OptionsBackupLimit { get; set; } = 10;
@@ -550,6 +551,23 @@ public sealed class Store
         finally
         {
             saveLock.Release();
+        }
+    }
+
+    public async Task SetInstanceListHidden(Instance instance, bool hidden)
+    {
+        var previous = instance.HiddenFromInstanceList;
+        if (previous == hidden)
+            return;
+        instance.HiddenFromInstanceList = hidden;
+        try
+        {
+            await Save();
+        }
+        catch
+        {
+            instance.HiddenFromInstanceList = previous;
+            throw;
         }
     }
 

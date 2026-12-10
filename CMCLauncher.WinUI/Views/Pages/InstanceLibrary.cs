@@ -109,6 +109,7 @@ public sealed partial class MainWindow
         {
             "全部实例",
             "收藏",
+            "Hidden instances",
             "原版",
             "Fabric",
             "Forge",
@@ -119,6 +120,7 @@ public sealed partial class MainWindow
         {
             Ui("All versions"),
             Ui("Favorites"),
+            Ui("Hidden instances"),
             Ui("Vanilla"),
             "Fabric",
             "Forge",
@@ -227,11 +229,13 @@ public sealed partial class MainWindow
         Grid.SetColumn(sorting, 4);
         search.Children.Add(sorting);
         var allFilter = instanceFilter is "全部实例" or "All versions";
+        var hiddenFilter = instanceFilter == "Hidden instances";
         var favoriteFilter = instanceFilter is "收藏" or "Favorites";
         var loaderFilter = Ui(instanceFilter);
         var instances = store
             .Config.Instances.Where(i =>
-                (
+                i.HiddenFromInstanceList == hiddenFilter
+                && (
                     instanceDirectoryFilter.Length == 0
                     || string.Equals(
                         store.StorageDirectory(i),
@@ -240,7 +244,7 @@ public sealed partial class MainWindow
                     )
                 )
                 && (
-                    allFilter
+                    allFilter || hiddenFilter
                     || (favoriteFilter ? i.Favorite : LoaderCategory(i.Loader) == loaderFilter)
                 )
                 && (
@@ -431,6 +435,23 @@ public sealed partial class MainWindow
                 };
                 menu.Items.Add(settingsItem);
                 menu.Items.Add(openItem);
+                var visibilityItem = new MenuFlyoutItem
+                {
+                    Text = Ui(instance.HiddenFromInstanceList ? "Show in list" : "Hide from list"),
+                };
+                visibilityItem.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        await store.SetInstanceListHidden(instance, !instance.HiddenFromInstanceList);
+                        Render();
+                    }
+                    catch (Exception ex)
+                    {
+                        await Error(ex);
+                    }
+                };
+                menu.Items.Add(visibilityItem);
                 menu.Items.Add(new MenuFlyoutSeparator());
                 menu.Items.Add(deleteItem);
                 var launch = Action("Launch game", async (_, _) => await Launch(instance));

@@ -47,6 +47,25 @@ static class LocalInstanceRefreshTests
             new Store(settings).Config.Instances.Count == 1,
             "auto refresh persists newly registered instances"
         );
+        var firstInstance = store.Config.Instances.Single();
+        await store.SetInstanceListHidden(firstInstance, true);
+        var reopened = new Store(settings);
+        using (var reopenedCore = new LauncherCore(reopened))
+        {
+            var hidden = reopened.Config.Instances.Single(i => i.Id == firstInstance.Id);
+            var hiddenRefresh = await reopenedCore.RefreshLocalInstances();
+            check(
+                hidden.HiddenFromInstanceList
+                    && hiddenRefresh.Added == 0
+                    && File.Exists(firstProfile),
+                "hiding an instance survives restart and refresh without moving its files"
+            );
+        }
+        await store.SetInstanceListHidden(firstInstance, false);
+        check(
+            !new Store(settings).Config.Instances.Single().HiddenFromInstanceList,
+            "showing an instance in the list persists across restart"
+        );
         // 重复刷新是幂等的：已登记的实例被扫描跳过。
         // Repeated refreshes are idempotent because known instances are skipped.
         var second = await core.RefreshLocalInstances();
