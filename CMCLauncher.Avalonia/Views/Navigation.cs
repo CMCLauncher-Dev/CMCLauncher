@@ -59,12 +59,7 @@ public sealed partial class MainWindow
     readonly HashSet<string> expandedGroups = new();
     string expandedNavigationTarget = "home";
 
-    /// <summary>
-    /// 当前页面所属的分组。赋值时同时展开该分组，直接跳转到某页的调用方仍能看到子菜单；
-    /// 传入空串会收起全部分组，与原先单值字段的行为一致。
-    /// The group the current page belongs to. Setting it also opens that group; an empty
-    /// string closes every group, matching the previous single-value field.
-    /// </summary>
+    
     string expandedNavigation
     {
         get => expandedNavigationTarget;
