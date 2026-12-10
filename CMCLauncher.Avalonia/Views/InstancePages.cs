@@ -20,9 +20,13 @@ public sealed partial class MainWindow
 {
     Task<Control> InstancesPage()
     {
+        // 进入页面时静默重扫本地目录，其他启动器或手动放入的版本无需手动刷新。
+        // Silently re-scans local directories on page entry so versions installed
+        // by other launchers or by hand appear without a manual refresh.
+        _ = RefreshInstanceLibrary();
         var search = Input("", "Search version name, description, or Minecraft version");
         var loader = Choice(
-            new[] { "All versions", "Favorites", "vanilla", "fabric", "quilt", "forge", "neoforge" }
+            new[] { "All versions", "Favorites", "Hidden instances", "vanilla", "fabric", "quilt", "forge", "neoforge" }
         );
         var sort = Choice(
             new[] { "Default (by loader)", "Recently played", "Name", "Minecraft version" }
@@ -43,24 +47,23 @@ public sealed partial class MainWindow
             results.Children.Clear();
             var entries = session
                 .Store.Config.Instances.Where(i =>
-                    (
+                    i.HiddenFromInstanceList == (loader.SelectedIndex == 2)
+                    && (
                         string.IsNullOrWhiteSpace(search.Text)
                         || (i.Name + " " + i.Description + " " + i.GameVersion).Contains(
                             search.Text,
                             StringComparison.OrdinalIgnoreCase
                         )
                     )
-                    && (
-                        loader.SelectedIndex == 0
-                        || (
-                            loader.SelectedIndex == 1
-                                ? i.Favorite
-                                : i.Loader.Equals(
-                                    loader.SelectedItem?.ToString(),
-                                    StringComparison.OrdinalIgnoreCase
-                                )
-                        )
-                    )
+                    && (loader.SelectedIndex switch
+                    {
+                        0 or 2 => true,
+                        1 => i.Favorite,
+                        _ => i.Loader.Equals(
+                            loader.SelectedItem?.ToString(),
+                            StringComparison.OrdinalIgnoreCase
+                        ),
+                    })
                     && (
                         directory.SelectedIndex == 0
                         || session.Store.StorageDirectory(i) == directory.SelectedItem?.ToString()
@@ -153,6 +156,15 @@ public sealed partial class MainWindow
                                 flyout.Hide();
                                 Open(session.Store.GameDirectory(item));
                                 return Task.CompletedTask;
+                            }
+                        ),
+                        Btn(
+                            item.HiddenFromInstanceList ? "Show in list" : "Hide from list",
+                            async () =>
+                            {
+                                flyout.Hide();
+                                await session.Store.SetInstanceListHidden(item, !item.HiddenFromInstanceList);
+                                Draw();
                             }
                         ),
                         DangerButton(
@@ -361,6 +373,86 @@ public sealed partial class MainWindow
 
     Task ImportLocal() => ImportLocalFrom(null);
 
+    bool instanceLibraryRefreshing;
+
+    // 每次进入列表页都会走到这里，扫描因此限频，避免同一目录被反复全盘遍历。
+    // This page is entered often, so scans are rate limited instead of walking
+    // the same directories over and over.
+    static readonly TimeSpan InstanceLibraryScanInterval = TimeSpan.FromSeconds(5);
+    DateTime instanceLibraryScanTime;
+
+    // 自动刷新实例列表：只读扫描已注册的 Minecraft 目录，登记新发现的版本。
+    // 发现新实例后重建页面，使列表与其他启动器写入的版本保持同步。
+    // Auto-refreshes the instance list with a read-only scan of the registered
+    // Minecraft directories. The page is rebuilt when new versions are found so
+    // the list follows versions written by other launchers.
+    async Task RefreshInstanceLibrary()
+    {
+        if (
+            instanceLibraryRefreshing
+            || DateTime.UtcNow - instanceLibraryScanTime < InstanceLibraryScanInterval
+        )
+            return;
+        instanceLibraryScanTime = DateTime.UtcNow;
+        instanceLibraryRefreshing = true;
+        try
+        {
+            var result = await session.Core.RefreshLocalInstances(
+                diagnostic: message => session.Log("DEBUG", message)
+            );
+            if (result.SelectionRepaired)
+                SyncSelectedInstance();
+            if (result.Added > 0)
+            {
+                ShowToast(
+                    string.Format(
+                        Ui("{0} new instance(s) found in local Minecraft directories"),
+                        result.Added
+                    )
+                );
+                if (route == "instances")
+                    await Navigate("instances");
+            }
+        }
+        catch (Exception ex)
+        {
+            session.Log("WARN", "Local instance refresh failed: " + ex.Message);
+        }
+        finally
+        {
+            instanceLibraryRefreshing = false;
+        }
+    }
+
+    // 启动时检查上次选中的实例是否仍然存在，文件已消失时改选可用的实例。
+    // Checks that the instance selected in the previous session still exists and
+    // switches to a usable one when its files are gone.
+    async Task CheckSelectedInstance()
+    {
+        if (!session.Core.EnsureSelectedInstance())
+            return;
+        await session.Save();
+        SyncSelectedInstance();
+        if (session.Selected is { } replacement)
+            ShowToast(
+                string.Format(
+                    Ui("The selected instance is no longer available. Switched to “{0}”."),
+                    replacement.Name
+                )
+            );
+    }
+
+    // 把会话中的选中项同步到配置里被修正后的实例。
+    // Syncs the session selection with the instance repaired in the configuration.
+    void SyncSelectedInstance()
+    {
+        var selected = session.Store.Config.Instances.FirstOrDefault(i =>
+            i.Id == session.Store.Config.SelectedInstanceId
+        );
+        if (!ReferenceEquals(selected, session.Selected))
+            session.Selected = selected;
+    }
+
     async Task ImportLocalFrom(string? directory, bool fromDirectoryDrawer = false)
     {
         var path = directory ?? await Folder();
@@ -368,30 +460,7 @@ public sealed partial class MainWindow
             return;
         await session.Run(
             "Import local instances",
-            async ct =>
-            {
-                var scan = await session.Core.ScanLocalInstances(path, ct);
-                var store = session.Store;
-                var registered = new MinecraftDirectory { Path = scan.Root };
-                var addDirectory = !store.Config.MinecraftDirectories.Any(item =>
-                    string.Equals(Path.GetFullPath(item.Path), Path.GetFullPath(scan.Root), StringComparison.OrdinalIgnoreCase));
-                if (addDirectory)
-                    store.Config.MinecraftDirectories.Add(registered);
-                store.Config.Instances.AddRange(scan.Instances);
-                try
-                {
-                    await session.Save();
-                }
-                catch
-                {
-                    if (addDirectory)
-                        store.Config.MinecraftDirectories.Remove(registered);
-                    foreach (var instance in scan.Instances)
-                        store.Config.Instances.Remove(instance);
-                    throw;
-                }
-
-            }
+            ct => session.Core.RegisterLocalInstances(path, selectDefault: false, ct)
         );
         if (fromDirectoryDrawer)
             await RefreshMinecraftDirectoryDrawer();
@@ -657,17 +726,44 @@ public sealed partial class MainWindow
     {
         session.EnsureFilesIdle();
         var inspection = session.Store.InspectVersionDeletion(instance);
-        var delete = new CheckBox
+        // 删除实例必须连文件一起删；文件被其他版本共享或无法安全判定时不提供
+        // “只删记录”，否则会在磁盘上留下无人管理的版本目录。
+        // Deleting an instance always removes its files as well; when the files
+        // are shared or cannot be verified safely there is no "entry only"
+        // option, so no unmanaged version folder is left on disk.
+        if (inspection.DeletableDirectory == null && Directory.Exists(inspection.Directory))
         {
-            Content = Ui("Also move version files to the recycle bin"),
-            IsEnabled = inspection.DeletableDirectory != null,
-        };
-        var info = Stack(T(instance.Name), delete);
-        if (inspection.DeletableDirectory == null)
-            info.Children.Add(T("Shared or dependent game files will be kept."));
+            var blocked = Stack(T(instance.Name));
+            blocked.Children.Add(
+                T(Ui("Files are shared with other versions or cannot be verified; nothing was removed."), 12)
+            );
+            if (inspection.RelatedVersions.Count > 0)
+                blocked.Children.Add(T(string.Join(", ", inspection.RelatedVersions), 12));
+            await Dialog("Delete version?", blocked, false);
+            return;
+        }
+        var info = Stack(T(instance.Name));
+        info.Children.Add(T(Ui("Its files are also moved to the system recycle bin."), 12));
+        if (inspection.Directory is { } path)
+            info.Children.Add(
+                new SelectableTextBlock
+                {
+                    Text = path,
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                }
+            );
         if (!await Dialog("Delete version?", info, true, danger: true))
             return;
-        if (delete.IsChecked == true && inspection.DeletableDirectory is { } folder)
+        session.EnsureFilesIdle();
+        if (!session.Store.Config.Instances.Contains(instance))
+            return;
+        if (!session.Store.TryConfirmVersionDeletion(instance, inspection, out var folder))
+        {
+            ShowToast(Ui("Files are shared with other versions or cannot be verified; nothing was removed."));
+            return;
+        }
+        if (folder != null && Directory.Exists(folder))
             await Trash(folder);
         session.Store.Config.Instances.Remove(instance);
         if (session.Selected == instance)

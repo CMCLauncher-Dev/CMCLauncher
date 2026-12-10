@@ -213,6 +213,7 @@ public sealed class Instance
     public string? VersionId { get; set; }
     public DateTime? LastPlayed { get; set; }
     public bool Favorite { get; set; }
+    public bool HiddenFromInstanceList { get; set; }
     public bool DebugMode { get; set; }
     public bool? OptimizeMemoryBeforeLaunch { get; set; }
     public int OptionsBackupLimit { get; set; } = 10;
@@ -553,6 +554,23 @@ public sealed class Store
         }
     }
 
+    public async Task SetInstanceListHidden(Instance instance, bool hidden)
+    {
+        var previous = instance.HiddenFromInstanceList;
+        if (previous == hidden)
+            return;
+        instance.HiddenFromInstanceList = hidden;
+        try
+        {
+            await Save();
+        }
+        catch
+        {
+            instance.HiddenFromInstanceList = previous;
+            throw;
+        }
+    }
+
     // 兼容导入版本的隔离目录，以及早期使用 instances/<id> 的本地布局。
     public string GameDirectory(Instance instance)
     {
@@ -598,28 +616,50 @@ public sealed class Store
     public string? DeletableInstanceDirectory(Instance instance) =>
         InspectVersionDeletion(instance).DeletableDirectory;
 
+    public bool TryConfirmVersionDeletion(
+        Instance instance,
+        VersionDeletionInspection original,
+        out string? directory
+    )
+    {
+        var current = InspectVersionDeletion(instance);
+        directory = null;
+        if (!string.Equals(original.Directory, current.Directory, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (current.DeletableDirectory == null)
+            return !Directory.Exists(current.Directory);
+
+        directory = current.DeletableDirectory;
+        return true;
+    }
+
+    // 实例背后的版本目录：共享运行时的导入实例是 versions/<id>，其余是游戏目录。
+    // The version directory behind an instance: versions/<id> for imported
+    // versions that share their runtime, the game directory otherwise.
+    public string LocalVersionDirectory(Instance instance)
+    {
+        if (
+            instance.ImportRoot is { Length: > 0 } root
+            && instance.VersionId is { Length: > 0 } id
+            && (
+                instance.Directory == null
+                || string.Equals(
+                    Path.GetFullPath(instance.Directory),
+                    Path.GetFullPath(root),
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+        )
+            return SafePath(root, "versions/" + id);
+        return GameDirectory(instance);
+    }
+
     public VersionDeletionInspection InspectVersionDeletion(Instance instance)
     {
         var storage = Path.GetFullPath(StorageDirectory(instance))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        // 导入的版本可以共享运行时根目录，同时各自拥有独立的 versions/<id> 文件夹。
-        string VersionDirectory(Instance candidate)
-        {
-            if (
-                candidate.ImportRoot != null
-                && candidate.VersionId != null
-                && (
-                    candidate.Directory == null
-                    || string.Equals(
-                        Path.GetFullPath(candidate.Directory),
-                        Path.GetFullPath(candidate.ImportRoot),
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
-            )
-                return SafePath(candidate.ImportRoot, "versions/" + candidate.VersionId);
-            return Path.GetFullPath(GameDirectory(candidate));
-        }
+        string VersionDirectory(Instance candidate) =>
+            Path.GetFullPath(LocalVersionDirectory(candidate));
         var target = VersionDirectory(instance);
         target = target.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var parent = Path.GetDirectoryName(target);
