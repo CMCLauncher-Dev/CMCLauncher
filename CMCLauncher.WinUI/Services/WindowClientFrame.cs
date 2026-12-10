@@ -216,12 +216,31 @@ public sealed partial class MainWindow
         {
             var clientX = x - origin.X;
             var clientY = y - origin.Y;
+            var titleWidth = CustomTitleBar.ActualWidth * dpi / 96.0;
+            var titleHeight = CustomTitleBar.ActualHeight * dpi / 96.0;
+            var dragWidth = TitleDragRegion.ActualWidth * dpi / 96.0;
+            var maximized = IsZoomed(hwnd);
             if (
-                clientX >= 0 && clientX < TitleDragRegion.ActualWidth * dpi / 96.0
-                && clientY >= 0 && clientY < TitleDragRegion.ActualHeight * dpi / 96.0
-                && (result == -1 || result == 0 || result == 1)
+                clientX >= 0 && clientX < titleWidth
+                && clientY >= 0 && clientY < titleHeight
             )
-                return FrameHitCaption;
+            {
+                if (clientX >= dragWidth)
+                {
+                    if (maximized)
+                        return 1;
+                }
+                else if (maximized || result == -1 || result == 0 || result == 1)
+                    return FrameHitCaption;
+            }
+            if (
+                maximized
+                && FrameGetClientRect(hwnd, out var clientRect)
+                && clientX >= 0 && clientX < clientRect.Right
+                && clientY >= 0 && clientY < clientRect.Bottom
+                && (result == -1 || result == 0)
+            )
+                return 1;
         }
         return result;
     }

@@ -234,6 +234,22 @@ public sealed partial class MainWindow
                 reopened.Close(); await reopenedClosed.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 // 最大化客户区应尊重显示器工作区，且无圆角裁切
                 FrameGetClientRect(hwnd, out var maximized);
+                CustomTitleBar.UpdateLayout();
+                SyncTitleBarInputRegions();
+                var maxOrigin = new FramePoint();
+                FrameClientToScreen(hwnd, ref maxOrigin);
+                var maxDpi = GetDpiForWindow(hwnd);
+                var maxDragLimit = Math.Max(4, (int)(TitleDragRegion.ActualWidth * maxDpi / 96.0) - 4);
+                var maxTitleX = maxOrigin.X + Math.Min((int)(maximized.Right * 0.78), maxDragLimit);
+                var maxTitleY = maxOrigin.Y + (int)Math.Round(16 * maxDpi / 96.0);
+                var maxTitlePoint = (nint)((long)(ushort)maxTitleX | ((long)(ushort)maxTitleY << 16));
+                var maxCloseX = maxOrigin.X + maximized.Right - 2;
+                var maxClosePoint = (nint)((long)(ushort)maxCloseX | ((long)(ushort)maxTitleY << 16));
+                check(
+                    FrameSendMessage(hwnd, FrameNcHitTest, 0, maxTitlePoint) == FrameHitCaption
+                        && FrameSendMessage(hwnd, FrameNcHitTest, 0, maxClosePoint) == 1,
+                    "maximized title bar keeps drag and caption button hit testing intact"
+                );
                 var work = Microsoft
                     .UI.Windowing.DisplayArea.GetFromWindowId(
                         AppWindow.Id,
