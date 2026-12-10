@@ -15,8 +15,11 @@
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-7654c4?style=flat-square" /></a>
 <br />
 <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078d4?style=flat-square" />
+<img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-1793D1?style=flat-square" />
+<img alt="macOS x64 / arm64" src="https://img.shields.io/badge/macOS-x64%20%7C%20arm64-000000?style=flat-square" />
 <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8-512bd4?style=flat-square" />
 <img alt="WinUI 3" src="https://img.shields.io/badge/WinUI-3-00a4ef?style=flat-square" />
+<img alt="Avalonia 11" src="https://img.shields.io/badge/Avalonia-11-8B44AC?style=flat-square" />
 <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/CMCLauncher-Dev/CMCLauncher?style=flat-square" /></a>
 </p>
 
@@ -36,7 +39,7 @@ Preview KDE
 
 </div>
 
-A native Windows launcher for Minecraft Java Edition, built with C#, .NET 8 and WinUI 3.
+A cross-platform launcher for Minecraft Java Edition, built with C# and .NET. Windows 10/11 uses a native WinUI 3 interface, and Windows 8.1, Linux and macOS are served by an Avalonia frontend with the same feature set.
 
 English, Simplified Chinese, Japanese, Russian, French, Spanish and Arabic interface translations are included. Choose automatic or manual language selection in **Settings → General → Language**.
 
@@ -56,6 +59,8 @@ On Arch Linux x86_64, install the release package with `sudo pacman -U ./CMCLaun
 Linux and macOS builds are for testing. macOS builds are **not signed or notarized**. Back up your instances before testing.
 
 See the [Linux package guide](docs/LINUX_PACKAGES.md) and [Avalonia frontend notes](CMCLauncher.Avalonia/README.md) for platform requirements and known limitations.
+
+Playing on Android? [CMCLauncher PE](https://github.com/CMCLauncher-Dev/CMCLauncher-PE) brings the same account, version and mod management to Minecraft Java Edition on phones and tablets (Android 8.0+, arm64-v8a).
 
 ## Ready for your next world
 
@@ -81,14 +86,14 @@ See the [Linux package guide](docs/LINUX_PACKAGES.md) and [Avalonia frontend not
 
 ### Getting started
 
-1. Download `CMCLauncher-1.0.5-win-x64.zip` from [Releases](https://github.com/CMCLauncher-Dev/CMCLauncher/releases), extract the entire archive, and run `CMCLauncher.exe`.
+1. Download the package for your platform from [Releases](https://github.com/CMCLauncher-Dev/CMCLauncher/releases). On Windows 10/11, extract `CMCLauncher-*-win-x64.zip` and run `CMCLauncher.exe`; on Windows 8.1, Linux and macOS, use the `CMCLauncher-Avalonia-*` archive for your platform (see [Platform support](#platform-support)).
 2. Open **Settings → Java** to scan or import an existing Java installation, or download Temurin Java.
 3. Open **Settings → Accounts** and choose Microsoft device-code sign-in. Complete authorization in your browser, then wait for the launcher to verify your Minecraft Java profile.
 4. Download a game version, import an existing `.minecraft` folder, or import a modpack. Select a version and account on the home page, then launch.
 
 External sign-in (authlib-injector) is available under **Settings → Accounts** after a Microsoft account passes Minecraft Java Edition profile verification.
 
-Release archives include .NET and the Windows App SDK runtime, so you do not need to install .NET separately.
+The Windows release archive includes .NET and the Windows App SDK runtime, so you do not need to install .NET separately.
 
 ### CMCLauncher MCP server
 
