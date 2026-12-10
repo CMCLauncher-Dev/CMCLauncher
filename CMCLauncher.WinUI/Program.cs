@@ -343,7 +343,19 @@ public sealed partial class CMCApp : Application
             await File.WriteAllTextAsync(Path.Combine(directory, "failure.txt"), ex.ToString());
             Environment.ExitCode = 1;
         }
-        // Close through the window so its timers and services are stopped before XAML shuts down.
+        // Unload the verification tree and let queued XAML work drain before closing its HWND.
+        await DrainVerificationQueue();
+        window.Content = null;
+        await DrainVerificationQueue();
         window.Close();
+
+        Task DrainVerificationQueue()
+        {
+            var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!window.DispatcherQueue.TryEnqueue(
+                DispatcherQueuePriority.Low, () => drained.TrySetResult()))
+                drained.TrySetResult();
+            return drained.Task;
+        }
     }
 }
