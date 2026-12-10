@@ -146,31 +146,45 @@ public sealed class LauncherLinkActivation : IDisposable
     /// </summary>
     private async Task ListenAsync(CancellationToken token)
     {
+        var maxInstances = OperatingSystem.IsWindows() ? 1 : NamedPipeServerStream.MaxAllowedServerInstances;
+        var bytes = new byte[LauncherLink.MaximumLength * 4 + LauncherLinkClient.AiAgentPrefix.Length + 1];
+        var eof = new byte[1];
         while (!token.IsCancellationRequested)
         {
             try
             {
-                using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+                using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, maxInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await server.WaitForConnectionAsync(token).ConfigureAwait(false);
-                using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
-                request.CancelAfter(TimeSpan.FromSeconds(2));
-                var bytes = new byte[LauncherLink.MaximumLength * 4 + LauncherLinkClient.AiAgentPrefix.Length + 1];
-                var count = 0;
-                while (count < bytes.Length)
+                while (!token.IsCancellationRequested)
                 {
-                    var read = await server.ReadAsync(bytes.AsMemory(count), request.Token).ConfigureAwait(false);
-                    if (read == 0)
-                        break;
-                    var newline = Array.IndexOf(bytes, (byte)'\n', count, read);
-                    count += read;
-                    if (newline < 0)
-                        continue;
-                    // 消息必须以换行符结尾，且通过 Accept 校验
-                    // The message must end with a newline and pass Accept validation
-                    var accepted = newline == count - 1 && Accept(Encoding.UTF8.GetString(bytes, 0, newline));
-                    await server.WriteAsync(new byte[] { accepted ? (byte)1 : (byte)0 }, request.Token).ConfigureAwait(false);
-                    break;
+                    await server.WaitForConnectionAsync(token).ConfigureAwait(false);
+                    try
+                    {
+                        using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        request.CancelAfter(TimeSpan.FromSeconds(2));
+                        var count = 0;
+                        while (count < bytes.Length)
+                        {
+                            var read = await server.ReadAsync(bytes.AsMemory(count), request.Token).ConfigureAwait(false);
+                            if (read == 0)
+                                break;
+                            var newline = Array.IndexOf(bytes, (byte)'\n', count, read);
+                            count += read;
+                            if (newline < 0)
+                                continue;
+                            var accepted = newline == count - 1 && Accept(Encoding.UTF8.GetString(bytes, 0, newline));
+                            await server.WriteAsync(new byte[] { accepted ? (byte)1 : (byte)0 }, request.Token).ConfigureAwait(false);
+                            while (await server.ReadAsync(eof.AsMemory(), request.Token).ConfigureAwait(false) > 0) { }
+                            break;
+                        }
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+                    catch (IOException) when (!token.IsCancellationRequested) { }
+                    finally
+                    {
+                        try { server.Disconnect(); }
+                        catch (InvalidOperationException) { }
+                    }
                 }
             }
             catch (OperationCanceledException) { }
@@ -178,8 +192,6 @@ public sealed class LauncherLinkActivation : IDisposable
             {
                 if (token.IsCancellationRequested)
                     break;
-                // 管道异常时短暂等待后重试
-                // Briefly wait and retry on pipe errors
                 try { await Task.Delay(200, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { }
             }

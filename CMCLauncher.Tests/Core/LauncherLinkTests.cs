@@ -98,6 +98,17 @@ internal static class LauncherLinkTests
             "Disabling agent control immediately blocks agent commands while regular links still work");
         check(await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) && !links.Current.FromAiAgent,
             "Regular launcher links retain their original dispatch path");
+        var burstOk = true;
+        for (var i = 0; i < 20; i++)
+        {
+            if (secondary.TryForward(agentPrefix + launch) || !secondary.TryForward(launch) ||
+                !await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) || links.Current != instance)
+            {
+                burstOk = false;
+                break;
+            }
+        }
+        check(burstOk, "Consecutive pipe forwards succeed without listener teardown races");
 
         const string call = """
             {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"request_instance_launch","arguments":{"instance":"测试 Fabric"}}}
