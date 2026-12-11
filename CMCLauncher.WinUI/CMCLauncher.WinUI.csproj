@@ -36,8 +36,8 @@
     <LauncherBuildTime
     >$([System.DateTime]::UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'"))</LauncherBuildTime>
     <LauncherGitCommit />
-    <!-- Major version + commit form the minor version identifier; the release flag is auto-filled at build time. -->
-    <!-- 主版本号 + 提交号构成小版本识别号；发布标识在构建阶段自动填写。 -->
+    <!-- Major version + commit form the minor version identifier. Tagged release jobs pass LauncherIsRelease=true; local and untagged CI builds default to false and show "In dev" on the About page. -->
+    <!-- 主版本号 + 提交号构成小版本识别号。标签发布任务会传入 LauncherIsRelease=true；本地和未打标签的 CI 构建默认为 false，About 页显示 "In dev"。 -->
     <LauncherMajorVersion>1.0</LauncherMajorVersion>
     <LauncherIsRelease Condition="'$(LauncherIsRelease)' == ''">false</LauncherIsRelease>
     <IncludeNativeLibrariesForSelfExtract
