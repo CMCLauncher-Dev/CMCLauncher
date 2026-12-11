@@ -99,6 +99,27 @@ internal static class LauncherLinkTests
         check(await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) && !links.Current.FromAiAgent,
             "Regular launcher links retain their original dispatch path");
 
+        // 连续转发必须全部成功：复用 server 实例时，任何一次连接都不能因为监听器
+        // 重建竞态而失败。
+        // Burst forwarding must succeed every time: no connection may be dropped while
+        // the listener continues to reuse its server instance.
+        var burst = true;
+        for (var i = 0; i < 20; i++)
+        {
+            if (!secondary.TryForward(launch))
+            {
+                burst = false;
+                break;
+            }
+            if (!await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) ||
+                links.Current != instance)
+            {
+                burst = false;
+                break;
+            }
+        }
+        check(burst, "Twenty consecutive forwards complete without listener teardown races");
+
         const string call = """
             {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"request_instance_launch","arguments":{"instance":"测试 Fabric"}}}
             """;
