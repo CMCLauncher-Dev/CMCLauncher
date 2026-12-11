@@ -97,6 +97,7 @@ public sealed partial class MainWindow
             {
                 (window.Left + 1, centerY, 10),
                 (window.Right - 2, centerY, 11),
+                (centerX, window.Top, 12),
                 (centerX, window.Top + 1, 12),
                 (centerX, window.Bottom - 2, 15),
             }
@@ -205,6 +206,17 @@ public sealed partial class MainWindow
                     )) == 1,
                     "the close button receives pointer input at the window's right edge"
                 );
+                var captionScale = GetDpiForWindow(hwnd) / 96.0;
+                foreach (var offset in new[] { 23, 69, 115 })
+                {
+                    var buttonX = window.Right - (int)Math.Round(offset * captionScale);
+                    check(
+                        FrameSendMessage(hwnd, FrameNcHitTest, 0, (nint)(
+                            (long)(ushort)buttonX | ((long)(ushort)window.Top << 16)
+                        )) == 1,
+                        "caption button receives pointer input at the window's top edge offset " + offset
+                    );
+                }
             }
             // 验证最大化/最小化/还原的持久化行为
             if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)

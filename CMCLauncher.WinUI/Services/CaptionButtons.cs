@@ -7,9 +7,11 @@
 // window  caption  buttons.
 // ============================================================================
 
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Graphics;
 
 namespace CMCLauncher.WinUI;
 
@@ -31,8 +33,42 @@ public sealed partial class MainWindow
                 window.Maximize();
         };
         CaptionClose.Click += (_, _) => Close();
-        AppWindow.Changed += (_, _) => RefreshCaptionButtons();
+        CaptionButtonInset.Loaded += (_, _) => UpdateCaptionPassthrough();
+        CaptionButtonInset.SizeChanged += (_, _) => UpdateCaptionPassthrough();
+        CustomTitleBar.SizeChanged += (_, _) => UpdateCaptionPassthrough();
+        AppWindow.Changed += (_, _) =>
+        {
+            RefreshCaptionButtons();
+            UpdateCaptionPassthrough();
+        };
         RefreshCaptionButtons();
+        UpdateCaptionPassthrough();
+    }
+
+    void UpdateCaptionPassthrough()
+    {
+        if (!CaptionButtonInset.IsLoaded || CustomTitleBar.XamlRoot is not { } xamlRoot)
+            return;
+        var width = CaptionButtonInset.ActualWidth;
+        var height = CaptionButtonInset.ActualHeight;
+        if (width <= 0 || height <= 0)
+            return;
+        var bounds = CaptionButtonInset
+            .TransformToVisual(null)
+            .TransformBounds(new Windows.Foundation.Rect(0, 0, width, height));
+        var scale = xamlRoot.RasterizationScale;
+        var left = Math.Max(0, (int)Math.Floor(bounds.X * scale));
+        var top = Math.Max(0, (int)Math.Floor(bounds.Y * scale));
+        var right = (int)Math.Ceiling((bounds.X + bounds.Width) * scale);
+        var bottom = (int)Math.Ceiling((bounds.Y + bounds.Height) * scale);
+        if (right <= left || bottom <= top)
+            return;
+        InputNonClientPointerSource
+            .GetForWindowId(AppWindow.Id)
+            .SetRegionRects(
+                NonClientRegionKind.Passthrough,
+                [new RectInt32(left, top, right - left, bottom - top)]
+            );
     }
 
     void RefreshCaptionButtons()
