@@ -121,7 +121,7 @@ public sealed partial class MainWindow
         var loader = new BelowComboBox
         {
             Header = Ui("Mod loader"),
-            ItemsSource = new[] { Ui("Vanilla"), "Fabric", "Forge", "NeoForge" },
+            ItemsSource = new[] { Ui("Vanilla"), "Fabric", "Forge", "NeoForge", "OptiFine" },
             SelectedIndex = 0,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
@@ -209,6 +209,7 @@ public sealed partial class MainWindow
                 1 => "fabric",
                 2 => "forge",
                 3 => "neoforge",
+                4 => "optifine",
                 _ => "vanilla",
             };
         void ValidateName()
@@ -230,9 +231,12 @@ public sealed partial class MainWindow
             var suggestion = versions.SelectedItem is string mc
                 ? mc
                     + (
-                        LoaderType() == "vanilla"
-                            ? ""
-                            : "_" + loader.SelectedItem + resolvedLoaderVersion
+                        LoaderType() switch
+                        {
+                            "vanilla" => "",
+                            "optifine" => "_OptiFine",
+                            _ => "_" + loader.SelectedItem + resolvedLoaderVersion,
+                        }
                     )
                 : "";
             var useAutomaticName = name.Text.Length == 0 || name.Text == automaticName;
@@ -269,7 +273,9 @@ public sealed partial class MainWindow
                     type == "forge" && resolvedBuild.StartsWith(mc + "-", StringComparison.Ordinal)
                         ? resolvedBuild[(mc!.Length + 1)..]
                         : resolvedBuild;
-                loaderStatus.Text = loader.SelectedItem + " " + resolvedLoaderVersion;
+                loaderStatus.Text = type == "optifine"
+                    ? resolvedLoaderVersion
+                    : loader.SelectedItem + " " + resolvedLoaderVersion;
             }
             catch (Exception ex)
             {
@@ -480,7 +486,7 @@ public sealed partial class MainWindow
         );
         loader.SelectionChanged += async (_, _) =>
         {
-            var requiresJava = loader.SelectedItem?.ToString() is "Forge" or "NeoForge";
+            var requiresJava = LoaderType() is "forge" or "neoforge" or "optifine";
             note.Text = requiresJava ? Ui("Installing a mod loader requires a working Java.") : "";
             note.Visibility = requiresJava ? Visibility.Visible : Visibility.Collapsed;
             await ResolveLoader();

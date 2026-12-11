@@ -403,6 +403,7 @@ public sealed partial class MainWindow
             "fabric" => "Fabric",
             "forge" => "Forge",
             "neoforge" => "NeoForge",
+            "optifine" => "OptiFine",
             "quilt" => "Quilt",
             _ => Ui("Vanilla"),
         };

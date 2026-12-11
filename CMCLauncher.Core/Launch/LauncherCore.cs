@@ -931,6 +931,8 @@ public sealed partial class LauncherCore : IDisposable
         }
         if (instance.Loader is "forge" or "neoforge")
             throw new Exception("加载器尚未安装，请先在下载游戏中完成安装。");
+        if (instance.Loader == "optifine")
+            return await OptiFineVersion(instance, storage, ct);
         if (instance.Loader is not ("vanilla" or "fabric"))
             throw new InvalidOperationException("This loader requires an imported local profile.");
         var version = await Vanilla(instance.GameVersion, storage, ct);
@@ -977,6 +979,12 @@ public sealed partial class LauncherCore : IDisposable
         CancellationToken ct
     )
     {
+        if (loader == "optifine")
+        {
+            using var catalog = await http.GetAsync(new Uri(OptiFineSite, "downloads"), ct);
+            catalog.EnsureSuccessStatusCode();
+            return OptiFineBuilds(await catalog.Content.ReadAsStringAsync(ct), gameVersion);
+        }
         if (loader == "fabric")
         {
             var versions = await Json(
@@ -1381,6 +1389,11 @@ public sealed partial class LauncherCore : IDisposable
                 "Only new isolated instances can be installed here."
             );
         store.EnsureUniqueInstanceName(instance);
+        if (instance.Loader == "optifine")
+        {
+            // Reserve the vanilla version directory before choosing an isolated instance path.
+            await Vanilla(instance.GameVersion, store.StorageDirectory(instance), ct);
+        }
         store.PrepareIsolatedInstance(instance);
         var directory = Path.GetFullPath(store.GameDirectory(instance));
         var versions = Path.GetFullPath(
@@ -1399,6 +1412,8 @@ public sealed partial class LauncherCore : IDisposable
         {
             if (instance.Loader is "forge" or "neoforge")
                 await InstallLoader(instance, build, ct);
+            if (instance.Loader == "optifine")
+                instance.LoaderVersion = build;
             await DownloadGame(instance, ct);
             ct.ThrowIfCancellationRequested();
         }

@@ -98,7 +98,7 @@ public sealed partial class MainWindow
         SetPageBack(() => Navigate("downloads"));
         pageTitle.Text = Ui("Install options") + " · Minecraft " + gameVersion;
         var name = Input(gameVersion);
-        var loader = Choice(new[] { "vanilla", "fabric", "forge", "neoforge", "quilt" });
+        var loader = Choice(new[] { "vanilla", "fabric", "forge", "neoforge", "quilt", "OptiFine" });
         var builds = Choice(Array.Empty<string>());
         builds.IsEnabled = false;
         var loaderStatus = T("", 12);
@@ -114,6 +114,7 @@ public sealed partial class MainWindow
             buildField,
             loaderStatus
         );
+        var automaticName = gameVersion;
         async Task LoadBuilds()
         {
             var request = ++loaderRevision;
@@ -131,7 +132,7 @@ public sealed partial class MainWindow
             lookup.CancelAfter(TimeSpan.FromSeconds(15));
             try
             {
-                var values = await session.Core.LoaderBuilds(gameVersion, selected, lookup.Token);
+                var values = await session.Core.LoaderBuilds(gameVersion, selected.ToLowerInvariant(), lookup.Token);
                 if (request != loaderRevision || navigationRequest?.IsCancellationRequested == true)
                     return;
                 builds.ItemsSource = values;
@@ -154,7 +155,16 @@ public sealed partial class MainWindow
                 session.Log("ERROR", ex.ToString());
             }
         }
-        loader.SelectionChanged += async (_, _) => await LoadBuilds();
+        loader.SelectionChanged += async (_, _) =>
+        {
+            var previousName = automaticName;
+            automaticName = loader.SelectedItem?.ToString() == "OptiFine"
+                ? gameVersion + "_OptiFine"
+                : gameVersion;
+            if (string.IsNullOrWhiteSpace(name.Text) || name.Text == previousName)
+                name.Text = automaticName;
+            await LoadBuilds();
+        };
         body.Children.Add(retry);
         body.Children.Add(
             Btn(
@@ -165,7 +175,7 @@ public sealed partial class MainWindow
                     {
                         Name = name.Text?.Trim() ?? "",
                         GameVersion = gameVersion,
-                        Loader = loader.SelectedItem?.ToString() ?? "vanilla",
+                        Loader = loader.SelectedItem?.ToString()?.ToLowerInvariant() ?? "vanilla",
                     };
                     session.Store.EnsureUniqueInstanceName(instance);
                     if (instance.Loader != "vanilla" && builds.SelectedItem == null)

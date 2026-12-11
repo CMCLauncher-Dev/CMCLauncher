@@ -1197,11 +1197,11 @@ public static class InstanceTransfer
             return "The instance name cannot be used on the receiving device.";
         if (!IsVersion(profile.GameVersion))
             return "This instance has no valid Minecraft version. Repair or reimport it.";
-        if (profile.Loader is not ("vanilla" or "fabric" or "forge" or "neoforge"))
+        if (profile.Loader is not ("vanilla" or "fabric" or "forge" or "neoforge" or "optifine"))
             return "This instance uses a loader that instance transfer does not support.";
         if (
             (profile.LoaderVersion != null && !IsVersion(profile.LoaderVersion))
-            || (profile.Loader is "forge" or "neoforge" && profile.LoaderVersion == null)
+            || (profile.Loader is "forge" or "neoforge" or "optifine" && profile.LoaderVersion == null)
         )
             return "This instance has no valid loader version. Repair or reimport it.";
         return null;
