@@ -730,28 +730,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    TextBlock T(string text, double size = 14, bool bold = false)
+    TextBlock T(
+        string text,
+        double size = 14,
+        bool bold = false,
+        bool selectable = false
+    )
     {
-        var block = new TextBlock
-        {
-            Text = Ui(text),
-            FontSize = size * session.Store.Config.Settings.UiFontSize / 14,
-            FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
-            TextWrapping = TextWrapping.Wrap,
-        };
-        textSizes.Add(block, new TextSize(size, block.FontSize));
-        return block;
-    }
-
-    // 可选择文本：支持框选和右键复制，不显示可编辑状态。
-    SelectableTextBlock CopyableText(string text, double size = 14)
-    {
-        var block = new SelectableTextBlock
-        {
-            Text = Ui(text),
-            FontSize = size * session.Store.Config.Settings.UiFontSize / 14,
-            TextWrapping = TextWrapping.Wrap,
-        };
+        TextBlock block = selectable ? new SelectableTextBlock() : new TextBlock();
+        block.Text = Ui(text);
+        block.FontSize = size * session.Store.Config.Settings.UiFontSize / 14;
+        block.FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal;
+        block.TextWrapping = TextWrapping.Wrap;
         textSizes.Add(block, new TextSize(size, block.FontSize));
         return block;
     }

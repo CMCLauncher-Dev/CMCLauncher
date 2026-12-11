@@ -36,12 +36,18 @@ public sealed partial class MainWindow
     internal string UiFormat(string key, params object?[] values) =>
         localization.Format(store.Config.Settings.LauncherLanguage, key, values);
 
-    internal TextBlock Text(string text, double size = 14, bool bold = false)
+    internal TextBlock Text(
+        string text,
+        double size = 14,
+        bool bold = false,
+        bool selectable = false
+    )
     {
         var block = new TextBlock
         {
             Text = Ui(text),
             FontSize = size,
+            IsTextSelectionEnabled = selectable,
             Foreground = Brush(lightTheme ? "#303145" : "#F0F0FA"),
             FontWeight = bold
                 ? Microsoft.UI.Text.FontWeights.SemiBold
@@ -62,14 +68,6 @@ public sealed partial class MainWindow
                 ? "Segoe UI Variable Text"
                 : store.Config.Settings.UiFontFamily
         );
-        return block;
-    }
-
-    // 可选择文本：支持框选和右键复制，不显示可编辑状态。
-    internal TextBlock CopyableText(string text, double size = 14)
-    {
-        var block = Text(text, size);
-        block.IsTextSelectionEnabled = true;
         return block;
     }
 
