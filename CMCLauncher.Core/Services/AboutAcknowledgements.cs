@@ -31,6 +31,8 @@ public static class AboutAcknowledgements
     [
         new("Ctoy", "https://github.com/com-in", "ctoy.png"),
         new("Fuzhu", "https://github.com/fuzhulike", "fuzhu.png"),
+        new("qin111018", "https://github.com/qin111018", "qin111018.png"),
+        new("XiaoUGame", "https://github.com/XiaoUGame", "xiaougame.png"),
     ];
 
     // 依赖的开源项目列表。
