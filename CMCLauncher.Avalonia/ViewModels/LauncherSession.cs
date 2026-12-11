@@ -263,7 +263,9 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// <summary>所有游戏退出事件（最后一个游戏退出时触发）。</summary>
     /// <summary>All games exited event (fired when the last game exits).</summary>
     public event Action? GameExited;
-    internal event Action<Func<string>>? GameCrashed;
+    internal sealed record GameCrashNotice(string Name, int ExitCode, string Log, string? ArchivePath);
+
+    internal event Action<GameCrashNotice>? GameCrashed;
 
     /// <summary>
     /// 初始化 Avalonia 前端会话。
@@ -901,34 +903,29 @@ public sealed class LauncherSession : ObservableState, IDisposable
             Log("INFO", "Game exited with code " + launched.ExitCode);
             // 非正常退出（退出码非零）且非用户主动停止 → 导出崩溃报告
             // Abnormal exit (non-zero exit code) and not user-initiated stop → exports a crash report.
+            GameCrashNotice? crashNotice = null;
             if (launched.ExitCode != 0 && !running.StopRequested)
             {
+                var exitCode = launched.ExitCode;
+                var summary = $"Minecraft {instance.GameVersion} ({instance.Loader}){Environment.NewLine}Exit code: {exitCode}";
+                var log = summary;
+                string? archivePath = null;
                 try
                 {
                     var gameDirectory = Store.GameDirectory(instance);
-                    var summary = $"Minecraft {instance.GameVersion} ({instance.Loader}){Environment.NewLine}Exit code: {launched.ExitCode}";
-                    dispatch(() => GameCrashed?.Invoke(() =>
-                        GameCrashArchive.ReadForAnalysis(launched, gameDirectory, launchStarted, summary)));
-                    // 崩溃报告目录：crash-reports/{guid}/
-                    // Crash report directory: crash-reports/{guid}/
+                    log = GameCrashArchive.ReadForAnalysis(launched, gameDirectory, launchStarted, summary);
                     var directory = Path.Combine(Store.Root, "crash-reports", Guid.NewGuid().ToString("N"));
                     var archive = Path.Combine(directory, GameCrashArchive.FileName());
-                    // 导出崩溃报告（包含游戏日志、崩溃转储、启动参数等）
-                    // Exports the crash report (includes game logs, crash dumps, launch parameters, etc.).
                     await GameCrashArchive.Export(archive, launched, gameDirectory,
-                        Path.Combine(Store.Root, "logs", $"avalonia-{DateTime.Now:yyyyMMdd}.log"),
-                        $"Minecraft {instance.GameVersion}{Environment.NewLine}Exit code: {launched.ExitCode}", launchStarted);
+                        Path.Combine(Store.Root, "logs", $"avalonia-{DateTime.Now:yyyyMMdd}.log"), summary, launchStarted);
+                    archivePath = archive;
                     Log("INFO", "Game error report: " + archive);
-                    // 通过 Toast 通知用户崩溃报告位置
-                    // Notifies the user of the crash report location via toast.
-                    dispatch(() => Toast = "Game error report: " + archive);
                 }
                 catch (Exception ex)
                 {
-                    // 崩溃报告导出失败不影响主流程
-                    // Crash report export failure does not affect the main flow.
-                    Log("WARN", "Could not export the game error report: " + ex.Message);
+                    Log("WARN", "Could not prepare the game error report: " + ex.Message);
                 }
+                crashNotice = new GameCrashNotice(instance.Name, exitCode, log, archivePath);
             }
             // 清理运行状态（调度到 UI 线程）
             // Cleans up the running state (dispatched to the UI thread).
@@ -949,6 +946,8 @@ public sealed class LauncherSession : ObservableState, IDisposable
                 {
                     Log("WARN", "Game-exit acknowledgment failed: " + ex.Message);
                 }
+                if (crashNotice != null)
+                    GameCrashed?.Invoke(crashNotice);
                 // 所有游戏都退出时触发 GameExited 事件
                 // Fires the GameExited event when all games have exited.
                 if (!GameRunning)

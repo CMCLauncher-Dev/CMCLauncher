@@ -146,44 +146,62 @@ public sealed class LauncherLinkActivation : IDisposable
     /// </summary>
     private async Task ListenAsync(CancellationToken token)
     {
+        var maxInstances = OperatingSystem.IsWindows() ? 1 : NamedPipeServerStream.MaxAllowedServerInstances;
+        var bytes = new byte[LauncherLink.MaximumLength * 4 + LauncherLinkClient.AiAgentPrefix.Length + 1];
+        var eof = new byte[1];
         while (!token.IsCancellationRequested)
         {
+            NamedPipeServerStream server;
             try
             {
-                using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+                server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, maxInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await server.WaitForConnectionAsync(token).ConfigureAwait(false);
-                using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
-                request.CancelAfter(TimeSpan.FromSeconds(2));
-                var bytes = new byte[LauncherLink.MaximumLength * 4 + LauncherLinkClient.AiAgentPrefix.Length + 1];
-                var count = 0;
-                while (count < bytes.Length)
-                {
-                    var read = await server.ReadAsync(bytes.AsMemory(count), request.Token).ConfigureAwait(false);
-                    if (read == 0)
-                        break;
-                    var newline = Array.IndexOf(bytes, (byte)'\n', count, read);
-                    count += read;
-                    if (newline < 0)
-                        continue;
-                    // 消息必须以换行符结尾，且通过 Accept 校验
-                    // The message must end with a newline and pass Accept validation
-                    var accepted = newline == count - 1 && Accept(Encoding.UTF8.GetString(bytes, 0, newline));
-                    await server.WriteAsync(new byte[] { accepted ? (byte)1 : (byte)0 }, request.Token).ConfigureAwait(false);
-                    break;
-                }
-            }
-            catch (OperationCanceledException) { }
-            catch (IOException)
-            {
-                if (token.IsCancellationRequested)
-                    break;
-                // 管道异常时短暂等待后重试
-                // Briefly wait and retry on pipe errors
-                try { await Task.Delay(200, token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { }
             }
             catch (UnauthorizedAccessException) { break; }
+            using (server)
+            {
+                while (!token.IsCancellationRequested)
+                {
+                    // 复用同一个服务器实例连续接受连接：反复新建/销毁实例会在
+                    // 客户端连续转发时留下监听器拆除的竞态窗口。
+                    // Reuse a single server instance for every connection: recreating it
+                    // per request leaves a teardown race when the client forwards rapidly.
+                    await server.WaitForConnectionAsync(token).ConfigureAwait(false);
+                    try
+                    {
+                        using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        request.CancelAfter(TimeSpan.FromSeconds(2));
+                        var count = 0;
+                        while (count < bytes.Length)
+                        {
+                            var read = await server.ReadAsync(bytes.AsMemory(count), request.Token).ConfigureAwait(false);
+                            if (read == 0)
+                                break;
+                            var newline = Array.IndexOf(bytes, (byte)'\n', count, read);
+                            count += read;
+                            if (newline < 0)
+                                continue;
+                            // 消息必须以换行符结尾，且通过 Accept 校验
+                            // The message must end with a newline and pass Accept validation
+                            var accepted = newline == count - 1 && Accept(Encoding.UTF8.GetString(bytes, 0, newline));
+                            await server.WriteAsync(new byte[] { accepted ? (byte)1 : (byte)0 }, request.Token).ConfigureAwait(false);
+                            // 排空到 EOF，等待客户端在收到应答后关闭连接，
+                            // 避免残留数据污染下一个连接的读取。
+                            // Drain to EOF so the client closes after the reply and the
+                            // next connection starts with a clean pipe.
+                            while (await server.ReadAsync(eof.AsMemory(), request.Token).ConfigureAwait(false) > 0) { }
+                            break;
+                        }
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+                    catch (IOException) when (!token.IsCancellationRequested) { }
+                    finally
+                    {
+                        try { server.Disconnect(); }
+                        catch (InvalidOperationException) { }
+                    }
+                }
+            }
         }
     }
 

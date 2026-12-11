@@ -252,7 +252,15 @@ public sealed partial class MainWindow : Window
             if (args.Property == ActualTransparencyLevelProperty)
                 RefreshGlassSurfaces();
         };
-        session.GameCrashed += OfferCrashAnalysis;
+        session.GameCrashed += notice =>
+        {
+            try { ShowGameCrash(notice); }
+            catch (Exception error)
+            {
+                session.Log("WARN", "Crash window: " + error.Message);
+                ShowToast(notice.ArchivePath ?? Ui("The game crashed"));
+            }
+        };
         session.GameStarted += () =>
         {
             switch (session.Store.Config.Settings.LauncherVisibility)
@@ -279,7 +287,8 @@ public sealed partial class MainWindow : Window
             switch (session.Store.Config.Settings.LauncherVisibility)
             {
                 case "hide_close":
-                    Close();
+                    if (gameCrashWindowsOpen == 0)
+                        Close();
                     return;
                 case "hide_reopen":
                     Show();

@@ -7,7 +7,7 @@
 // ============================================================================
 
 using System.Diagnostics;
-using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml;
 
 namespace CMCLauncher.WinUI;
 
@@ -15,7 +15,7 @@ public sealed partial class MainWindow
 {
     async Task VerifyCrashExit(Action<bool, string> check, string directory)
     {
-        var previousShow = showCrashReportDialog;
+        var previousShow = showCrashReportWindow;
         var previousBehavior = launcherExitBehavior;
         var dialogs = 0;
         var instance = new Instance
@@ -23,11 +23,15 @@ public sealed partial class MainWindow
             Name = "Crash exit fixture",
             Directory = Path.Combine(directory, "crash-exit-game"),
         };
-        showCrashReportDialog = dialog =>
+        showCrashReportWindow = async window =>
         {
             dialogs++;
             check(AppWindow.IsVisible, "crash report restores its hidden launcher owner");
-            return Task.FromResult(ContentDialogResult.None);
+            check(window.AppWindow.Id != AppWindow.Id, "crash report has its own native window");
+            var showing = ShowCrashReportWindow(window, () => CrashWindowAction.Close);
+            check(window.AppWindow.IsVisible, "the native crash window becomes visible");
+            window.Close();
+            return await showing;
         };
         try
         {
@@ -67,7 +71,7 @@ public sealed partial class MainWindow
         {
             AppWindow.Show();
             launcherExitBehavior = previousBehavior;
-            showCrashReportDialog = previousShow;
+            showCrashReportWindow = previousShow;
         }
     }
 }
