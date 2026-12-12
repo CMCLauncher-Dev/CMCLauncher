@@ -1,0 +1,125 @@
+name: PR size and issue review
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize, closed, ready_for_review]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: pr-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Only run trusted workflow code. Never check out or execute the PR head.
+      # 仅运行受信任的工作流代码，不检出或执行 PR 分支中的代码。
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const repo = context.repo;
+            const number = context.payload.pull_request.number;
+            const api = github.rest.issues;
+            const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+            const categories = new Set(['- BUG', '- Feat', '- Opt']);
+            const sizes = [1000, 500, 100, 10];
+
+            async function setLabels(issue_number, current, labels) {
+              const names = current.map(label => label.name);
+              if (names.length === labels.length && labels.every(name => names.includes(name))) return;
+              await api.setLabels({ ...repo, issue_number, labels });
+            }
+
+            // PR size counts both additions and deletions. Keep unrelated labels.
+            // PR 规模按新增和删除行数之和计算，保留其他标签。
+            const lines = pr.additions + pr.deletions;
+            const tier = sizes.find(limit => lines >= limit);
+            const labels = pr.labels.map(label => label.name)
+              .filter(name => !sizes.some(limit => name === limit + '+'));
+            if (tier) labels.push(tier + '+');
+            await setLabels(number, pr.labels, labels);
+
+            // Completed issues are handled by issue-done.yml.
+            // 已完成的 Issue 交给 issue-done.yml 处理。
+            if (pr.merged) return;
+            const closing = pr.state === 'closed';
+            const fullName = (repo.owner + '/' + repo.repo).toLowerCase();
+            const local = node => node.repository.nameWithOwner.toLowerCase() === fullName;
+
+            async function* references(query, id) {
+              let after = null;
+              do {
+                const { node } = await github.graphql(query, { id, after });
+                const { nodes, pageInfo } = node.links;
+                yield* nodes.filter(item => item && local(item));
+                after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+              } while (after);
+            }
+
+            async function hasOpenPR(id) {
+              for await (const other of references(`
+                query($id: ID!, $after: String) {
+                  node(id: $id) {
+                    ... on Issue {
+                      links: closedByPullRequestsReferences(first: 100, after: $after) {
+                        nodes { number state repository { nameWithOwner } }
+                        pageInfo { hasNextPage endCursor }
+                      }
+                    }
+                  }
+                }`, id)) {
+                if (other.number !== number && other.state === 'OPEN') return true;
+              }
+              return false;
+            }
+
+            async function ensureReview() {
+              try {
+                await api.getLabel({ ...repo, name: 'Review' });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                try {
+                  await api.createLabel({ ...repo, name: 'Review', color: '8250df' });
+                } catch (conflict) {
+                  if (conflict.status !== 422) throw conflict;
+                  await api.getLabel({ ...repo, name: 'Review' });
+                }
+              }
+            }
+
+            // Only GitHub closing links count. A plain #123 mention does not qualify.
+            // 仅处理 GitHub 认定的关闭关联，普通的 #123 引用不触发状态变更。
+            let reviewReady = false;
+            for await (const issue of references(`
+              query($id: ID!, $after: String) {
+                node(id: $id) {
+                  ... on PullRequest {
+                    links: closingIssuesReferences(first: 100, after: $after) {
+                      nodes { id number repository { nameWithOwner } }
+                      pageInfo { hasNextPage endCursor }
+                    }
+                  }
+                }
+              }`, pr.node_id)) {
+              if (closing && await hasOpenPR(issue.id)) continue;
+              const { data } = await api.get({ ...repo, issue_number: issue.number });
+              if (data.state !== 'open') continue;
+              const names = data.labels.map(label => label.name);
+              if (closing) {
+                if (!names.includes('PR')) continue;
+                const keep = names.filter(name => !['PR', 'Review', 'Pending processing'].includes(name));
+                await setLabels(issue.number, data.labels, [...keep, 'Pending processing']);
+              } else {
+                if (!reviewReady) {
+                  await ensureReview();
+                  reviewReady = true;
+                }
+                const types = names.filter(name => categories.has(name));
+                await setLabels(issue.number, data.labels, [...types, 'PR', 'Review']);
+              }
+            }
