@@ -2293,10 +2293,10 @@ public sealed partial class MainWindow
                 "native preset has matching background and readable text in appearance "
                     + appearance
             );
-            foreach (var loaderName in new[] { "vanilla", "fabric", "forge", "neoforge", "quilt" })
+            foreach (var loaderName in new[] { "vanilla", "fabric", "forge", "neoforge", "quilt", "optifine" })
             {
                 var icon = InstanceIcon(new Instance { Loader = loaderName });
-                var correctIcon = loaderName is "vanilla" or "fabric" or "forge" or "neoforge"
+                var correctIcon = loaderName is "vanilla" or "fabric" or "forge" or "neoforge" or "optifine"
                     ? icon is Image
                     : icon is Border { Child: TextBlock };
                 Check(

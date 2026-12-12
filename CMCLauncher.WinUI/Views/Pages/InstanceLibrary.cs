@@ -862,6 +862,7 @@ public sealed partial class MainWindow
             "forge" => ("#547DA5", "FORGE"),
             "neoforge" => ("#C56B3D", "NEO"),
             "quilt" => ("#916BB7", "Q"),
+            "optifine" => ("#A81B1B", "OF"),
             _ => ("#657080", "MC"),
         };
         return new Border
