@@ -730,15 +730,27 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    TextBlock T(string text, double size = 14, bool bold = false)
+    // 创建统一主题的文本块。selectable 允许框选并通过 Ctrl+C 复制，同时隐藏主题自带的右键菜单。
+    // Creates a themed text block. selectable enables Ctrl+C copying and hides the theme's context menu.
+    TextBlock T(
+        string text,
+        double size = 14,
+        bool bold = false,
+        bool selectable = false
+    )
     {
-        var block = new TextBlock
+        TextBlock block = selectable ? new SelectableTextBlock() : new TextBlock();
+        block.Text = Ui(text);
+        block.FontSize = size * session.Store.Config.Settings.UiFontSize / 14;
+        block.FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal;
+        block.TextWrapping = TextWrapping.Wrap;
+        if (selectable)
         {
-            Text = Ui(text),
-            FontSize = size * session.Store.Config.Settings.UiFontSize / 14,
-            FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
-            TextWrapping = TextWrapping.Wrap,
-        };
+            // 只保留 Ctrl+C 复制，隐藏 Fluent 主题自带的右键复制菜单。
+            // Keep Ctrl+C copy only; hide the right-click copy flyout from the Fluent theme.
+            block.ContextFlyout = null;
+            block.ContextMenu = null;
+        }
         textSizes.Add(block, new TextSize(size, block.FontSize));
         return block;
     }

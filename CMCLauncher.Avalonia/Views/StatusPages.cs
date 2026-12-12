@@ -342,14 +342,31 @@ public sealed partial class MainWindow
             VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top,
         };
         image.DetachedFromVisualTree += (_, _) => logo.Dispose();
-        var build = typeof(MainWindow).Assembly
+        var assembly = typeof(MainWindow).Assembly;
+        var isRelease = assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .Any(metadata => metadata.Key == "LauncherIsRelease" && metadata.Value == "true");
+        var build = assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault();
         var details = Stack(
             T("CMCLauncher", 24, true),
             T("A fast, modern Minecraft launcher.", 13),
-            T(Ui("Version") + "  " + LauncherUpdates.CurrentVersion, 13),
-            T(Ui("Build") + "  " + (build?.InformationalVersion ?? LauncherUpdates.CurrentVersion), 12),
+            T(
+                Ui("Version")
+                    + "  "
+                    + (isRelease ? LauncherUpdates.CurrentVersion : Ui("In dev")),
+                13,
+                selectable: true
+            ),
+            T(
+                Ui("Build")
+                    + "  "
+                    + (build?.InformationalVersion ?? LauncherUpdates.CurrentVersion),
+                12,
+                selectable: true
+            ),
             T(Ui("License") + "  " + Ui("GNU AGPL v3"), 12),
             Row(
                 AboutLink("Project repository", "https://github.com/CMCLauncher-Dev/CMCLauncher"),

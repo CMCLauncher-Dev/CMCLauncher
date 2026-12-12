@@ -18,6 +18,10 @@ $payloadHash = Join-Path $workDir 'payload.sha256'
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 $fullOutput = if ([IO.Path]::IsPathRooted($OutputDir)) { [IO.Path]::GetFullPath($OutputDir) } else { [IO.Path]::GetFullPath((Join-Path $repoRoot $OutputDir)) }
 $common = @($projectPath, '-c', $Configuration, '-p:Platform=x64', '-r', $Runtime, '--self-contained', 'true', '--nologo')
+if ($env:CMC_RELEASE_VERSION)
+{
+    $common += @("-p:Version=$env:CMC_RELEASE_VERSION", "-p:InformationalVersion=$env:CMC_RELEASE_VERSION", '-p:LauncherIsRelease=true')
+}
 if (![string]::IsNullOrWhiteSpace($CurseForgeConfigurationFile))
 {
     $configurationPath = if ([IO.Path]::IsPathRooted($CurseForgeConfigurationFile)) { $CurseForgeConfigurationFile } else { Join-Path $repoRoot $CurseForgeConfigurationFile }

@@ -37,14 +37,18 @@ public sealed partial class MainWindow
         var details = new StackPanel { Spacing = 8 };
         details.Children.Add(Text("CMCLauncher", 24, true));
         details.Children.Add(Text("A fast, modern Minecraft launcher.", 13));
-        details.Children.Add(Text(Labeled("Version", LauncherUpdates.CurrentVersion), 13));
+        var version = LauncherBuildInfo.IsRelease
+            ? LauncherUpdates.CurrentVersion
+            : Ui("In dev");
+        details.Children.Add(Text(Labeled("Version", version), 13, selectable: true));
         details.Children.Add(
             Text(
                 Labeled(
                     "Build",
                     LauncherBuildInfo.IsRelease ? Ui("Release build") : Ui("Development build")
                 ),
-                13
+                13,
+                selectable: true
             )
         );
         details.Children.Add(Text(Labeled("Build time", LauncherBuildInfo.BuildTime), 12));
