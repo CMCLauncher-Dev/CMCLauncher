@@ -78,29 +78,38 @@ jobs:
               return false;
             }
 
-            async function ensureReview() {
-              try {
-                await api.getLabel({ ...repo, name: 'Review' });
-              } catch (error) {
-                if (error.status !== 404) throw error;
-                try {
-                  await api.createLabel({ ...repo, name: 'Review', color: '8250df' });
-                } catch (conflict) {
-                  if (conflict.status !== 422) throw conflict;
-                  await api.getLabel({ ...repo, name: 'Review' });
-                }
-              }
+            // Review is an open issue status, separate from repository labels.
+            // 评审是 Issue 的开放状态，与仓库标签分开管理。
+            async function findReviewStatus() {
+              let after = null;
+              do {
+                const { repository } = await github.graphql(`
+                  query($owner: String!, $repo: String!, $after: String) {
+                    repository(owner: $owner, name: $repo) {
+                      planningStatuses(first: 100, after: $after) {
+                        nodes { id name category { state } }
+                        pageInfo { hasNextPage endCursor }
+                      }
+                    }
+                  }`, { ...repo, after });
+                const statuses = repository.planningStatuses;
+                const review = statuses?.nodes.find(status =>
+                  status?.category.state === 'OPEN' && /^(in )?review$/i.test(status.name));
+                if (review) return review.id;
+                after = statuses?.pageInfo.hasNextPage ? statuses.pageInfo.endCursor : null;
+              } while (after);
+              throw new Error('No open In review status available for this repository');
             }
 
             // Only GitHub closing links count. A plain #123 mention does not qualify.
             // 仅处理 GitHub 认定的关闭关联，普通的 #123 引用不触发状态变更。
-            let reviewReady = false;
+            let reviewId;
             for await (const issue of references(`
               query($id: ID!, $after: String) {
                 node(id: $id) {
                   ... on PullRequest {
                     links: closingIssuesReferences(first: 100, after: $after) {
-                      nodes { id number repository { nameWithOwner } }
+                      nodes { id number status { id } repository { nameWithOwner } }
                       pageInfo { hasNextPage endCursor }
                     }
                   }
@@ -115,11 +124,18 @@ jobs:
                 const keep = names.filter(name => !['PR', 'Review', 'Pending processing'].includes(name));
                 await setLabels(issue.number, data.labels, [...keep, 'Pending processing']);
               } else {
-                if (!reviewReady) {
-                  await ensureReview();
-                  reviewReady = true;
+                reviewId ??= await findReviewStatus();
+                if (issue.status?.id !== reviewId) {
+                  const { setIssueStatus } = await github.graphql(`
+                    mutation($issueId: ID!, $statusId: ID!) {
+                      setIssueStatus(input: { issueId: $issueId, statusId: $statusId }) {
+                        issue { status { id } }
+                      }
+                    }`, { issueId: issue.id, statusId: reviewId });
+                  if (setIssueStatus?.issue?.status?.id !== reviewId)
+                    throw new Error('Failed to update status for #' + issue.number);
                 }
                 const types = names.filter(name => categories.has(name));
-                await setLabels(issue.number, data.labels, [...types, 'PR', 'Review']);
+                await setLabels(issue.number, data.labels, [...types, 'PR']);
               }
             }
