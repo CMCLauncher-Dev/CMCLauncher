@@ -211,7 +211,8 @@ public sealed partial class MainWindow
         presenterStyle.Setters.Add(new Setter(Control.BackgroundProperty, menuBackground));
         var menu = new MenuFlyout
         {
-            Placement = FlyoutPlacementMode.Right,
+            // Centering a tall menu puts its first item in the title bar's drag region.
+            Placement = FlyoutPlacementMode.RightEdgeAlignedTop,
             ShouldConstrainToRootBounds = true,
             MenuFlyoutPresenterStyle = presenterStyle,
         };
