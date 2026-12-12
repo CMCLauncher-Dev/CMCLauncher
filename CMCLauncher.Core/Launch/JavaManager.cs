@@ -228,7 +228,7 @@ public static partial class JavaManager
                 continue;
             try
             {
-                var java = await Inspect(path, ct);
+                var java = await InspectForLaunch(path, ct);
                 if (!CompatibleArchitecture(java.Architecture))
                     continue;
                 if (java.Major == required)
@@ -312,6 +312,54 @@ public static partial class JavaManager
             Vendor = Property("java.vendor") is { Length: > 0 } vendor ? vendor : "未知提供商",
             Architecture = Property("os.arch"),
         };
+    }
+
+    // 启动时的 Java 检测结果仅在运行时文件未变时有效。手动检测始终重新运行 Java。
+    // Launch checks are valid only while runtime files remain unchanged. Manual checks always run Java.
+    readonly record struct FileStamp(long Size, long Modified)
+    {
+        public static FileStamp Read(string path) => new FileInfo(path) is { Exists: true } file
+            ? new(file.Length, file.LastWriteTimeUtc.Ticks) : default;
+    }
+
+    sealed record LaunchProbe(FileStamp Executable, FileStamp Release, FileStamp Vm,
+        long Time, string Version, int Major, string Vendor, string Architecture);
+
+    static readonly Dictionary<string, LaunchProbe> LaunchProbes = new(PathComparer);
+
+    internal static async Task<JavaInstallation> InspectForLaunch(string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        path = Normalize(path);
+        var bin = Path.GetDirectoryName(path)!;
+        var home = Path.GetDirectoryName(bin) ?? bin;
+        var executable = FileStamp.Read(path);
+        var release = FileStamp.Read(Path.Combine(home, "release"));
+        var vm = FileStamp.Read(OperatingSystem.IsWindows()
+            ? Path.Combine(bin, "server", "jvm.dll")
+            : Path.Combine(home, "lib", "server", OperatingSystem.IsMacOS() ? "libjvm.dylib" : "libjvm.so"));
+        LaunchProbe? cached;
+        lock (LaunchProbes)
+            LaunchProbes.TryGetValue(path, out cached);
+        if (cached != null
+            && executable.Size > 0 && cached.Executable == executable
+            && cached.Release == release && cached.Vm == vm
+            && Environment.TickCount64 - cached.Time < 600_000)
+            return new JavaInstallation
+            {
+                Path = path, Version = cached.Version, Major = cached.Major,
+                Vendor = cached.Vendor, Architecture = cached.Architecture,
+            };
+
+        var result = await Inspect(path, ct);
+        lock (LaunchProbes)
+        {
+            if (LaunchProbes.Count >= 32)
+                LaunchProbes.Clear();
+            LaunchProbes[path] = new(executable, release, vm, Environment.TickCount64,
+                result.Version, result.Major, result.Vendor, result.Architecture);
+        }
+        return result;
     }
 
     /// <summary>

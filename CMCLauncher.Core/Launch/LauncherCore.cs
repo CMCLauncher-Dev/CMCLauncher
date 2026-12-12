@@ -476,6 +476,62 @@ public sealed partial class LauncherCore : IDisposable
         CancellationToken ct = default
     ) => DownloadChecked(url, target, hash, algorithm, size, ct);
 
+    // 同一目标文件不能同时写入。
+    // Only one writer may update a target file at a time.
+    static SemaphoreSlim DownloadGate(string target)
+    {
+        var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(target))
+            % (uint)downloadGates.Length;
+        return downloadGates[index];
+    }
+
+    // 只有元数据命中可复用目录检查结果。读写或映射前必须在目标锁内重新验证完整路径。
+    // Only metadata hits may reuse directory checks. Reads, writes and mappings require full path validation under the target lock.
+    internal sealed class AssetBatch(LauncherCore core, string storage, AssetVerificationCache cache)
+    {
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> directories = new();
+
+        public async Task<string> Verify(string hash, long size, bool mapping, CancellationToken ct)
+        {
+            if (hash.Length != 40 || !Regex.IsMatch(hash, "^[a-f0-9]{40}$"))
+                throw new InvalidDataException("资源哈希不合法");
+            var prefix = hash[..2];
+            var directory = directories.GetOrAdd(prefix,
+                static (key, root) => Store.SafePath(root, "assets/objects/" + key), storage);
+            var target = Path.Combine(directory, hash);
+            var gate = DownloadGate(target);
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (!mapping)
+                {
+                    var info = new FileInfo(target);
+                    if (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) == 0
+                        && cache.Matches(info, hash, size))
+                        return target;
+                }
+                var location = prefix + "/" + hash;
+                target = Store.SafePath(storage, "assets/objects/" + location);
+                await core.DownloadUnlocked("https://resources.download.minecraft.net/" + location,
+                    target, hash, "sha1", size, ct, null, cache).ConfigureAwait(false);
+                return target;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        public void CheckDirectories(CancellationToken ct)
+        {
+            foreach (var prefix in directories.Keys)
+            {
+                ct.ThrowIfCancellationRequested();
+                Store.SafePath(storage, "assets/objects/" + prefix);
+            }
+        }
+    }
+
     async Task DownloadChecked(
         string url,
         string target,
@@ -487,14 +543,11 @@ public sealed partial class LauncherCore : IDisposable
     )
     {
         // Shared libraries/assets can be requested concurrently, including by separate core instances.
-        var index =
-            (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(target))
-            % (uint)downloadGates.Length;
-        var gate = downloadGates[index];
+        var gate = DownloadGate(target);
         await gate.WaitAsync(ct);
         try
         {
-            await DownloadUnlocked(url, target, hash, algorithm, size, ct, validate);
+            await DownloadUnlocked(url, target, hash, algorithm, size, ct, validate, null);
         }
         finally
         {
@@ -557,6 +610,7 @@ public sealed partial class LauncherCore : IDisposable
         Func<JsonObject, bool>? shape = null
     )
     {
+        JsonObject? parsed = null;
         await DownloadChecked(
             url,
             file,
@@ -565,9 +619,12 @@ public sealed partial class LauncherCore : IDisposable
             size,
             ct,
             async (path, token) =>
-                await ReadMetadata(path, token) is { } value && (shape == null || shape(value))
+            {
+                parsed = await ReadMetadata(path, token);
+                return parsed != null && (shape == null || shape(parsed));
+            }
         );
-        return await ReadMetadata(file, ct)
+        return parsed
             ?? throw new InvalidDataException("Cannot read metadata: " + Path.GetFileName(file));
     }
 
@@ -1763,7 +1820,7 @@ public sealed partial class LauncherCore : IDisposable
         JavaInstallation? javaInfo = null;
         try
         {
-            javaInfo = await JavaManager.Inspect(java, ct);
+            javaInfo = await JavaManager.InspectForLaunch(java, ct);
         }
         catch (Exception ex)
         {
@@ -1817,6 +1874,11 @@ public sealed partial class LauncherCore : IDisposable
                 IsAssetIndex
             );
             var objects = index!["objects"]!.AsObject().ToArray();
+            var cache = await AssetVerificationCache.Open(store.Root, file, ct);
+            var batch = new AssetBatch(this, storage, cache);
+            var resources = index.S("map_to_resources") == "true";
+            var mapping = resources ? Path.Combine(game, "resources")
+                : index.S("virtual") == "true" ? Store.SafePath(storage, "assets/virtual/" + asset.S("id")) : null;
             int finished = 0;
             await DownloadMany(
                 objects,
@@ -1824,28 +1886,10 @@ public sealed partial class LauncherCore : IDisposable
                 {
                     var value = pair.Value!;
                     var hash = value.S("hash");
-                    if (!Regex.IsMatch(hash, "^[a-f0-9]{40}$"))
-                        throw new Exception("资源哈希不合法");
-                    var location = hash[..2] + "/" + hash;
-                    var target = Store.SafePath(storage, "assets/objects/" + location);
-                    await Download(
-                        "https://resources.download.minecraft.net/" + location,
-                        target,
-                        hash,
-                        size: value.Int("size"),
-                        ct: token
-                    );
-                    if (index.S("virtual") == "true" || index.S("map_to_resources") == "true")
-                    {
-                        var mapped = Store.SafePath(
-                            index.S("map_to_resources") == "true"
-                                ? Path.Combine(game, "resources")
-                                : Path.Combine(storage, "assets", "virtual", asset.S("id")),
-                            pair.Key
-                        );
-                        Directory.CreateDirectory(Path.GetDirectoryName(mapped)!);
-                        File.Copy(target, mapped, true);
-                    }
+                    var size = value.Int("size");
+                    var target = await batch.Verify(hash, size, mapping != null, token);
+                    if (mapping != null)
+                        cache.Map(target, Store.SafePath(mapping, pair.Key), hash, size);
                     var completed = Interlocked.Increment(ref finished);
                     if (completed % 25 == 0 || completed == objects.Length)
                     {
@@ -1860,6 +1904,10 @@ public sealed partial class LauncherCore : IDisposable
                 },
                 ct
             );
+            // 批次结束时，资源目录仍须位于允许的根目录内。
+            // Asset directories must still be within the allowed root when the batch finishes.
+            await Task.Run(() => batch.CheckDirectories(ct), ct);
+            await cache.Save(ct);
         }
         progress?.Report((90, "配置游戏语言与启动参数"));
         if (version["logging"]?["client"]?["file"] is JsonNode logFile)

@@ -635,6 +635,10 @@ public sealed partial class MainWindow
             }
             void SetMemoryLabel(TextBlock label, string value)
             {
+                // 首页空闲时，未变化的读数应保持原样。
+                // Unchanged readings should remain undisturbed while the home page is idle.
+                if (label.Text == value)
+                    return;
                 label.Text = value;
                 ToolTipService.SetToolTip(label, value);
             }
@@ -656,6 +660,9 @@ public sealed partial class MainWindow
             stack.Children.Add(memoryBar);
             stack.Children.Add(cpu);
             stack.Children.Add(cpuBar);
+            // 内存条的分区宽度取决于启动器和游戏各自的内存占比。
+            // The bar widths reflect the launcher and game shares of memory.
+            (double Launcher, double Game)? lastShares = null;
             void Update()
             {
                 var physical = LauncherPlatform.Current.PhysicalMemory();
@@ -676,9 +683,13 @@ public sealed partial class MainWindow
                 // The full track represents physical memory, with segments for launcher usage and game budget.
                 var launcherShare = total > 0 ? Math.Clamp(launcher / total, 0, 1) : 0;
                 var gameShare = total > 0 ? Math.Clamp((double)budget / total, 0, 1 - launcherShare) : 0;
-                memoryBar.ColumnDefinitions[0].Width = new GridLength(launcherShare, GridUnitType.Star);
-                memoryBar.ColumnDefinitions[1].Width = new GridLength(gameShare, GridUnitType.Star);
-                memoryBar.ColumnDefinitions[2].Width = new GridLength(1 - launcherShare - gameShare, GridUnitType.Star);
+                if (lastShares != (launcherShare, gameShare))
+                {
+                    lastShares = (launcherShare, gameShare);
+                    memoryBar.ColumnDefinitions[0].Width = new GridLength(launcherShare, GridUnitType.Star);
+                    memoryBar.ColumnDefinitions[1].Width = new GridLength(gameShare, GridUnitType.Star);
+                    memoryBar.ColumnDefinitions[2].Width = new GridLength(1 - launcherShare - gameShare, GridUnitType.Star);
+                }
                 var usage = GetSystemCpuLoad();
                 cpuBar.Value = Math.Max(0, usage);
                 cpu.Text = usage >= 0

@@ -62,6 +62,7 @@ public sealed partial class MainWindow
         var instance = selected;
         var gameDir = store.GameDirectory(instance);
         var version = renderVersion;
+        var navigationToken = pluginNavigation?.Token ?? CancellationToken.None;
         var isMod = contentType == "mod";
         if (
             contentType == "mod"
@@ -97,6 +98,13 @@ public sealed partial class MainWindow
         ComboBox? modCategory = null;
         TextBox? modSearch = null;
         var modRows = new List<(ContentItem Item, Grid Card, ToggleButton Selection, Button Update)>();
+        ItemsRepeater? repeater = null;
+        var models = new List<ContentInspectionCache.Result>();
+        var selectedFiles = new HashSet<string>(StringComparer.Ordinal);
+        var filtered = new List<int>();
+        int[] displayed = [];
+        var cardButtons = new Dictionary<Grid, Button[]>();
+        Action<Border, ContentItem>? bindMod = null;
         var updates = new Dictionary<string, ModUpdate>(StringComparer.OrdinalIgnoreCase);
         if (isMod && !modUpdatesByDirectory.TryAdd(gameDir, updates))
             updates = modUpdatesByDirectory[gameDir];
@@ -318,6 +326,26 @@ public sealed partial class MainWindow
 
         void RefreshModRows()
         {
+            if (repeater != null)
+            {
+                filtered.Clear();
+                for (int i = 0; i < models.Count; i++)
+                {
+                    var item = models[i].Item;
+                    if (MatchesMod(item, AvailableUpdate(item) != null))
+                        filtered.Add(i);
+                    else
+                        selectedFiles.Remove(item.File);
+                }
+                // 筛选结果与计数应对应同一批 Mod。
+                // Filter results and counts should describe the same set of mods.
+                repeater.ItemsSource = displayed = filtered.ToArray();
+                var count = filtered.Count(i => models[i].Item.Recognized);
+                loading.Text = UiFormat("Showing {0} mods · Recognized {1} · Unrecognized {2}",
+                    filtered.Count, count, filtered.Count - count);
+                refreshSelection();
+                return;
+            }
             var visible = 0;
             var recognized = 0;
             changingSelection = true;
@@ -347,7 +375,9 @@ public sealed partial class MainWindow
                 selection.IsChecked = false;
         }
 
-        ContentItem[] SelectedMods() => modRows
+        ContentItem[] SelectedMods() => repeater != null
+            ? displayed.Select(i => models[i].Item).Where(item => selectedFiles.Contains(item.File)).ToArray()
+            : modRows
             .Where(row => row.Card.Visibility == Visibility.Visible && row.Selection.IsChecked == true)
             .Select(row => row.Item)
             .ToArray();
@@ -417,6 +447,13 @@ public sealed partial class MainWindow
         void SetSelection(bool value)
         {
             changingSelection = true;
+            if (repeater != null)
+            {
+                selectedFiles.Clear();
+                if (value)
+                    foreach (var i in displayed)
+                        selectedFiles.Add(models[i].Item.File);
+            }
             foreach (var row in modRows)
                 if (row.Card.Visibility == Visibility.Visible)
                     row.Selection.IsChecked = value;
@@ -429,10 +466,53 @@ public sealed partial class MainWindow
             item => ContentManager.Toggle(gameDir, "mod", null, item.File),
             enable ? "Enable selected" : "Disable selected");
 
-        async Task ChangeMods(IReadOnlyList<ContentItem> chosen, Action<ContentItem> change, string name)
+        void ClearRow(Border host)
+        {
+            if (host.Child is Grid card)
+            {
+                modRows.RemoveAll(row => ReferenceEquals(row.Card, card));
+                // 回收行后，窗口不应再持有旧卡片的按钮。
+                // The window must release a card’s buttons when its row is recycled.
+                if (cardButtons.Remove(card, out var buttons))
+                    foreach (var button in buttons)
+                        taskButtons.Remove(button);
+            }
+            host.Child = null;
+        }
+
+        // 切换单个 Mod 后，列表和选中状态应与新的文件名一致。
+        // After a toggle, the list and selection must reflect the new filename.
+        bool RefreshToggledMod(ContentItem old)
+        {
+            if (repeater == null || bindMod == null || !contentLoad.IsCompletedSuccessfully)
+                return false;
+            var index = models.FindIndex(model => model.Item.File == old.File);
+            if (index < 0)
+                return false;
+            var changed = old with
+            {
+                Enabled = !old.Enabled,
+                File = old.Enabled ? old.File + ".disabled" : old.File[..^9],
+            };
+            models[index] = new(changed, null);
+            selectedFiles.Remove(old.File);
+            var position = Array.IndexOf(displayed, index);
+            if (!MatchesMod(changed, false) || position < 0)
+                RefreshModRows();
+            else
+            {
+                if (repeater.TryGetElement(position) is Border host)
+                    bindMod(host, changed);
+                refreshSelection();
+            }
+            return true;
+        }
+
+        async Task ChangeMods(IReadOnlyList<ContentItem> chosen, Action<ContentItem> change, string name, bool toggleOne = false)
         {
             if (chosen.Count == 0)
                 return;
+            var refreshed = false;
             try
             {
                 EnsureGameFilesIdle();
@@ -456,10 +536,12 @@ public sealed partial class MainWindow
                         throw new IOException(string.Join(Environment.NewLine, failures));
                     return Task.CompletedTask;
                 }, name);
+                if (toggleOne && version == renderVersion)
+                    refreshed = RefreshToggledMod(chosen.Single());
             }
             finally
             {
-                if (version == renderVersion)
+                if (version == renderVersion && !refreshed)
                     Render();
             }
         }
@@ -503,6 +585,46 @@ public sealed partial class MainWindow
                     return;
                 if (items.Count == 0)
                     contentRows.Children.Add(Text("这里还没有内容，可以导入本地文件。"));
+                // 大型列表中的选择状态应在行滚出视口后保留。
+                // Selections in large lists must survive scrolling rows out of view.
+                if (isMod && total > 60)
+                {
+                    repeater = new ItemsRepeater
+                    {
+                        Layout = new StackLayout { Spacing = 6 },
+                        ItemTemplate = (DataTemplate)Application.Current.Resources["ModRowHost"],
+                        ItemsSource = Array.Empty<int>(),
+                    };
+                    bindMod = (host, item) =>
+                    {
+                        ClearRow(host);
+                        host.Child = BuildCard(item, null);
+                    };
+                    repeater.ElementPrepared += (_, args) =>
+                        bindMod((Border)args.Element, models[displayed[args.Index]].Item);
+                    repeater.ElementClearing += (_, args) => ClearRow((Border)args.Element);
+                    contentRows.Children.Add(repeater);
+                    var publishing = Stopwatch.StartNew();
+                    foreach (var chunk in items.Chunk(64))
+                    {
+                        var batch = await ContentInspectionCache.ResolveMods(gameDir, chunk, store.Root, navigationToken);
+                        if (version != renderVersion)
+                            return;
+                        foreach (var result in batch)
+                        {
+                            models.Add(result);
+                            if (MatchesMod(result.Item, AvailableUpdate(result.Item) != null))
+                                filtered.Add(models.Count - 1);
+                        }
+                        if (models.Count == total || (displayed.Length == 0 && publishing.ElapsedMilliseconds >= 120))
+                            repeater.ItemsSource = displayed = filtered.ToArray();
+                        loading.Text = UiFormat("Recognizing mods {0}/{1}…", models.Count, total);
+                    }
+                    var recognized = filtered.Count(i => models[i].Item.Recognized);
+                    loading.Text = UiFormat("Showing {0} mods · Recognized {1} · Unrecognized {2}",
+                        filtered.Count, recognized, filtered.Count - recognized);
+                    return;
+                }
                 foreach (var pending in items)
                 {
                     if (version != renderVersion)
@@ -516,7 +638,7 @@ public sealed partial class MainWindow
                     ContentInspectionCache.Result resolved;
                     try
                     {
-                        if (!isMod || !ContentInspectionCache.TryGetMemory(path, contentType, pending.Enabled, out resolved))
+                        if (!isMod || !ContentInspectionCache.TryGetMemory(path, contentType, pending.Enabled, out resolved) || resolved.Icon == null)
                         {
                             if (isMod)
                                 loading.Text = UiFormat("Recognizing mods {0}/{1}…", processed + 1, total);
@@ -539,6 +661,20 @@ public sealed partial class MainWindow
                     var item = resolved.Item with { File = pending.File };
                     processed++;
                     visible++;
+                    contentRows.Children.Add(BuildCard(item, resolved.Icon));
+                    // 添加卡片期间，页面仍应响应用户操作。
+                    // The page should remain responsive while cards are added.
+                    await Task.Yield();
+                }
+                if (version != renderVersion)
+                    return;
+                if (isMod)
+                    RefreshModRows();
+                else
+                    loading.Text = $"显示 {visible} 项内容";
+
+                FrameworkElement BuildCard(ContentItem item, byte[]? bytes)
+                {
                     var stack = new StackPanel
                     {
                         Spacing = 3,
@@ -596,7 +732,7 @@ public sealed partial class MainWindow
                                 {
                                     await ChangeMods(new[] { item },
                                         value => ContentManager.Toggle(gameDir, "mod", null, value.File),
-                                        item.Enabled ? "Disable" : "Enable");
+                                        item.Enabled ? "Disable" : "Enable", toggleOne: true);
                                     return;
                                 }
                                 if (!item.Enabled && contentType == "resourcepack" &&
@@ -759,17 +895,33 @@ public sealed partial class MainWindow
                         new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
                     );
                     compact.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    var icon =
-                        contentType == "mod"
-                            ? await ContentIcon(
-                                path,
-                                projectByFile.GetValueOrDefault(item.File.Replace(".disabled", "")),
-                                resolved.Icon,
-                                true
-                            )
-                            : RemoteIcon("");
-                    if (version != renderVersion)
-                        return;
+                    var icon = new Border { Width = 44, Height = 44 };
+                    if (isMod)
+                        _ = LoadIcon();
+                    else
+                        icon.Child = RemoteIcon("");
+
+                    // 迟到的图标不能覆盖已复用行中的新内容。
+                    // A late icon must not overwrite new content in a reused row.
+                    async Task LoadIcon()
+                    {
+                        try
+                        {
+                            if (bytes == null && repeater != null)
+                            {
+                                bytes = await ContentInspectionCache.LoadModIcon(
+                                    gameDir, item, store.Root, navigationToken);
+                                if (version != renderVersion)
+                                    return;
+                            }
+                            var image = await ContentIcon(
+                                projectByFile.GetValueOrDefault(item.File.Replace(".disabled", "")), bytes);
+                            if (version == renderVersion)
+                                icon.Child = image;
+                        }
+                        catch (OperationCanceledException) when (navigationToken.IsCancellationRequested) { }
+                        catch (Exception ex) { RuntimeLog.Debug("Mod icon unavailable: " + ex.Message); }
+                    }
                     ToggleButton? selection = null;
                     if (isMod)
                     {
@@ -818,6 +970,11 @@ public sealed partial class MainWindow
                             Visibility = Visibility.Collapsed,
                         };
                         var card = new Grid { Children = { contentCard, outline } };
+                        if (repeater != null && selectedFiles.Contains(item.File))
+                        {
+                            selector.IsChecked = true;
+                            outline.Visibility = Visibility.Visible;
+                        }
                         selector.Checked += SelectionChanged;
                         selector.Unchecked += SelectionChanged;
                         contentCard.Tapped += (_, args) =>
@@ -825,29 +982,30 @@ public sealed partial class MainWindow
                             if (ReferenceEquals(args.OriginalSource, contentCard))
                                 selector.IsChecked = selector.IsChecked != true;
                         };
+                        if (repeater != null)
+                            cardButtons[card] = row.Children.OfType<Button>().ToArray();
                         modRows.Add((item, card, selector, updateButton));
                         ApplyModRowState(item, card, selector, updateButton, AvailableUpdate(item));
-                        contentRows.Children.Add(card);
+                        return card;
 
                         void SelectionChanged(object sender, RoutedEventArgs args)
                         {
                             outline.Visibility = selector.IsChecked == true
                                 ? Visibility.Visible : Visibility.Collapsed;
+                            if (repeater != null)
+                            {
+                                if (selector.IsChecked == true)
+                                    selectedFiles.Add(item.File);
+                                else
+                                    selectedFiles.Remove(item.File);
+                            }
                             if (!changingSelection)
                                 refreshSelection();
                         }
                     }
                     else
-                        contentRows.Children.Add(contentCard);
-                    // 每添加一项让出一次 UI 线程，避免连续构造卡片阻塞交互。
-                    await Task.Yield();
+                        return contentCard;
                 }
-                if (version != renderVersion)
-                    return;
-                if (isMod)
-                    RefreshModRows();
-                else
-                    loading.Text = $"显示 {visible} 项内容";
             }
             catch (Exception ex)
             {

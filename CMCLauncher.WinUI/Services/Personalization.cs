@@ -278,6 +278,22 @@ public sealed partial class MainWindow
         ) { }
     }
 
+    bool personalizationQueued;
+
+    // 同一批控件加载时只需刷新一次窗口外观。
+    // Controls loaded together need only one window appearance refresh.
+    void QueuePersonalization()
+    {
+        if (personalizationQueued)
+            return;
+        personalizationQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            personalizationQueued = false;
+            if (!updateLifetime.IsCancellationRequested)
+                ApplyPersonalization();
+        });
+    }
+
     void ApplyPersonalization()
     {
         if (Content == null)

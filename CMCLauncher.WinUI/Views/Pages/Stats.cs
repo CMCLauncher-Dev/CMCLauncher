@@ -80,6 +80,12 @@ public sealed partial class MainWindow
     string StatsGpuCachePath => Path.Combine(store.Root, "cache", "gpu-adapters.json");
     bool gpuSamplingBusy;
 
+    // 统计页不可见时仍需保留连续的历史数据。
+    // History should remain continuous while the statistics page is hidden.
+    bool StatsVisible => page == "stats" && AppWindow.IsVisible
+        && AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter
+            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
+
     void StatsPage()
     {
         Header(Ui("System status"), Ui("Live CPU, memory and graphics usage"));
@@ -294,15 +300,16 @@ public sealed partial class MainWindow
             }
         }
         ShowGraphics(cachedStatsGpuAdapters, false);
-        // Windows 的 GPU 查询会启动 PowerShell，因此限制查询频率。
-        // Throttle GPU queries because the Windows provider starts PowerShell.
-        long nextGpuSample = 0;
+        // 统计页不可见时允许降低 GPU 采样频率，返回时恢复正常频率。
+        // GPU sampling may slow down while statistics are hidden and resumes its normal rate on return.
+        long? lastGpuSample = null;
         async Task RefreshGraphics()
         {
-            if (gpuSamplingBusy || Environment.TickCount64 < nextGpuSample)
+            var now = Environment.TickCount64;
+            if (gpuSamplingBusy || (lastGpuSample is long last && now - last < (StatsVisible ? 5000 : 30000)))
                 return;
             gpuSamplingBusy = true;
-            nextGpuSample = Environment.TickCount64 + 5000;
+            lastGpuSample = now;
             try
             {
                 if (store.Config.Settings.ContinuousStatsSampling)
@@ -314,7 +321,12 @@ public sealed partial class MainWindow
                     )
                         return;
                     cachedStatsGpuAdapters = adapters;
-                    ShowGraphics(adapters, true);
+                    if (StatsVisible)
+                        ShowGraphics(adapters, true);
+                    else
+                        foreach (var adapter in adapters)
+                            if (adapter.Usage >= 0 && gpuCharts.TryGetValue(adapter.Name, out var chart))
+                                chart.Add(adapter.Usage);
                 }
                 else if (gpuCharts.Count == 0)
                 {
@@ -376,70 +388,74 @@ public sealed partial class MainWindow
                 var used = ms.TotalPhys - ms.AvailPhys;
                 var memPct = ms.TotalPhys > 0 ? 100.0 * used / ms.TotalPhys : 0;
 
-                using var process = Process.GetCurrentProcess();
-                var workingMB = process.WorkingSet64 / 1048576.0;
-                var privateMB = process.PrivateMemorySize64 / 1048576.0;
-
-                memValue.Text =
-                    (used / 1073741824.0).ToString("0.00")
-                    + " GB / "
-                    + (ms.TotalPhys / 1073741824.0).ToString("0.00")
-                    + " GB   ("
-                    + memPct.ToString("0.0")
-                    + "%)";
-                processValue.Text =
-                    workingMB.ToString("0")
-                    + " MB working set · "
-                    + privateMB.ToString("0")
-                    + " MB private";
                 if (cpu >= 0)
                     cpuTrend.Add(cpu);
                 memoryTrend.Add(memPct);
-                uptime.Text = TimeSpan
-                    .FromMilliseconds(Environment.TickCount64)
-                    .ToString(@"d\.hh\:mm\:ss");
-                runtime.Text = (DateTime.Now - process.StartTime).ToString(@"d\.hh\:mm\:ss");
-                budget.Text =
-                    GameMemory.Resolve(store.Config.Settings).ToString("N0")
-                    + " MB · "
-                    + Ui(store.Config.Settings.AutoMemory ? "Automatic [context 467]" : "Manual");
-                library.Text = UiFormat(
-                    "{0} instances · {1} Java runtimes · {2} accounts",
-                    store.Config.Instances.Count,
-                    store.Config.Settings.JavaInstallations.Count,
-                    store.Config.Accounts.Count
-                );
+                if (StatsVisible)
+                {
+                    using var process = Process.GetCurrentProcess();
+                    var workingMB = process.WorkingSet64 / 1048576.0;
+                    var privateMB = process.PrivateMemorySize64 / 1048576.0;
+
+                    memValue.Text =
+                        (used / 1073741824.0).ToString("0.00")
+                        + " GB / "
+                        + (ms.TotalPhys / 1073741824.0).ToString("0.00")
+                        + " GB   ("
+                        + memPct.ToString("0.0")
+                        + "%)";
+                    processValue.Text =
+                        workingMB.ToString("0")
+                        + " MB working set · "
+                        + privateMB.ToString("0")
+                        + " MB private";
+                    uptime.Text = TimeSpan
+                        .FromMilliseconds(Environment.TickCount64)
+                        .ToString(@"d\.hh\:mm\:ss");
+                    runtime.Text = (DateTime.Now - process.StartTime).ToString(@"d\.hh\:mm\:ss");
+                    budget.Text =
+                        GameMemory.Resolve(store.Config.Settings).ToString("N0")
+                        + " MB · "
+                        + Ui(store.Config.Settings.AutoMemory ? "Automatic [context 467]" : "Manual");
+                    library.Text = UiFormat(
+                        "{0} instances · {1} Java runtimes · {2} accounts",
+                        store.Config.Instances.Count,
+                        store.Config.Settings.JavaInstallations.Count,
+                        store.Config.Accounts.Count
+                    );
+                }
                 try
                 {
                     var drive = new DriveInfo(
                         Path.GetPathRoot(Path.GetFullPath(store.MinecraftRoot))!
                     );
-                    disk.Text = UiFormat(
-                        "{0:N1} GB free / {1:N1} GB total",
-                        drive.AvailableFreeSpace / 1073741824.0,
-                        drive.TotalSize / 1073741824.0
-                    );
-                    diskBar.Value =
-                        drive.TotalSize > 0
-                            ? 100.0 * (drive.TotalSize - drive.AvailableFreeSpace) / drive.TotalSize
-                            : 0;
-                    diskPct.Text = diskBar.Value.ToString("0.0") + "% occupied";
-                    diskTrend.Add(diskBar.Value);
+                    var totalBytes = drive.TotalSize;
+                    var freeBytes = drive.AvailableFreeSpace;
+                    var diskUsage = totalBytes > 0 ? 100.0 * (totalBytes - freeBytes) / totalBytes : 0;
+                    diskTrend.Add(diskUsage);
+                    if (StatsVisible)
+                    {
+                        disk.Text = UiFormat(
+                            "{0:N1} GB free / {1:N1} GB total",
+                            freeBytes / 1073741824.0,
+                            totalBytes / 1073741824.0
+                        );
+                        diskBar.Value = diskUsage;
+                        diskPct.Text = diskUsage.ToString("0.0") + "% occupied";
+                    }
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    disk.Text = Ui("Not available");
-                    diskPct.Text = Ui("Not available");
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    disk.Text = Ui("Not available");
-                    diskPct.Text = Ui("Not available");
+                    if (StatsVisible)
+                    {
+                        disk.Text = Ui("Not available");
+                        diskPct.Text = Ui("Not available");
+                    }
                 }
                 var network = LauncherPlatform.Current.NetworkUsage();
                 if (network != null && network.DownloadBytesPerSecond != null)
                     networkTrend.Add(network.DownloadBytesPerSecond.Value);
-                if (network != null)
+                if (network != null && StatsVisible)
                 {
                     networkDown.Text =
                         network.DownloadBytesPerSecond == null
@@ -478,10 +494,12 @@ public sealed partial class MainWindow
             frame,
             value =>
             {
-                percentage.Text = Math.Clamp(value, 0, 100).ToString("0.0") + "%";
                 samples.Enqueue(Math.Clamp(value, 0, 100));
                 while (samples.Count > 60)
                     samples.Dequeue();
+                if (!StatsVisible)
+                    return;
+                percentage.Text = Math.Clamp(value, 0, 100).ToString("0.0") + "%";
                 draw();
             }
         );
@@ -569,6 +587,8 @@ public sealed partial class MainWindow
                 samples.Enqueue(value);
                 if (samples.Count > 60)
                     samples.Dequeue();
+                if (!StatsVisible)
+                    return;
                 current.Text = StatsFormatRate(value);
                 draw();
             }
