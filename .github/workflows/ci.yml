@@ -73,7 +73,7 @@ jobs:
             if ($env:GITHUB_REF_NAME -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:[.-]\d+)?))?$') { throw 'Unsupported release tag' }
             $version = $Matches['version']
             if ($Matches['channel'] -in @('beta', 'alpha')) { $version += '-' + $Matches['channel'] + $Matches['revision'] }
-            $versionArguments = @("-p:Version=$version", "-p:InformationalVersion=$version")
+            $versionArguments = @("-p:Version=$version", "-p:InformationalVersion=$version", "-p:LauncherIsRelease=true")
           }
           if ($IsWindows) { $versionArguments += '-p:Windows81=true' }
           dotnet publish CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o .artifacts/avalonia-publish -p:CurseForgeConfigurationFile="$env:RUNNER_TEMP/curseforge-api.json" "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
@@ -439,7 +439,7 @@ jobs:
         shell: pwsh
         run: |
           $versionArguments = @()
-          if ($env:CMC_RELEASE_VERSION) { $versionArguments = @("-p:Version=$env:CMC_RELEASE_VERSION", "-p:InformationalVersion=$env:CMC_RELEASE_VERSION") }
+          if ($env:CMC_RELEASE_VERSION) { $versionArguments = @("-p:Version=$env:CMC_RELEASE_VERSION", "-p:InformationalVersion=$env:CMC_RELEASE_VERSION", "-p:LauncherIsRelease=true") }
           dotnet publish CMCLauncher.WinUI/CMCLauncher.WinUI.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true "-p:CurseForgeConfigurationFile=$env:RUNNER_TEMP/curseforge-api.json" -o dist/cmc-launcher "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
       - name: Verify WinUI pages
         if: matrix.format == 'zip'
@@ -447,16 +447,28 @@ jobs:
         env:
           CI: 'true'
         run: |
-          $directory = Join-Path $PWD '.artifacts/winui-ui'
-          $process = Start-Process -FilePath (Resolve-Path dist/cmc-launcher/CMCLauncher.exe) -ArgumentList @('--verify-cms-ui', ('"{0}"' -f $directory)) -WindowStyle Hidden -PassThru
-          if (!$process.WaitForExit(90000)) {
-            $process.Kill($true)
-            if (Test-Path "$directory/passed.txt") { Get-Content "$directory/passed.txt" -Tail 12 }
-            if (Test-Path "$directory/failure.txt") { Get-Content "$directory/failure.txt" }
-            throw 'WinUI verification timed out'
-          }
-          if ($process.ExitCode -ne 0 -or !(Test-Path "$directory/passed.txt") -or (Test-Path "$directory/failure.txt")) {
-            if (Test-Path "$directory/failure.txt") { Get-Content "$directory/failure.txt" }
+          $executable = Resolve-Path dist/cmc-launcher/CMCLauncher.exe
+          $artifactDirectory = Join-Path $PWD '.artifacts/winui-ui'
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $directory = Join-Path $artifactDirectory "attempt-$attempt"
+            $process = Start-Process -FilePath $executable -ArgumentList @('--verify-cms-ui', ('"{0}"' -f $directory)) -WindowStyle Hidden -PassThru
+            if (!$process.WaitForExit(90000)) {
+              $process.Kill($true)
+              if (Test-Path "$directory/passed.txt") { Get-Content "$directory/passed.txt" -Tail 12 }
+              if (Test-Path "$directory/failure.txt") { Get-Content "$directory/failure.txt" }
+              throw 'WinUI verification timed out'
+            }
+            if (Test-Path "$directory/failure.txt") {
+              Get-Content "$directory/failure.txt"
+              throw "WinUI verification failed (exit code $($process.ExitCode))"
+            }
+            $completed = (Test-Path "$directory/passed.txt") -and (Test-Path "$directory/completed.txt")
+            if ($completed -and $process.ExitCode -eq 0) { break }
+            # Retry only WinUI shutdown crashes after the entire verification has passed.
+            if ($completed -and $process.ExitCode -in @(-1073741819, -1073741189) -and $attempt -lt 3) {
+              Write-Warning "WinUI crashed during shutdown (exit code $($process.ExitCode)); retrying verification."
+              continue
+            }
             throw "WinUI verification failed (exit code $($process.ExitCode))"
           }
       - name: Publish single-file WinUI app

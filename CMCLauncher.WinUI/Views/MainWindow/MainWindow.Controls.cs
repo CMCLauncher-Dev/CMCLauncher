@@ -36,12 +36,20 @@ public sealed partial class MainWindow
     internal string UiFormat(string key, params object?[] values) =>
         localization.Format(store.Config.Settings.LauncherLanguage, key, values);
 
-    internal TextBlock Text(string text, double size = 14, bool bold = false)
+    // 创建统一主题的文本块。size 是基础字号，bold 使用半粗体，selectable 允许框选并通过 Ctrl+C 复制，不显示右键菜单。
+    // Creates a themed text block. size is the base font size, bold uses semibold, and selectable enables Ctrl+C copying without a context menu.
+    internal TextBlock Text(
+        string text,
+        double size = 14,
+        bool bold = false,
+        bool selectable = false
+    )
     {
         var block = new TextBlock
         {
             Text = Ui(text),
             FontSize = size,
+            IsTextSelectionEnabled = selectable,
             Foreground = Brush(lightTheme ? "#303145" : "#F0F0FA"),
             FontWeight = bold
                 ? Microsoft.UI.Text.FontWeights.SemiBold
@@ -62,6 +70,12 @@ public sealed partial class MainWindow
                 ? "Segoe UI Variable Text"
                 : store.Config.Settings.UiFontFamily
         );
+        if (selectable)
+        {
+            // 只保留 Ctrl+C 复制，不弹出系统文本右键菜单。
+            // Keep Ctrl+C copy only; suppress the native text context menu.
+            block.ContextRequested += (_, e) => e.Handled = true;
+        }
         return block;
     }
 
