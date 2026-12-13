@@ -23,6 +23,33 @@ try
             throw new Exception(message);
         Console.WriteLine("PASS " + message);
     }
+    // 外部启动器必须能直接使用导出的 JVM 参数。
+    // External launchers must be able to use the exported JVM arguments as written.
+    foreach (var flag in new[] { "--fml.neoForgeVersion", "--fml.forgeVersion" })
+    {
+        const string ignore = "-DignoreList=client-extra,${version_name}.jar";
+        const string expected = ignore + ",1.21.1.jar";
+        var sourceProfile = new JsonObject
+        {
+            ["jar"] = "1.21.1",
+            ["arguments"] = new JsonObject
+            {
+                ["game"] = new JsonArray(flag, "21.1.265"),
+                ["jvm"] = new JsonArray(ignore, "-Xmx2G",
+                    new JsonObject { ["value"] = ignore },
+                    new JsonObject { ["value"] = new JsonArray(ignore) })
+            }
+        };
+        var pack = new Instance { GameVersion = "1.21.1" };
+        var exported = LauncherCore.IsolatedProfile(pack, sourceProfile, "Renamed Pack");
+        var argsJvm = exported["arguments"]!["jvm"]!;
+        Check(argsJvm[0]!.ToString() == expected && argsJvm[1]!.ToString() == "-Xmx2G"
+            && argsJvm[2]!["value"]!.ToString() == expected
+            && argsJvm[3]!["value"]![0]!.ToString() == expected
+            && sourceProfile["arguments"]!["jvm"]![0]!.ToString() == ignore
+            && LauncherCore.IsolatedProfile(pack, exported, "Renamed Pack").ToJsonString() == exported.ToJsonString(),
+            flag + " PCL ignores the actual client JAR exactly once without modifying the source");
+    }
     OptionsBackupTests.Run(Path.Combine(root, "options-backups"));
     await ResourcePackDependencyTests.RunAsync(Path.Combine(root, "resource-pack-deps"), Check);
     OptiFineInstallationTests.Run(Check);

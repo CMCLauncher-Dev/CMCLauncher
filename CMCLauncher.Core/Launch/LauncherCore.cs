@@ -1693,7 +1693,42 @@ public sealed partial class LauncherCore : IDisposable
         profile["jar"] = version.S("jar", instance.GameVersion);
         // This is a complete merged profile; retaining its parent merges arguments a second time on import.
         profile.AsObject().Remove("inheritsFrom");
+        // PCL 按实例名展开版本占位符，但实际加载的是 jar 字段指定的原版客户端。
+        // PCL expands version_name to the instance ID but loads the vanilla client named by jar.
+        if (profile["arguments"]?["jvm"] is JsonArray arguments
+            && IdentifyLoader(profile)?.Loader is "forge" or "neoforge")
+            UpdateIgnoreList(arguments, profile.S("jar") + ".jar");
         return profile;
+    }
+
+    static void UpdateIgnoreList(JsonArray arguments, string clientFile)
+    {
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var rule = arguments[i] as JsonObject;
+            var value = rule == null ? arguments[i] : rule["value"];
+            if (value is JsonArray values)
+                UpdateIgnoreList(values, clientFile);
+            else if (value is JsonValue item && item.TryGetValue<string>(out var text))
+            {
+                var updated = IgnoreClientJar(text, clientFile);
+                if (updated == text)
+                    continue;
+                if (rule == null)
+                    arguments[i] = updated;
+                else
+                    rule["value"] = updated;
+            }
+        }
+    }
+
+    static string IgnoreClientJar(string argument, string clientFile)
+    {
+        const string prefix = "-DignoreList=";
+        if (!argument.StartsWith(prefix, StringComparison.Ordinal)
+            || argument[prefix.Length..].Split(',').Contains(clientFile, StringComparer.OrdinalIgnoreCase))
+            return argument;
+        return argument + "," + clientFile;
     }
 
     /// <summary>
@@ -2308,17 +2343,7 @@ public sealed partial class LauncherCore : IDisposable
         {
             var clientFile = Path.GetFileName(clientJar);
             for (var i = 0; i < jvm.Count; i++)
-            {
-                const string prefix = "-DignoreList=";
-                if (
-                    jvm[i].StartsWith(prefix, StringComparison.Ordinal)
-                    && !jvm[i]
-                        [prefix.Length..]
-                        .Split(',')
-                        .Contains(clientFile, StringComparer.OrdinalIgnoreCase)
-                )
-                    jvm[i] += "," + clientFile;
-            }
+                jvm[i] = IgnoreClientJar(jvm[i], clientFile);
         }
         // GLFW requires Cocoa's first thread. Some imported/modded profiles omit Mojang's JVM section.
         // Do not force this on LWJGL 2/AWT profiles or add a second copy of an existing option.
