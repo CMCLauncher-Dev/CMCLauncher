@@ -59,6 +59,7 @@
     />
   </ItemGroup>
   <ItemGroup Condition="'$(Windows81)' == 'true'">
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="SharpZipLib" Version="1.4.2" />
     <PackageReference Include="System.Text.Json" Version="8.0.6" />
   </ItemGroup>

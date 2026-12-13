@@ -26,6 +26,7 @@ static class DownloadRecoveryTests
         store.Config.Settings.GameDownloadSource = "mirror";
         var payload = Encoding.UTF8.GetBytes("complete");
         var sha1 = Convert.ToHexString(SHA1.HashData(payload));
+        await PackCdnFallback(store, root, payload, sha1);
         var requests = 0;
         using var core = new LauncherCore(store, new Handler(request =>
         {
@@ -121,6 +122,46 @@ static class DownloadRecoveryTests
             || Read("report.txt") != "exit code 1")
             throw new InvalidOperationException("Crash ZIP is missing diagnostic files or leaked an access token");
         Console.WriteLine("PASS bounded backoff, mirror fallback, verified Range resume, and redacted crash ZIP");
+    }
+
+    static async Task PackCdnFallback(Store store, string root, byte[] payload, string sha1)
+    {
+        const string path = "/files/5659/871/example%2Bforge.jar";
+        foreach (var mode in new[] { "valid", "corrupt", "forbidden", "signed" })
+        {
+            var requests = new List<Uri>();
+            using var core = new LauncherCore(store, new Handler(request =>
+            {
+                var uri = request.RequestUri!;
+                requests.Add(uri);
+                if (uri.Host == "edge.forgecdn.net")
+                    return new(mode == "forbidden" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound);
+                if (uri.AbsoluteUri != "https://mediafilez.forgecdn.net" + path || mode is "forbidden" or "signed")
+                    throw new Exception("Unexpected pack CDN fallback");
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(mode == "corrupt" ? new byte[payload.Length] : payload)
+                };
+            }));
+            var file = new System.Text.Json.Nodes.JsonObject
+            {
+                ["url"] = "https://edge.forgecdn.net" + path + (mode == "signed" ? "?token=test" : ""),
+                ["size"] = (long)payload.Length,
+                ["hashes"] = new System.Text.Json.Nodes.JsonObject { ["sha1"] = sha1 },
+            };
+            var target = Path.Combine(root, mode + ".jar");
+            try
+            {
+                await new ModrinthService(core, store).DownloadFile(file, target, default);
+                if (mode != "valid" || !(await File.ReadAllBytesAsync(target)).SequenceEqual(payload))
+                    throw new Exception("Unexpected pack CDN result");
+            }
+            catch (InvalidDataException) when (mode == "corrupt") { }
+            catch (HttpRequestException) when (mode is "forbidden" or "signed") { }
+            if (requests.Count != (mode is "valid" or "corrupt" ? 2 : 1) || File.Exists(target) != (mode == "valid"))
+                throw new Exception("Pack CDN fallback violated request or integrity constraints");
+        }
+        Console.WriteLine("PASS stale pack CDN fallback, signed URLs, permissions and integrity");
     }
 
     static void AdaptiveLimits()

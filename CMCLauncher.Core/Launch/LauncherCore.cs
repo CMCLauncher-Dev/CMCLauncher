@@ -312,6 +312,9 @@ public sealed partial class LauncherCore : IDisposable
         readonly HttpMessageInvoker direct = new(
             CreateTransportHandler(null, false, ignoreSslErrors, blocked)
         );
+#if NET6_0
+        readonly LegacyPackTransport legacy = new(blocked);
+#endif
         readonly SemaphoreSlim probeLock = new(1, 1);
         readonly Dictionary<string, (bool Reachable, DateTime Expires)> proxyReachability = new(
             StringComparer.OrdinalIgnoreCase
@@ -326,7 +329,15 @@ public sealed partial class LauncherCore : IDisposable
             var target = request.RequestUri!;
             var endpoint = proxy.IsBypassed(target) ? null : proxy.GetProxy(target);
             if (endpoint == null || endpoint == target)
+            {
+#if NET6_0
+                if (OperatingSystem.IsWindows() && !OperatingSystem.IsWindowsVersionAtLeast(10)
+                    && request.Options.TryGetValue(ExplicitDownloadSource, out var download) && download
+                    && LegacyPackTransport.Supports(target))
+                    return await legacy.SendAsync(direct, request, ct);
+#endif
                 return await direct.SendAsync(request, ct);
+            }
             bool reachable;
             var key = endpoint!.AbsoluteUri;
             await probeLock.WaitAsync(ct);
@@ -397,6 +408,9 @@ public sealed partial class LauncherCore : IDisposable
             {
                 proxied.Dispose();
                 direct.Dispose();
+#if NET6_0
+                legacy.Dispose();
+#endif
                 probeLock.Dispose();
             }
             base.Dispose(disposing);
