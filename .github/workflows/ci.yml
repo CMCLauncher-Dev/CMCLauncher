@@ -70,7 +70,7 @@ jobs:
         run: |
           $versionArguments = @()
           if ($env:GITHUB_REF.StartsWith('refs/tags/')) {
-            if ($env:GITHUB_REF_NAME -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:[.-]\d+)?))?$') { throw 'Unsupported release tag' }
+            if ($env:GITHUB_REF_NAME -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:(?:[.-]|(?<=beta))\d+)?))?$') { throw 'Unsupported release tag' }
             $version = $Matches['version']
             if ($Matches['channel'] -in @('beta', 'alpha')) { $version += '-' + $Matches['channel'] + $Matches['revision'] }
             $versionArguments = @("-p:Version=$version", "-p:InformationalVersion=$version", "-p:LauncherIsRelease=true")
@@ -191,7 +191,7 @@ jobs:
         run: |
           $version = ([xml](Get-Content CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           if ($env:GITHUB_REF.StartsWith('refs/tags/')) {
-            if ($env:GITHUB_REF_NAME -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:[.-]\d+)?))?$') { throw 'Unsupported release tag' }
+            if ($env:GITHUB_REF_NAME -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:(?:[.-]|(?<=beta))\d+)?))?$') { throw 'Unsupported release tag' }
             $version = $Matches['version']
             if ($Matches['channel'] -in @('beta', 'alpha')) { $version += '-' + $Matches['channel'] + $Matches['revision'] }
           }
@@ -416,7 +416,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          if ($env:RELEASE_TAG -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:[.-]\d+)?))?$') {
+          if ($env:RELEASE_TAG -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:(?:[.-]|(?<=beta))\d+)?))?$') {
             throw "Unsupported release tag: $env:RELEASE_TAG"
           }
           $version = $Matches['version']
@@ -556,7 +556,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          if ($env:RELEASE_TAG -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:[.-]\d+)?))?$') {
+          if ($env:RELEASE_TAG -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:(?:[.-]|(?<=beta))\d+)?))?$') {
             throw "Unsupported release tag: $env:RELEASE_TAG"
           }
           $version = $Matches['version']
