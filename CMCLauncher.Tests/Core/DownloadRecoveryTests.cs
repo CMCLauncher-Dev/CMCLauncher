@@ -124,6 +124,8 @@ static class DownloadRecoveryTests
         Console.WriteLine("PASS bounded backoff, mirror fallback, verified Range resume, and redacted crash ZIP");
     }
 
+    // 验证旧地址回退保留哈希校验，并且不会转发签名参数或绕过权限错误。
+    // Verify that CDN fallback preserves hash validation and never forwards signed queries or bypasses permission errors.
     static async Task PackCdnFallback(Store store, string root, byte[] payload, string sha1)
     {
         const string path = "/files/5659/871/example%2Bforge.jar";
@@ -164,6 +166,8 @@ static class DownloadRecoveryTests
         Console.WriteLine("PASS stale pack CDN fallback, signed URLs, permissions and integrity");
     }
 
+    // 用模拟时间验证突发限制、并发增长、冷却和逐步恢复。
+    // Use simulated time to check burst limits, concurrency growth, cooldown and gradual recovery.
     static void AdaptiveLimits()
     {
         if (new Settings().DownloadThreads != 8
@@ -210,6 +214,8 @@ static class DownloadRecoveryTests
         Console.WriteLine("PASS adaptive host growth, cooldown and gradual recovery");
     }
 
+    // 用两个核心实例验证主机配额共享、跨主机总上限和等待时的取消。
+    // Use two core instances to check shared host limits, global concurrency and cancellation while waiting.
     static async Task HostBudget(string root)
     {
         var store = new Store(root);
@@ -246,6 +252,7 @@ static class DownloadRecoveryTests
         var queued = second.Download($"https://{host}/b", Path.Combine(root, "b"), ct: stop.Token);
         try
         {
+            // 避开两个等待任务持有的文件锁，防止锁冲突干扰并发测试。
             // Avoid collisions with the per-file locks held by the two waiting downloads.
             int Stripe(string name) => StringComparer.OrdinalIgnoreCase.GetHashCode(
                 Path.GetFullPath(Path.Combine(root, name))) & 127;
@@ -272,6 +279,8 @@ static class DownloadRecoveryTests
         Console.WriteLine("PASS shared per-host budget, independent hosts and cancellable throttling");
     }
 
+    // 模拟分片重叠下载、服务器拒绝分片、内容损坏及取消后的清理。
+    // Simulate concurrent ranges, rejected range requests, corrupt content and cleanup after cancellation.
     static async Task SegmentedDownloads(string root)
     {
         var store = new Store(root);

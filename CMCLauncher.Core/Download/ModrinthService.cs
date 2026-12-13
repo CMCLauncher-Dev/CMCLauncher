@@ -710,6 +710,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
             && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
             && uri.AbsolutePath.StartsWith("/files/", StringComparison.Ordinal))
         {
+            // 旧整合包清单中的 edge 地址可能已失效。切换主机时仍按原清单校验哈希和大小。
             // Older pack manifests contain stale edge URLs. Keep the manifest hash and size.
             await Fetch(new UriBuilder(uri) { Host = "mediafilez.forgecdn.net" }.Uri.AbsoluteUri);
         }

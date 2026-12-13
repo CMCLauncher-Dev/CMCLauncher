@@ -26,7 +26,8 @@ public sealed partial class LauncherCore
     // The current download batch concurrency controller; AsyncLocal ensures each call chain holds its own batch.
     readonly AsyncLocal<DownloadBatch?> downloadBatch = new();
 
-    // 所有实例和批次共享主机配额。Share the host budget across cores and batches.
+    // 同一进程中的所有核心实例和下载批次共享主机配额。
+    // All core instances and batches in this process share the per-host budget.
     static readonly ConcurrentDictionary<string, DownloadHost> DownloadHosts = new(StringComparer.OrdinalIgnoreCase);
 
     internal sealed class HostPolicy
@@ -36,6 +37,7 @@ public sealed partial class LauncherCore
         public DateTimeOffset NextRequest { get; private set; }
         DateTimeOffset recoverUntil, lastGrowth, lastSuccess;
         int successes;
+        // 小文件可能瞬间完成，因此滑动窗口按请求计数，每个分片各占一次。
         // Small files can finish almost instantly. Count each range in the rolling window.
         const int Burst = 4;
         static readonly TimeSpan Window = TimeSpan.FromMilliseconds(125);
@@ -71,6 +73,8 @@ public sealed partial class LauncherCore
             return count;
         }
 
+        // 只有连续成功次数和等待时间都达标时，才增加一个并发名额。
+        // Raise the limit by one only after both the success threshold and the growth interval are met.
         public void Complete(bool success, DateTimeOffset now)
         {
             if (!success || now < recoverUntil)
@@ -88,6 +92,8 @@ public sealed partial class LauncherCore
             }
         }
 
+        // 限流时降至单路，后续响应只能延长冷却期。恢复后的前十秒每秒放行一次。
+        // Drop to one slot and never shorten a cooldown. Admit one request per second for the first ten seconds of recovery.
         public void Throttle(TimeSpan delay, DateTimeOffset now)
         {
             Limit = 1;
@@ -103,6 +109,7 @@ public sealed partial class LauncherCore
 
     sealed class DownloadHost
     {
+        // 同时预留全局和主机名额，等待主机冷却时不占用全局名额。
         // Reserve both budgets atomically. A cooling host never occupies global slots.
         static readonly object Gate = new();
         static TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -126,6 +133,7 @@ public sealed partial class LauncherCore
                         wait = changed.Task;
                     else if (delay > TimeSpan.Zero)
                     {
+                        // 同一主机的等待者共用一个计时器，各自仍可独立取消。
                         // Share one timer across all waiters. Each caller can still cancel independently.
                         if (wake.IsCompleted)
                             wake = Task.Delay(delay > TimeSpan.FromMinutes(1) ? TimeSpan.FromMinutes(1)
@@ -332,7 +340,8 @@ public sealed partial class LauncherCore
                     var offset = File.Exists(temp) ? new FileInfo(temp).Length : 0;
                     if (!hasHash && (partialSource != endpoint || partialTag == null))
                         offset = 0;
-                    // 批量下载已占用并发预算。Only split standalone, verifiable downloads.
+                    // 批量下载已并发处理多个文件，仅对可校验的独立下载进行分片。
+                    // Batches already download files in parallel. Split only standalone downloads with a known size and hash.
                     const int minPartSize = 8 * 1024 * 1024;
                     var requested = batch == null && attempt == 0 && hasHash && size >= 2 * minPartSize
                         ? (int)Math.Min(Math.Min(3, DownloadConcurrency(store.Config.Settings)), size.Value / minPartSize)
@@ -425,7 +434,8 @@ public sealed partial class LauncherCore
                         }
                         catch
                         {
-                            // 分段文件可能有空洞。Never resume a sparse file by its length.
+                            // 分片写入失败后文件中可能存在空洞，不能根据文件长度续传。
+                            // A failed segmented download may contain gaps. Never resume it from the file length.
                             File.Delete(temp);
                             throw;
                         }
@@ -500,6 +510,8 @@ public sealed partial class LauncherCore
         response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden
             or HttpStatusCode.RequestedRangeNotSatisfiable;
 
+    // 首个响应已包含第一片。其余分片校验范围后按偏移写入同一临时文件。
+    // Reuse the first response for part zero. Validate each remaining range before writing at its offset in the shared temporary file.
     async Task DownloadParts(Uri endpoint, HttpResponseMessage first, string temp, long size, int parts,
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, CancellationToken ct)
     {

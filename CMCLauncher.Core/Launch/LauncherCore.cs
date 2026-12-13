@@ -331,6 +331,8 @@ public sealed partial class LauncherCore : IDisposable
             if (endpoint == null || endpoint == target)
             {
 #if NET6_0
+                // 只对旧版 Windows 的直连下载启用兼容处理，保留原有代理路径。
+                // Use the legacy fallback only for direct downloads on older Windows. Keep proxied requests on their existing route.
                 if (OperatingSystem.IsWindows() && !OperatingSystem.IsWindowsVersionAtLeast(10)
                     && request.Options.TryGetValue(ExplicitDownloadSource, out var download) && download
                     && LegacyPackTransport.Supports(target))

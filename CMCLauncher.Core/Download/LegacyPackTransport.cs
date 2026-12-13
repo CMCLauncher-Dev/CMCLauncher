@@ -14,6 +14,8 @@ using Org.BouncyCastle.X509;
 
 namespace CMCLauncher;
 
+// Windows 8.1 的 Schannel 可能在收到整合包 CDN 的证书前握手失败。
+// 仅对公开文件的直连 GET 请求启用兼容路径，不转发 Cookie 或凭据。
 // Windows 8.1 Schannel can fail before receiving a certificate from a pack CDN.
 // Only direct, public download GETs use this fallback. Never forward cookies or credentials.
 internal sealed class LegacyPackTransport(Action<string> blocked) : IDisposable
@@ -28,6 +30,8 @@ internal sealed class LegacyPackTransport(Action<string> blocked) : IDisposable
         ConnectCallback = (context, ct) => Connect(context.DnsEndPoint.Host, blocked, ct),
     });
 
+    // 初始地址和每次重定向都必须满足同一套 HTTPS 地址限制。
+    // Apply the same HTTPS restrictions to the original URL and every redirect.
     internal static bool Supports(Uri uri) =>
         uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
         && uri.IdnHost is "cdn.modrinth.com" or "edge.forgecdn.net" or "mediafilez.forgecdn.net"
@@ -37,6 +41,8 @@ internal sealed class LegacyPackTransport(Action<string> blocked) : IDisposable
         CancellationToken ct)
     {
         var uri = request.RequestUri!;
+        // 仅缓存出现指定握手错误的主机，其他 TLS 错误继续上抛。
+        // Remember only hosts that return the specific handshake error. Propagate other TLS failures.
         if (!incompatible.ContainsKey(uri.IdnHost))
         {
             try { return await primary.SendAsync(request, ct); }
@@ -49,6 +55,8 @@ internal sealed class LegacyPackTransport(Action<string> blocked) : IDisposable
 
         for (int redirects = 0; redirects <= 5 && Supports(uri); redirects++)
         {
+            // 这里的 HTTP 仅用于报文封装。ConnectCallback 在 443 端口完成 TLS 认证后才会返回流。
+            // 禁用自动重定向，所有请求都通过加密连接发送。
             // HTTP framing only: ConnectCallback always negotiates authenticated TLS on 443
             // before returning a stream. No automatic redirects or plaintext connections.
             using var copy = new HttpRequestMessage(HttpMethod.Get,
@@ -77,6 +85,8 @@ internal sealed class LegacyPackTransport(Action<string> blocked) : IDisposable
         try
         {
             await socket.ConnectAsync(host, 443, ct);
+            // 握手是同步操作，取消时关闭套接字以中断阻塞的读写。
+            // Close the socket on cancellation to interrupt blocking I/O during the synchronous handshake.
             using var registration = ct.Register(socket.Dispose);
             var protocol = new TlsClientProtocol(new NetworkStream(socket, ownsSocket: true));
             await Task.Run(() => protocol.Connect(new Client(host, blocked)), ct);
@@ -108,6 +118,8 @@ internal sealed class LegacyPackTransport(Action<string> blocked) : IDisposable
                 throw new TlsFatalAlert(AlertDescription.bad_certificate);
             using var leaf = new X509Certificate2(certs[0].GetEncoded());
             using var chain = new X509Chain();
+            // 证书链必须受系统信任并可用于服务器认证，同时执行启动器的 CA 拒绝策略。
+            // Require a system-trusted chain valid for server authentication and enforce the launcher’s CA denylist.
             chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
             chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
             chain.ChainPolicy.DisableCertificateDownloads = true;
@@ -127,6 +139,8 @@ internal sealed class LegacyPackTransport(Action<string> blocked) : IDisposable
         }
     }
 
+    // 只匹配证书备用名称中的 DNS 项，通配符只能覆盖最左侧的一个标签。
+    // Match only DNS subject alternative names. A wildcard covers exactly one leftmost label.
     internal static bool MatchesDnsName(X509Certificate2 leaf, string host)
     {
         var names = new X509CertificateParser().ReadCertificate(leaf.RawData).GetSubjectAlternativeNames();
