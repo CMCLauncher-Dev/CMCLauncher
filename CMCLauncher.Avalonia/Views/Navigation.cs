@@ -172,16 +172,16 @@ public sealed partial class MainWindow
         label.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(label, 1);
         row.Children.Add(label);
-        taskCountText = T("", 12, true);
+        taskCountText = T("", 10, true);
         taskCountText.HorizontalAlignment = HorizontalAlignment.Center;
         taskCountText.VerticalAlignment = VerticalAlignment.Center;
         taskCountBadge = new Border
         {
             Child = taskCountText,
-            MinWidth = 22,
-            Height = 22,
-            Padding = new Thickness(5, 0),
-            CornerRadius = new CornerRadius(11),
+            MinWidth = 16,
+            Height = 16,
+            Padding = new Thickness(3, 0),
+            CornerRadius = new CornerRadius(8),
             IsVisible = false,
         };
         Grid.SetColumn(taskCountBadge, 2);

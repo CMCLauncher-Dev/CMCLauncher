@@ -1470,14 +1470,15 @@ public sealed partial class MainWindow
         UpdateTaskCount(12);
         TaskCountBadge.UpdateLayout();
         Check(
-            TaskCountText.Text == "12" && TaskCountBadge.ActualWidth >= 22,
+            TaskCountText.Text == "12" && TaskCountBadge.ActualHeight == 16
+                && TaskCountBadge.ActualWidth >= TaskCountText.ActualWidth + 6,
             "task badge renders two digit text"
         );
         UpdateTaskCount(123);
         TaskCountBadge.UpdateLayout();
         Check(
             TaskCountText.Text == "123"
-                && TaskCountBadge.ActualWidth >= TaskCountText.ActualWidth + 10,
+                && TaskCountBadge.ActualWidth >= TaskCountText.ActualWidth + 6,
             "task badge expands to fit three digits"
         );
         UpdateTaskCount(0);
