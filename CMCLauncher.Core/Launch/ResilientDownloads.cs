@@ -22,25 +22,40 @@ public sealed partial class LauncherCore
     // Local file verification and network requests have separate concurrency limits.
     static readonly SemaphoreSlim DigestSlots = new(16, 16);
 
-    internal static async Task<bool> MatchesDigest(string path, string expected, string algorithm, CancellationToken ct)
+    internal static async Task<bool> MatchesDigest(
+        string path,
+        string expected,
+        string algorithm,
+        CancellationToken ct
+    )
     {
         await DigestSlots.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            using var hash = IncrementalHash.CreateHash(algorithm switch
-            {
-                "sha512" => HashAlgorithmName.SHA512,
-                "sha256" => HashAlgorithmName.SHA256,
-                _ => HashAlgorithmName.SHA1,
-            });
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var hash = IncrementalHash.CreateHash(
+                algorithm switch
+                {
+                    "sha512" => HashAlgorithmName.SHA512,
+                    "sha256" => HashAlgorithmName.SHA256,
+                    _ => HashAlgorithmName.SHA1,
+                }
+            );
+            await using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                1,
+                FileOptions.Asynchronous | FileOptions.SequentialScan
+            );
             using var owner = MemoryPool<byte>.Shared.Rent(128 * 1024);
             var buffer = owner.Memory;
             int count;
             while ((count = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) != 0)
                 hash.AppendData(buffer.Span[..count]);
-            return Convert.ToHexString(hash.GetHashAndReset()).Equals(expected, StringComparison.OrdinalIgnoreCase);
+            return Convert
+                .ToHexString(hash.GetHashAndReset())
+                .Equals(expected, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
@@ -62,6 +77,7 @@ public sealed partial class LauncherCore
     internal sealed class DownloadBatch
     {
         readonly int maximum;
+
         public DownloadBatch(int maximum)
         {
             limit = this.maximum = maximum;
@@ -146,7 +162,8 @@ public sealed partial class LauncherCore
             lock (gate)
             {
                 active--;
-                if (large) activeLarge--;
+                if (large)
+                    activeLarge--;
                 changed?.TrySetResult();
                 changed = null;
             }
@@ -209,8 +226,13 @@ public sealed partial class LauncherCore
     // resumes the download, validates size and hash, retries with source switching on failure,
     // and finally atomically replaces the target file.
     async Task DownloadUnlocked(
-        string url, string target, string? hash, string algorithm, long? size,
-        CancellationToken ct, Func<string, CancellationToken, Task<bool>>? validate,
+        string url,
+        string target,
+        string? hash,
+        string algorithm,
+        long? size,
+        CancellationToken ct,
+        Func<string, CancellationToken, Task<bool>>? validate,
         AssetVerificationCache? assets
     )
     {
@@ -227,7 +249,12 @@ public sealed partial class LauncherCore
                 return false;
             if (!hasHash)
                 return true;
-            if (assets != null && existing && size.HasValue && assets.Matches(info, hash!, size.Value))
+            if (
+                assets != null
+                && existing
+                && size.HasValue
+                && assets.Matches(info, hash!, size.Value)
+            )
                 return true;
             if (!await MatchesDigest(file, hash!, algorithm, ct))
                 return false;
@@ -273,7 +300,10 @@ public sealed partial class LauncherCore
                 {
                     // 断点续传偏移量；无哈希且源/ETag 变化时从头开始。
                     // Resume offset; restarts from the beginning when there is no hash and the source/ETag changed.
-                    var offset = attempt != 0 && new FileInfo(temp) is { Exists: true } part ? part.Length : 0;
+                    var offset =
+                        attempt != 0 && new FileInfo(temp) is { Exists: true } part
+                            ? part.Length
+                            : 0;
                     if (!hasHash && (partialSource != endpoint || partialTag == null))
                         offset = 0;
                     using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
@@ -344,18 +374,37 @@ public sealed partial class LauncherCore
                     partialTotal = responseTotal;
                     // 断点续传、元数据、依赖库和可执行文件仍需校验完整的磁盘文件。
                     // Resumed downloads, metadata, libraries and executables still require full on-disk verification.
-                    using var streamed = offset == 0 && hasHash && algorithm == "sha1" && validate == null
+                    using var streamed =
+                        offset == 0
+                        && hasHash
+                        && algorithm == "sha1"
+                        && validate == null
                         && official.Host == "resources.download.minecraft.net"
-                        ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1) : null;
-                    await CopyDownload(response.Content, temp, offset, responseTotal, large ? batch : null, streamed, ct);
+                            ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1)
+                            : null;
+                    await CopyDownload(
+                        response.Content,
+                        temp,
+                        offset,
+                        responseTotal,
+                        large ? batch : null,
+                        streamed,
+                        ct
+                    );
                     var partInfo = new FileInfo(temp);
                     var actual = partInfo.Length;
                     if (responseTotal.HasValue && actual < responseTotal.Value)
                         throw new InterruptedDownloadException(new EndOfStreamException());
-                    if ((responseTotal.HasValue && actual != responseTotal.Value)
-                        || (streamed != null
-                            ? !Convert.ToHexString(streamed.GetHashAndReset()).Equals(hash, StringComparison.OrdinalIgnoreCase)
-                            : !await Valid(partInfo, existing: false)))
+                    if (
+                        (responseTotal.HasValue && actual != responseTotal.Value)
+                        || (
+                            streamed != null
+                                ? !Convert
+                                    .ToHexString(streamed.GetHashAndReset())
+                                    .Equals(hash, StringComparison.OrdinalIgnoreCase)
+                                : !await Valid(partInfo, existing: false)
+                        )
+                    )
                         throw new InvalidDataException("文件大小、哈希或内容校验失败");
                     ct.ThrowIfCancellationRequested();
                     // 校验通过后原子替换目标文件。
@@ -401,7 +450,10 @@ public sealed partial class LauncherCore
                         && (retryable ? hasHash || partialTag == null || !File.Exists(temp) || attempt > 0 : true))
                         sourceIndex = alternate;
                 }
-                finally { batch?.Leave(large); }
+                finally
+                {
+                    batch?.Leave(large);
+                }
                 await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct);
             }
         }
@@ -418,12 +470,24 @@ public sealed partial class LauncherCore
     // 按时间间隔上报进度与字节数。
     // Copies the response stream to the temp file: supports appending (resume), a 30-second
     // idle timeout, and periodic progress/byte reporting.
-    async Task CopyDownload(HttpContent content, string temp, long offset, long? total,
-        DownloadBatch? largeBatch, IncrementalHash? streamed, CancellationToken ct)
+    async Task CopyDownload(
+        HttpContent content,
+        string temp,
+        long offset,
+        long? total,
+        DownloadBatch? largeBatch,
+        IncrementalHash? streamed,
+        CancellationToken ct
+    )
     {
-        await using var output = new FileStream(temp, offset == 0 ? FileMode.Create : FileMode.Append,
-            FileAccess.Write, FileShare.None, total is > 0 and <= 65536 ? 1 : 65536,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using var output = new FileStream(
+            temp,
+            offset == 0 ? FileMode.Create : FileMode.Append,
+            FileAccess.Write,
+            FileShare.None,
+            total is > 0 and <= 65536 ? 1 : 65536,
+            FileOptions.Asynchronous | FileOptions.SequentialScan
+        );
         Stream body;
         try { body = await content.ReadAsStreamAsync(ct); }
         catch (IOException ex) { throw new InterruptedDownloadException(ex); }
@@ -431,7 +495,9 @@ public sealed partial class LauncherCore
         var clock = Stopwatch.StartNew();
         using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         DownloadProgress?.Invoke(total > 0 ? 100.0 * offset / total.Value : null);
-        using var owner = MemoryPool<byte>.Shared.Rent(total is > 0 and <= 65536 ? 65536 : DownloadBufferSize);
+        using var owner = MemoryPool<byte>.Shared.Rent(
+            total is > 0 and <= 65536 ? 65536 : DownloadBufferSize
+        );
         var buffer = owner.Memory;
         long length = offset, pending = 0;
         while (true)

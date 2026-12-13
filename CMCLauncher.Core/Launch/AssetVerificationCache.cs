@@ -10,6 +10,7 @@ namespace CMCLauncher;
 internal sealed class AssetVerificationCache
 {
     internal sealed record Stamp(string Hash, long Size, long Modified, long Verified);
+
     readonly ConcurrentDictionary<string, Stamp> entries;
     readonly string file;
     readonly long now;
@@ -22,35 +23,55 @@ internal sealed class AssetVerificationCache
         entries = new(saved ?? new(), StringComparer.Ordinal);
     }
 
-    public static async Task<AssetVerificationCache> Open(string root, string index, CancellationToken ct)
+    public static async Task<AssetVerificationCache> Open(
+        string root,
+        string index,
+        CancellationToken ct
+    )
     {
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(index))));
+        var key = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(index)))
+        );
         var file = Path.Combine(root, "asset-verification", key + ".json");
         var now = DateTime.UtcNow.Ticks;
         try
         {
-            if (Environment.GetEnvironmentVariable("CMC_VERIFY_ASSETS") != "1"
-                && new FileInfo(file) is { Exists: true, Length: < 16777216 })
+            if (
+                Environment.GetEnvironmentVariable("CMC_VERIFY_ASSETS") != "1"
+                && new FileInfo(file) is { Exists: true, Length: < 16777216 }
+            )
             {
                 await using var input = File.OpenRead(file);
-                var saved = await JsonSerializer.DeserializeAsync<Dictionary<string, Stamp>>(input, cancellationToken: ct)
+                var saved = await JsonSerializer
+                    .DeserializeAsync<Dictionary<string, Stamp>>(input, cancellationToken: ct)
                     .ConfigureAwait(false);
                 return new(file, now, saved);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        { }
         return new(file, now, null);
     }
 
     public bool Matches(FileInfo info, string hash, long size) =>
-        info.Exists && info.Length == size
-        && entries.TryGetValue(info.FullName, out var stamp) && stamp != null
-        && stamp.Hash == hash && stamp.Size == size && stamp.Modified == info.LastWriteTimeUtc.Ticks
-        && stamp.Verified > now - TimeSpan.TicksPerDay * 7 && stamp.Verified <= now;
+        info.Exists
+        && info.Length == size
+        && entries.TryGetValue(info.FullName, out var stamp)
+        && stamp != null
+        && stamp.Hash == hash
+        && stamp.Size == size
+        && stamp.Modified == info.LastWriteTimeUtc.Ticks
+        && stamp.Verified > now - TimeSpan.TicksPerDay * 7
+        && stamp.Verified <= now;
 
     public void Remember(FileInfo info, string hash, string? publishedPath = null)
     {
-        entries[publishedPath ?? info.FullName] = new(hash, info.Length, info.LastWriteTimeUtc.Ticks, now);
+        entries[publishedPath ?? info.FullName] = new(
+            hash,
+            info.Length,
+            info.LastWriteTimeUtc.Ticks,
+            now
+        );
         dirty = true;
     }
 
@@ -76,18 +97,26 @@ internal sealed class AssetVerificationCache
         try
         {
             foreach (var pair in entries)
-                if (pair.Value == null || pair.Value.Verified <= now - TimeSpan.TicksPerDay * 7
-                    || pair.Value.Verified > now)
+                if (
+                    pair.Value == null
+                    || pair.Value.Verified <= now - TimeSpan.TicksPerDay * 7
+                    || pair.Value.Verified > now
+                )
                     entries.TryRemove(pair.Key, out _);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             await using (var output = File.Create(temp))
-                await JsonSerializer.SerializeAsync(output, entries, cancellationToken: ct).ConfigureAwait(false);
+                await JsonSerializer
+                    .SerializeAsync(output, entries, cancellationToken: ct)
+                    .ConfigureAwait(false);
             File.Move(temp, file, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         finally
         {
-            try { File.Delete(temp); }
+            try
+            {
+                File.Delete(temp);
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }

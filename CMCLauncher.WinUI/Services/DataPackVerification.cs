@@ -110,12 +110,20 @@ public sealed partial class MainWindow
     // Check row selection and enable and disable actions in large mod lists.
     async Task VerifyLargeMods(string directory)
     {
-        var instance = new Instance { Name = "Large mod fixture", GameVersion = "1.21.1", Loader = "fabric" };
+        var instance = new Instance
+        {
+            Name = "Large mod fixture",
+            GameVersion = "1.21.1",
+            Loader = "fabric",
+        };
         var mods = Path.Combine(store.GameDirectory(instance), "mods");
         Directory.CreateDirectory(mods);
         for (int i = 0; i < 500; i++)
         {
-            using var zip = ZipFile.Open(Path.Combine(mods, $"test{i:D3}.jar"), ZipArchiveMode.Create);
+            using var zip = ZipFile.Open(
+                Path.Combine(mods, $"test{i:D3}.jar"),
+                ZipArchiveMode.Create
+            );
             using var metadata = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
             await metadata.WriteAsync($$"""{"id":"test{{i}}","name":"Test {{i}}","version":"1"}""");
         }
@@ -137,28 +145,46 @@ public sealed partial class MainWindow
             clock.Stop();
             var allocated = GC.GetTotalAllocatedBytes(true) - start;
             await Task.Delay(200);
-            var cards = Descendants(PageBody).OfType<ToggleButton>()
-                .Where(b => b.Template == (ControlTemplate)Application.Current.Resources["ModCardSelectionTemplate"]).ToArray();
-            File.AppendAllText(Path.Combine(directory, "mods.csv"),
-                $"{round},{clock.Elapsed.TotalMilliseconds:F2},{allocated},{cards.Length},{PageViewport.ScrollableHeight}"+Environment.NewLine);
+            var cards = Descendants(PageBody)
+                .OfType<ToggleButton>()
+                .Where(b =>
+                    b.Template
+                    == (ControlTemplate)Application.Current.Resources["ModCardSelectionTemplate"]
+                )
+                .ToArray();
+            File.AppendAllText(
+                Path.Combine(directory, "mods.csv"),
+                $"{round},{clock.Elapsed.TotalMilliseconds:F2},{allocated},{cards.Length},{PageViewport.ScrollableHeight}"
+                    + Environment.NewLine
+            );
         }
-        ToggleButton[] Realized() => Descendants(PageBody).OfType<ToggleButton>()
-            .Where(b => b.Template == (ControlTemplate)Application.Current.Resources["ModCardSelectionTemplate"]).ToArray();
+        ToggleButton[] Realized() =>
+            Descendants(PageBody)
+                .OfType<ToggleButton>()
+                .Where(b =>
+                    b.Template
+                    == (ControlTemplate)Application.Current.Resources["ModCardSelectionTemplate"]
+                )
+                .ToArray();
         var first = Realized();
         if (first.Length is 0 or >= 100)
             throw new Exception($"Unexpected realized count: {first.Length}");
         first[0].IsChecked = true;
         var footer = (Border)ModSelectionFooter.Content;
-        var all = AppearanceElements(footer).OfType<Button>()
+        var all = AppearanceElements(footer)
+            .OfType<Button>()
             .Single(b => AutomationProperties.GetName(b) == Ui("Select all"));
-        ((IInvokeProvider)new ButtonAutomationPeer(all).GetPattern(PatternInterface.Invoke)).Invoke();
+        (
+            (IInvokeProvider)new ButtonAutomationPeer(all).GetPattern(PatternInterface.Invoke)
+        ).Invoke();
         await Task.Delay(100);
         PageViewport.ChangeView(null, PageViewport.ScrollableHeight, null, true);
         await Task.Delay(400);
         var end = Realized();
         if (end.Length == 0 || end.Any(b => b.IsChecked != true) || first.Intersect(end).Any())
             throw new Exception("Off-screen selection did not survive scrolling.");
-        var filter = AppearanceElements(PageBody).OfType<ComboBox>()
+        var filter = AppearanceElements(PageBody)
+            .OfType<ComboBox>()
             .Single(combo => combo.Items.Contains(Ui("Has updates")));
         filter.SelectedIndex = (int)ModStatusFilter.Disabled;
         await Task.Delay(100);
@@ -173,13 +199,24 @@ public sealed partial class MainWindow
         var originalCount = taskButtons.Count;
         async Task ToggleOne(string action, int disabled)
         {
-            var button = Descendants(PageBody).OfType<Button>()
+            var button = Descendants(PageBody)
+                .OfType<Button>()
                 .First(b => AutomationProperties.GetName(b) == Ui(action));
-            ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+            (
+                (IInvokeProvider)
+                    new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)
+            ).Invoke();
             await Task.Delay(250);
-            if (!ReferenceEquals(originalPage, PageBody) || taskButtons.Count != originalCount
-                || ContentManager.ListFiles(store.GameDirectory(instance), "mod").Count(item => !item.Enabled) != disabled)
-                throw new Exception("Single mod toggle rebuilt the page or retained recycled buttons.");
+            if (
+                !ReferenceEquals(originalPage, PageBody)
+                || taskButtons.Count != originalCount
+                || ContentManager
+                    .ListFiles(store.GameDirectory(instance), "mod")
+                    .Count(item => !item.Enabled) != disabled
+            )
+                throw new Exception(
+                    "Single mod toggle rebuilt the page or retained recycled buttons."
+                );
         }
         await ToggleOne("Disable", 1);
         await ToggleOne("Enable", 0);

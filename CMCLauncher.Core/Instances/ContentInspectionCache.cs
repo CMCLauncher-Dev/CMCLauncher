@@ -47,9 +47,12 @@ public static class ContentInspectionCache
     static readonly ConcurrentDictionary<string, Lazy<Task<Entry>>> Pending = new(
         StringComparer.Ordinal
     );
+
     // 图标缓存同时限制条目数和总字节数。
     // The icon cache has limits on both entry count and total bytes.
-    static readonly Dictionary<string, LinkedListNode<(string Key, byte[] Bytes)>> Icons = new(StringComparer.Ordinal);
+    static readonly Dictionary<string, LinkedListNode<(string Key, byte[] Bytes)>> Icons = new(
+        StringComparer.Ordinal
+    );
     static readonly LinkedList<(string Key, byte[] Bytes)> Recency = new();
     internal const int IconBudget = 8 * 1024 * 1024;
     static int iconBytes;
@@ -141,49 +144,100 @@ public static class ContentInspectionCache
     public static Task<Result> GetAsync(string file, string kind, bool enabled, string cacheRoot) =>
         Task.Run(() => GetCore(file, kind, enabled, cacheRoot));
 
-    public static Task<byte[]?> LoadModIcon(string game, ContentItem item, string cacheRoot, CancellationToken ct) =>
-        Task.Run(async () =>
-        {
-            var file = ContentManager.Locate(game, "mod", null, item.File);
-            var key = "mod:" + await Hash(file).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            var iconPath = Path.Combine(cacheRoot, "content-metadata", key.Replace(':', '-') + ".icon");
-            return IconBytes(key, iconPath, file);
-        }, ct);
+    public static Task<byte[]?> LoadModIcon(
+        string game,
+        ContentItem item,
+        string cacheRoot,
+        CancellationToken ct
+    ) =>
+        Task.Run(
+            async () =>
+            {
+                var file = ContentManager.Locate(game, "mod", null, item.File);
+                var key = "mod:" + await Hash(file).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var iconPath = Path.Combine(
+                    cacheRoot,
+                    "content-metadata",
+                    key.Replace(':', '-') + ".icon"
+                );
+                return IconBytes(key, iconPath, file);
+            },
+            ct
+        );
 
     // 解析结果与输入的 Mod 顺序一致。
     // Results follow the input order of the mods.
-    public static async Task<Result[]> ResolveMods(string root, IReadOnlyList<ContentItem> items,
-        string cacheRoot, CancellationToken ct)
+    public static async Task<Result[]> ResolveMods(
+        string root,
+        IReadOnlyList<ContentItem> items,
+        string cacheRoot,
+        CancellationToken ct
+    )
     {
         var results = new Result[items.Count];
-        await Parallel.ForEachAsync(Enumerable.Range(0, items.Count),
-            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
-            async (i, token) =>
-            {
-                var item = items[i];
-                try
+        await Parallel
+            .ForEachAsync(
+                Enumerable.Range(0, items.Count),
+                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+                async (i, token) =>
                 {
-                    var path = ContentManager.Locate(root, "mod", null, item.File);
-                    if (!TryGetMemory(path, "mod", item.Enabled, out var result, includeIcon: false))
-                        result = await GetCore(path, "mod", item.Enabled, cacheRoot, includeIcon: false).ConfigureAwait(false);
-                    // 移出 mods 目录的文件使用虚拟的 .disabled 后缀。
-                    // Files held outside the mods folder have a virtual .disabled suffix.
-                    results[i] = result.Item.File == item.File ? result
-                        : result with { Item = result.Item with { File = item.File } };
+                    var item = items[i];
+                    try
+                    {
+                        var path = ContentManager.Locate(root, "mod", null, item.File);
+                        if (
+                            !TryGetMemory(
+                                path,
+                                "mod",
+                                item.Enabled,
+                                out var result,
+                                includeIcon: false
+                            )
+                        )
+                            result = await GetCore(
+                                    path,
+                                    "mod",
+                                    item.Enabled,
+                                    cacheRoot,
+                                    includeIcon: false
+                                )
+                                .ConfigureAwait(false);
+                        // 移出 mods 目录的文件使用虚拟的 .disabled 后缀。
+                        // Files held outside the mods folder have a virtual .disabled suffix.
+                        results[i] =
+                            result.Item.File == item.File
+                                ? result
+                                : result with
+                                {
+                                    Item = result.Item with { File = item.File },
+                                };
+                    }
+                    catch (Exception ex)
+                        when (ex
+                                is IOException
+                                    or InvalidDataException
+                                    or UnauthorizedAccessException
+                        )
+                    {
+                        results[i] = new(item with { Description = ex.Message }, null);
+                    }
                 }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-                {
-                    results[i] = new(item with { Description = ex.Message }, null);
-                }
-            }).ConfigureAwait(false);
+            )
+            .ConfigureAwait(false);
         return results;
     }
 
     public static bool TryGetMemory(string file, string kind, bool enabled, out Result result) =>
         TryGetMemory(file, kind, enabled, out result, includeIcon: true);
 
-    static bool TryGetMemory(string file, string kind, bool enabled, out Result result, bool includeIcon)
+    static bool TryGetMemory(
+        string file,
+        string kind,
+        bool enabled,
+        out Result result,
+        bool includeIcon
+    )
     {
         result = null!;
         if (!Fingerprints.TryGetValue(file, out var fingerprint))
@@ -206,7 +260,13 @@ public static class ContentInspectionCache
         entry.Description, enabled, entry.Recognized
     );
 
-    static async Task<Result> GetCore(string file, string kind, bool enabled, string cacheRoot, bool includeIcon = true)
+    static async Task<Result> GetCore(
+        string file,
+        string kind,
+        bool enabled,
+        string cacheRoot,
+        bool includeIcon = true
+    )
     {
         // 已解包的整合包可能在不改变目录时间戳的情况下修改其中的单个文件。
         // An unpacked modpack may modify individual files without changing
@@ -235,8 +295,10 @@ public static class ContentInspectionCache
             var entry = await lazy.Value;
             // 筛选只需要元数据，可见行才需要图标。
             // Filtering needs only metadata. Visible rows also need icons.
-            var icon = includeIcon && kind == "mod"
-                ? IconBytes(key, iconPath, entry.DeferredIcon ? file : null) : null;
+            var icon =
+                includeIcon && kind == "mod"
+                    ? IconBytes(key, iconPath, entry.DeferredIcon ? file : null)
+                    : null;
             return new Result(ToItem(file, enabled, entry), icon);
         }
         catch
@@ -365,8 +427,12 @@ public static class ContentInspectionCache
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    try { File.Delete(temp); }
-                    catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                    try
+                    {
+                        File.Delete(temp);
+                    }
+                    catch (Exception cleanup)
+                        when (cleanup is IOException or UnauthorizedAccessException) { }
                 }
             }
             RememberIcon(key, bytes);

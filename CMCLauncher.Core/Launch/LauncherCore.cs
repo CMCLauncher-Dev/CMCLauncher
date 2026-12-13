@@ -480,24 +480,33 @@ public sealed partial class LauncherCore : IDisposable
     // Only one writer may update a target file at a time.
     static SemaphoreSlim DownloadGate(string target)
     {
-        var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(target))
+        var index =
+            (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(target))
             % (uint)downloadGates.Length;
         return downloadGates[index];
     }
 
     // 只有元数据命中可复用目录检查结果。读写或映射前必须在目标锁内重新验证完整路径。
     // Only metadata hits may reuse directory checks. Reads, writes and mappings require full path validation under the target lock.
-    internal sealed class AssetBatch(LauncherCore core, string storage, AssetVerificationCache cache)
+    internal sealed class AssetBatch(
+        LauncherCore core,
+        string storage,
+        AssetVerificationCache cache
+    )
     {
-        readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> directories = new();
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> directories =
+            new();
 
         public async Task<string> Verify(string hash, long size, bool mapping, CancellationToken ct)
         {
             if (hash.Length != 40 || !Regex.IsMatch(hash, "^[a-f0-9]{40}$"))
                 throw new InvalidDataException("资源哈希不合法");
             var prefix = hash[..2];
-            var directory = directories.GetOrAdd(prefix,
-                static (key, root) => Store.SafePath(root, "assets/objects/" + key), storage);
+            var directory = directories.GetOrAdd(
+                prefix,
+                static (key, root) => Store.SafePath(root, "assets/objects/" + key),
+                storage
+            );
             var target = Path.Combine(directory, hash);
             var gate = DownloadGate(target);
             await gate.WaitAsync(ct).ConfigureAwait(false);
@@ -506,14 +515,26 @@ public sealed partial class LauncherCore : IDisposable
                 if (!mapping)
                 {
                     var info = new FileInfo(target);
-                    if (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) == 0
-                        && cache.Matches(info, hash, size))
+                    if (
+                        info.Exists
+                        && (info.Attributes & FileAttributes.ReparsePoint) == 0
+                        && cache.Matches(info, hash, size)
+                    )
                         return target;
                 }
                 var location = prefix + "/" + hash;
                 target = Store.SafePath(storage, "assets/objects/" + location);
-                await core.DownloadUnlocked("https://resources.download.minecraft.net/" + location,
-                    target, hash, "sha1", size, ct, null, cache).ConfigureAwait(false);
+                await core.DownloadUnlocked(
+                        "https://resources.download.minecraft.net/" + location,
+                        target,
+                        hash,
+                        "sha1",
+                        size,
+                        ct,
+                        null,
+                        cache
+                    )
+                    .ConfigureAwait(false);
                 return target;
             }
             finally
@@ -1877,8 +1898,11 @@ public sealed partial class LauncherCore : IDisposable
             var cache = await AssetVerificationCache.Open(store.Root, file, ct);
             var batch = new AssetBatch(this, storage, cache);
             var resources = index.S("map_to_resources") == "true";
-            var mapping = resources ? Path.Combine(game, "resources")
-                : index.S("virtual") == "true" ? Store.SafePath(storage, "assets/virtual/" + asset.S("id")) : null;
+            var mapping =
+                resources ? Path.Combine(game, "resources")
+                : index.S("virtual") == "true"
+                    ? Store.SafePath(storage, "assets/virtual/" + asset.S("id"))
+                : null;
             int finished = 0;
             await DownloadMany(
                 objects,

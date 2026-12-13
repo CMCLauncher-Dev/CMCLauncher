@@ -341,8 +341,12 @@ public sealed partial class MainWindow
                 // Filter results and counts should describe the same set of mods.
                 repeater.ItemsSource = displayed = filtered.ToArray();
                 var count = filtered.Count(i => models[i].Item.Recognized);
-                loading.Text = UiFormat("Showing {0} mods · Recognized {1} · Unrecognized {2}",
-                    filtered.Count, count, filtered.Count - count);
+                loading.Text = UiFormat(
+                    "Showing {0} mods · Recognized {1} · Unrecognized {2}",
+                    filtered.Count,
+                    count,
+                    filtered.Count - count
+                );
                 refreshSelection();
                 return;
             }
@@ -375,12 +379,18 @@ public sealed partial class MainWindow
                 selection.IsChecked = false;
         }
 
-        ContentItem[] SelectedMods() => repeater != null
-            ? displayed.Select(i => models[i].Item).Where(item => selectedFiles.Contains(item.File)).ToArray()
-            : modRows
-            .Where(row => row.Card.Visibility == Visibility.Visible && row.Selection.IsChecked == true)
-            .Select(row => row.Item)
-            .ToArray();
+        ContentItem[] SelectedMods() =>
+            repeater != null
+                ? displayed
+                    .Select(i => models[i].Item)
+                    .Where(item => selectedFiles.Contains(item.File))
+                    .ToArray()
+                : modRows
+                    .Where(row =>
+                        row.Card.Visibility == Visibility.Visible && row.Selection.IsChecked == true
+                    )
+                    .Select(row => row.Item)
+                    .ToArray();
 
         async Task UpdateMods(IReadOnlyList<ModUpdate> requested)
         {
@@ -508,7 +518,12 @@ public sealed partial class MainWindow
             return true;
         }
 
-        async Task ChangeMods(IReadOnlyList<ContentItem> chosen, Action<ContentItem> change, string name, bool toggleOne = false)
+        async Task ChangeMods(
+            IReadOnlyList<ContentItem> chosen,
+            Action<ContentItem> change,
+            string name,
+            bool toggleOne = false
+        )
         {
             if (chosen.Count == 0)
                 return;
@@ -607,7 +622,12 @@ public sealed partial class MainWindow
                     var publishing = Stopwatch.StartNew();
                     foreach (var chunk in items.Chunk(64))
                     {
-                        var batch = await ContentInspectionCache.ResolveMods(gameDir, chunk, store.Root, navigationToken);
+                        var batch = await ContentInspectionCache.ResolveMods(
+                            gameDir,
+                            chunk,
+                            store.Root,
+                            navigationToken
+                        );
                         if (version != renderVersion)
                             return;
                         foreach (var result in batch)
@@ -616,13 +636,20 @@ public sealed partial class MainWindow
                             if (MatchesMod(result.Item, AvailableUpdate(result.Item) != null))
                                 filtered.Add(models.Count - 1);
                         }
-                        if (models.Count == total || (displayed.Length == 0 && publishing.ElapsedMilliseconds >= 120))
+                        if (
+                            models.Count == total
+                            || (displayed.Length == 0 && publishing.ElapsedMilliseconds >= 120)
+                        )
                             repeater.ItemsSource = displayed = filtered.ToArray();
                         loading.Text = UiFormat("Recognizing mods {0}/{1}…", models.Count, total);
                     }
                     var recognized = filtered.Count(i => models[i].Item.Recognized);
-                    loading.Text = UiFormat("Showing {0} mods · Recognized {1} · Unrecognized {2}",
-                        filtered.Count, recognized, filtered.Count - recognized);
+                    loading.Text = UiFormat(
+                        "Showing {0} mods · Recognized {1} · Unrecognized {2}",
+                        filtered.Count,
+                        recognized,
+                        filtered.Count - recognized
+                    );
                     return;
                 }
                 foreach (var pending in items)
@@ -638,7 +665,16 @@ public sealed partial class MainWindow
                     ContentInspectionCache.Result resolved;
                     try
                     {
-                        if (!isMod || !ContentInspectionCache.TryGetMemory(path, contentType, pending.Enabled, out resolved) || resolved.Icon == null)
+                        if (
+                            !isMod
+                            || !ContentInspectionCache.TryGetMemory(
+                                path,
+                                contentType,
+                                pending.Enabled,
+                                out resolved
+                            )
+                            || resolved.Icon == null
+                        )
                         {
                             if (isMod)
                                 loading.Text = UiFormat("Recognizing mods {0}/{1}…", processed + 1, total);
@@ -730,9 +766,13 @@ public sealed partial class MainWindow
                             {
                                 if (isMod)
                                 {
-                                    await ChangeMods(new[] { item },
-                                        value => ContentManager.Toggle(gameDir, "mod", null, value.File),
-                                        item.Enabled ? "Disable" : "Enable", toggleOne: true);
+                                    await ChangeMods(
+                                        new[] { item },
+                                        value =>
+                                            ContentManager.Toggle(gameDir, "mod", null, value.File),
+                                        item.Enabled ? "Disable" : "Enable",
+                                        toggleOne: true
+                                    );
                                     return;
                                 }
                                 if (!item.Enabled && contentType == "resourcepack" &&
@@ -910,17 +950,27 @@ public sealed partial class MainWindow
                             if (bytes == null && repeater != null)
                             {
                                 bytes = await ContentInspectionCache.LoadModIcon(
-                                    gameDir, item, store.Root, navigationToken);
+                                    gameDir,
+                                    item,
+                                    store.Root,
+                                    navigationToken
+                                );
                                 if (version != renderVersion)
                                     return;
                             }
                             var image = await ContentIcon(
-                                projectByFile.GetValueOrDefault(item.File.Replace(".disabled", "")), bytes);
+                                projectByFile.GetValueOrDefault(item.File.Replace(".disabled", "")),
+                                bytes
+                            );
                             if (version == renderVersion)
                                 icon.Child = image;
                         }
-                        catch (OperationCanceledException) when (navigationToken.IsCancellationRequested) { }
-                        catch (Exception ex) { RuntimeLog.Debug("Mod icon unavailable: " + ex.Message); }
+                        catch (OperationCanceledException)
+                            when (navigationToken.IsCancellationRequested) { }
+                        catch (Exception ex)
+                        {
+                            RuntimeLog.Debug("Mod icon unavailable: " + ex.Message);
+                        }
                     }
                     ToggleButton? selection = null;
                     if (isMod)

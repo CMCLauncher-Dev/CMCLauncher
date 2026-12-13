@@ -1196,8 +1196,10 @@ public sealed partial class MainWindow
         PageViewport.ChangeView(0, 0, null, true);
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (ReferenceEquals(body, PageBody)
-                && (PageViewport.VerticalOffset != 0 || PageViewport.HorizontalOffset != 0))
+            if (
+                ReferenceEquals(body, PageBody)
+                && (PageViewport.VerticalOffset != 0 || PageViewport.HorizontalOffset != 0)
+            )
                 PageViewport.ChangeView(0, 0, null, true);
         });
     }

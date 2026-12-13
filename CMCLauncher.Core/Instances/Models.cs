@@ -859,8 +859,7 @@ public sealed class Store
         var full = Path.GetFullPath(Path.Combine(fullRoot, Path.Combine(parts)));
         if (
             !full.StartsWith(
-                fullRoot.TrimEnd(Path.DirectorySeparatorChar)
-                    + Path.DirectorySeparatorChar,
+                fullRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
                 StringComparison.OrdinalIgnoreCase
             )
         )
@@ -875,7 +874,10 @@ public sealed class Store
             // 路径中的每一级都必须通过安全检查，包括目录联接点。
             // Every path component must pass validation, including directory junctions.
             var attributes = new FileInfo(cursor).Attributes;
-            if (attributes != (FileAttributes)(-1) && (attributes & FileAttributes.ReparsePoint) != 0)
+            if (
+                attributes != (FileAttributes)(-1)
+                && (attributes & FileAttributes.ReparsePoint) != 0
+            )
                 throw new Exception("内容路径包含符号链接或目录联接");
         }
         return full;

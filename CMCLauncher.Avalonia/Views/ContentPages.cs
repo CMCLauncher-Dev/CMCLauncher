@@ -265,7 +265,11 @@ public sealed partial class MainWindow
                     // 筛选结果应保持原有的 Mod 顺序。
                     // Filtered mods retain their original order.
                     var resolved = await ContentInspectionCache.ResolveMods(
-                        root, items, session.Store.Root, token);
+                        root,
+                        items,
+                        session.Store.Root,
+                        token
+                    );
 
                     // If the user navigated away or the request was cancelled, discard results.
                     if (token.IsCancellationRequested || viewRevision != instanceViewRevision)
@@ -455,7 +459,10 @@ public sealed partial class MainWindow
                             var decoded = await Task.Run(() =>
                             {
                                 using var data = new MemoryStream(resolved.Icon);
-                                return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(data, 80);
+                                return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(
+                                    data,
+                                    80
+                                );
                             });
                             if (revision != lifetime || !row.IsAttachedToVisualTree())
                             {

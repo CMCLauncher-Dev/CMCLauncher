@@ -318,12 +318,22 @@ public static partial class JavaManager
     // Launch checks are valid only while runtime files remain unchanged. Manual checks always run Java.
     readonly record struct FileStamp(long Size, long Modified)
     {
-        public static FileStamp Read(string path) => new FileInfo(path) is { Exists: true } file
-            ? new(file.Length, file.LastWriteTimeUtc.Ticks) : default;
+        public static FileStamp Read(string path) =>
+            new FileInfo(path) is { Exists: true } file
+                ? new(file.Length, file.LastWriteTimeUtc.Ticks)
+                : default;
     }
 
-    sealed record LaunchProbe(FileStamp Executable, FileStamp Release, FileStamp Vm,
-        long Time, string Version, int Major, string Vendor, string Architecture);
+    sealed record LaunchProbe(
+        FileStamp Executable,
+        FileStamp Release,
+        FileStamp Vm,
+        long Time,
+        string Version,
+        int Major,
+        string Vendor,
+        string Architecture
+    );
 
     static readonly Dictionary<string, LaunchProbe> LaunchProbes = new(PathComparer);
 
@@ -335,20 +345,34 @@ public static partial class JavaManager
         var home = Path.GetDirectoryName(bin) ?? bin;
         var executable = FileStamp.Read(path);
         var release = FileStamp.Read(Path.Combine(home, "release"));
-        var vm = FileStamp.Read(OperatingSystem.IsWindows()
-            ? Path.Combine(bin, "server", "jvm.dll")
-            : Path.Combine(home, "lib", "server", OperatingSystem.IsMacOS() ? "libjvm.dylib" : "libjvm.so"));
+        var vm = FileStamp.Read(
+            OperatingSystem.IsWindows()
+                ? Path.Combine(bin, "server", "jvm.dll")
+                : Path.Combine(
+                    home,
+                    "lib",
+                    "server",
+                    OperatingSystem.IsMacOS() ? "libjvm.dylib" : "libjvm.so"
+                )
+        );
         LaunchProbe? cached;
         lock (LaunchProbes)
             LaunchProbes.TryGetValue(path, out cached);
-        if (cached != null
-            && executable.Size > 0 && cached.Executable == executable
-            && cached.Release == release && cached.Vm == vm
-            && Environment.TickCount64 - cached.Time < 600_000)
+        if (
+            cached != null
+            && executable.Size > 0
+            && cached.Executable == executable
+            && cached.Release == release
+            && cached.Vm == vm
+            && Environment.TickCount64 - cached.Time < 600_000
+        )
             return new JavaInstallation
             {
-                Path = path, Version = cached.Version, Major = cached.Major,
-                Vendor = cached.Vendor, Architecture = cached.Architecture,
+                Path = path,
+                Version = cached.Version,
+                Major = cached.Major,
+                Vendor = cached.Vendor,
+                Architecture = cached.Architecture,
             };
 
         var result = await Inspect(path, ct);
@@ -356,8 +380,16 @@ public static partial class JavaManager
         {
             if (LaunchProbes.Count >= 32)
                 LaunchProbes.Clear();
-            LaunchProbes[path] = new(executable, release, vm, Environment.TickCount64,
-                result.Version, result.Major, result.Vendor, result.Architecture);
+            LaunchProbes[path] = new(
+                executable,
+                release,
+                vm,
+                Environment.TickCount64,
+                result.Version,
+                result.Major,
+                result.Vendor,
+                result.Architecture
+            );
         }
         return result;
     }

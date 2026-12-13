@@ -72,6 +72,7 @@ public sealed class LocalizationCatalog
     Dictionary<string, string> defaultStrings = new(StringComparer.Ordinal);
     readonly string directory;
     readonly Action<string>? diagnostic;
+
     sealed record PackSource(string Code, string DisplayName, Lazy<Pack> Content);
 
     Dictionary<string, PackSource> packs = new(StringComparer.OrdinalIgnoreCase);
@@ -133,10 +134,15 @@ public sealed class LocalizationCatalog
         )
         {
             using var stream = assembly.GetManifestResourceStream(resource)!;
-            var info = JsonSerializer.Deserialize<InterfaceLanguage>(stream, Options)
+            var info =
+                JsonSerializer.Deserialize<InterfaceLanguage>(stream, Options)
                 ?? throw new JsonException("Empty language pack.");
             resources[info.Code] = resource;
-            next[info.Code] = new(info.Code, info.DisplayName, new(() => Parse(ReadBundled(resource))));
+            next[info.Code] = new(
+                info.Code,
+                info.DisplayName,
+                new(() => Parse(ReadBundled(resource)))
+            );
         }
         // 即使存在外部英文翻译，回退模板也应使用内置原文。
         // Fallback templates retain the bundled text even when external English translations exist.
@@ -149,49 +155,53 @@ public sealed class LocalizationCatalog
             // Bundled packs in Default/ are merged first, then outer user packs
             // override their strings.
             foreach (var (path, isDefault) in BundledResources.JsonFiles(directory))
+            {
+                try
                 {
-                    try
+                    var code = Path.GetFileNameWithoutExtension(path);
+                    if (!ValidCode(code))
+                        continue;
+                    if (new FileInfo(path).Length > 4_000_000)
+                        throw new IOException("Language pack exceeds 4 MB.");
+                    var json = File.ReadAllText(path);
+                    if (
+                        isDefault
+                        && resources.TryGetValue(code, out var original)
+                        && ReadBundled(original) == json
+                    )
+                        continue;
+                    var external = Parse(json);
+                    if (external.Code != code)
+                        throw new IOException("Language code does not match the filename.");
+                    if (next.TryGetValue(code, out var source))
                     {
-                        var code = Path.GetFileNameWithoutExtension(path);
-                        if (!ValidCode(code))
-                            continue;
-                        if (new FileInfo(path).Length > 4_000_000)
-                            throw new IOException("Language pack exceeds 4 MB.");
-                        var json = File.ReadAllText(path);
-                        if (isDefault && resources.TryGetValue(code, out var original) && ReadBundled(original) == json)
-                            continue;
-                        var external = Parse(json);
-                        if (external.Code != code)
-                            throw new IOException("Language code does not match the filename.");
-                        if (next.TryGetValue(code, out var source))
-                        {
-                            var bundled = source.Content.Value;
-                            next[code] = source with { DisplayName = external.DisplayName };
-                            foreach (var pair in external.Strings)
-                                bundled.Strings[pair.Key] = pair.Value;
-                            bundled.DisplayName = external.DisplayName;
-                            bundled.Prefixes = external.Prefixes ?? bundled.Prefixes;
-                            bundled.Rules = external.Rules ?? bundled.Rules;
-                        }
-                        else
-                            next[code] = new(code, external.DisplayName, new(() => external));
+                        var bundled = source.Content.Value;
+                        next[code] = source with { DisplayName = external.DisplayName };
+                        foreach (var pair in external.Strings)
+                            bundled.Strings[pair.Key] = pair.Value;
+                        bundled.DisplayName = external.DisplayName;
+                        bundled.Prefixes = external.Prefixes ?? bundled.Prefixes;
+                        bundled.Rules = external.Rules ?? bundled.Rules;
                     }
-                    catch (Exception ex)
-                        when (ex
-                                is IOException
-                                    or UnauthorizedAccessException
-                                    or JsonException
-                                    or ArgumentException
-                        )
-                    {
-                        diagnostic?.Invoke(
-                            "Language pack ignored: "
-                                + Path.GetRelativePath(directory, path)
-                                + " · "
-                                + ex.Message
-                        );
-                    }
+                    else
+                        next[code] = new(code, external.DisplayName, new(() => external));
                 }
+                catch (Exception ex)
+                    when (ex
+                            is IOException
+                                or UnauthorizedAccessException
+                                or JsonException
+                                or ArgumentException
+                    )
+                {
+                    diagnostic?.Invoke(
+                        "Language pack ignored: "
+                            + Path.GetRelativePath(directory, path)
+                            + " · "
+                            + ex.Message
+                    );
+                }
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

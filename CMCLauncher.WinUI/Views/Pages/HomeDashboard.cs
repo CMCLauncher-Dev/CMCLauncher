@@ -686,9 +686,18 @@ public sealed partial class MainWindow
                 if (lastShares != (launcherShare, gameShare))
                 {
                     lastShares = (launcherShare, gameShare);
-                    memoryBar.ColumnDefinitions[0].Width = new GridLength(launcherShare, GridUnitType.Star);
-                    memoryBar.ColumnDefinitions[1].Width = new GridLength(gameShare, GridUnitType.Star);
-                    memoryBar.ColumnDefinitions[2].Width = new GridLength(1 - launcherShare - gameShare, GridUnitType.Star);
+                    memoryBar.ColumnDefinitions[0].Width = new GridLength(
+                        launcherShare,
+                        GridUnitType.Star
+                    );
+                    memoryBar.ColumnDefinitions[1].Width = new GridLength(
+                        gameShare,
+                        GridUnitType.Star
+                    );
+                    memoryBar.ColumnDefinitions[2].Width = new GridLength(
+                        1 - launcherShare - gameShare,
+                        GridUnitType.Star
+                    );
                 }
                 var usage = GetSystemCpuLoad();
                 cpuBar.Value = Math.Max(0, usage);

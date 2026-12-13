@@ -82,9 +82,14 @@ public sealed partial class MainWindow
 
     // 统计页不可见时仍需保留连续的历史数据。
     // History should remain continuous while the statistics page is hidden.
-    bool StatsVisible => page == "stats" && AppWindow.IsVisible
-        && AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter
-            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
+    bool StatsVisible =>
+        page == "stats"
+        && AppWindow.IsVisible
+        && AppWindow.Presenter
+            is not Microsoft.UI.Windowing.OverlappedPresenter
+            {
+                State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized
+            };
 
     void StatsPage()
     {
@@ -306,7 +311,10 @@ public sealed partial class MainWindow
         async Task RefreshGraphics()
         {
             var now = Environment.TickCount64;
-            if (gpuSamplingBusy || (lastGpuSample is long last && now - last < (StatsVisible ? 5000 : 30000)))
+            if (
+                gpuSamplingBusy
+                || (lastGpuSample is long last && now - last < (StatsVisible ? 5000 : 30000))
+            )
                 return;
             gpuSamplingBusy = true;
             lastGpuSample = now;
@@ -325,7 +333,10 @@ public sealed partial class MainWindow
                         ShowGraphics(adapters, true);
                     else
                         foreach (var adapter in adapters)
-                            if (adapter.Usage >= 0 && gpuCharts.TryGetValue(adapter.Name, out var chart))
+                            if (
+                                adapter.Usage >= 0
+                                && gpuCharts.TryGetValue(adapter.Name, out var chart)
+                            )
                                 chart.Add(adapter.Usage);
                 }
                 else if (gpuCharts.Count == 0)
@@ -416,7 +427,9 @@ public sealed partial class MainWindow
                     budget.Text =
                         GameMemory.Resolve(store.Config.Settings).ToString("N0")
                         + " MB · "
-                        + Ui(store.Config.Settings.AutoMemory ? "Automatic [context 467]" : "Manual");
+                        + Ui(
+                            store.Config.Settings.AutoMemory ? "Automatic [context 467]" : "Manual"
+                        );
                     library.Text = UiFormat(
                         "{0} instances · {1} Java runtimes · {2} accounts",
                         store.Config.Instances.Count,
@@ -431,7 +444,8 @@ public sealed partial class MainWindow
                     );
                     var totalBytes = drive.TotalSize;
                     var freeBytes = drive.AvailableFreeSpace;
-                    var diskUsage = totalBytes > 0 ? 100.0 * (totalBytes - freeBytes) / totalBytes : 0;
+                    var diskUsage =
+                        totalBytes > 0 ? 100.0 * (totalBytes - freeBytes) / totalBytes : 0;
                     diskTrend.Add(diskUsage);
                     if (StatsVisible)
                     {
