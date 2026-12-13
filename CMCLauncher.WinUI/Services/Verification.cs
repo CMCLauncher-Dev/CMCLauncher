@@ -2147,10 +2147,10 @@ public sealed partial class MainWindow
             .OfType<NumberBox>()
             .Single(c => c.Header?.ToString() == "同时下载线程数");
         Check(
-            downloadThreads.Value == 16
+            downloadThreads.Value == 8
                 && downloadThreads.Minimum == 1
                 && downloadThreads.Maximum == 256,
-            "download concurrency defaults to 16 and is bounded to 1-256"
+            "download concurrency defaults to 8 and is bounded to 1-256"
         );
         downloadThreads.Value = 32;
         await Task.Delay(200);
@@ -2158,7 +2158,7 @@ public sealed partial class MainWindow
             new Store(store.Root).Config.Settings.DownloadThreads == 32,
             "download concurrency persists immediately"
         );
-        downloadThreads.Value = 16;
+        downloadThreads.Value = 8;
         await Task.Delay(150);
         Check(
             automaticMemory.IsOn && !manualMemory.IsEnabled,

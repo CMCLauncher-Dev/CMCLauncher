@@ -89,7 +89,7 @@ public sealed class SettingsPage : CMCPage
             Header = Ui("Download threads"),
             Value = LauncherCore.DownloadConcurrency(settings),
             Minimum = 1,
-            Maximum = 256,
+            Maximum = Settings.MaxDownloadThreads,
             SmallChange = 1,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
         };
@@ -873,7 +873,7 @@ public sealed class SettingsPage : CMCPage
         {
             if (double.IsNaN(downloadThreads.Value))
                 return;
-            var value = Math.Clamp((int)Math.Round(downloadThreads.Value), 1, 256);
+            var value = Math.Clamp((int)Math.Round(downloadThreads.Value), 1, Settings.MaxDownloadThreads);
             if (downloadThreads.Value != value)
                 downloadThreads.Value = value;
             settings.DownloadThreads = value;

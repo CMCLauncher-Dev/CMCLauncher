@@ -42,7 +42,7 @@ public sealed partial class LauncherCore : IDisposable
     const int DownloadBufferSize = 256 * 1024;
     const int ProgressIntervalMs = 500;
     static readonly SemaphoreSlim[] downloadGates = Enumerable
-        .Range(0, 128)
+        .Range(0, 4096)
         .Select(_ => new SemaphoreSlim(1, 1))
         .ToArray();
 
@@ -55,7 +55,7 @@ public sealed partial class LauncherCore : IDisposable
     /// <param name="settings">启动器设置。/ Launcher settings.</param>
     /// <returns>并发数。/ The concurrency count.</returns>
     public static int DownloadConcurrency(Settings settings) =>
-        Math.Clamp(settings.DownloadThreads, 1, 256);
+        Math.Clamp(settings.DownloadThreads, 1, Settings.MaxDownloadThreads);
 
     /// <summary>
     /// 并行下载 — 使用 Parallel.ForEachAsync 控制并发数
@@ -426,7 +426,7 @@ public sealed partial class LauncherCore : IDisposable
         {
             Proxy = proxy,
             UseProxy = useProxy,
-            MaxConnectionsPerServer = 256,
+            MaxConnectionsPerServer = HostPolicy.Maximum,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
         };
         handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, chain, errors) =>
