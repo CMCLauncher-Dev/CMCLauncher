@@ -262,38 +262,13 @@ public sealed partial class MainWindow
                 status.Text = Ui("Loading…");
                 try
                 {
-                    // Limit concurrent metadata resolutions to 4 to avoid saturating
-                    // the disk / CPU when there are hundreds of mods.
-                    using var gate = new SemaphoreSlim(4);
-                    var resolved = await Task.WhenAll(
-                        items.Select(async item =>
-                        {
-                            await gate.WaitAsync(token);
-                            try
-                            {
-                                // Resolve full metadata (name, version, loader, description, icon)
-                                // from the mod's JAR / file, using a cache to avoid re-parsing.
-                                var result = await ContentInspectionCache
-                                    .GetAsync(
-                                        ContentManager.Locate(root, kind, world, item.File),
-                                        kind,
-                                        item.Enabled,
-                                        session.Store.Root
-                                    )
-                                    .WaitAsync(token);
-                                return result.Item with { File = item.File };
-                            }
-                            catch (Exception ex) when (ex is IOException or InvalidDataException)
-                            {
-                                // If the file is locked or corrupt, fall back to the
-                                // basic item (file name only) rather than failing the whole filter.
-                                return item;
-                            }
-                            finally
-                            {
-                                gate.Release();
-                            }
-                        })
+                    // 筛选结果应保持原有的 Mod 顺序。
+                    // Filtered mods retain their original order.
+                    var resolved = await ContentInspectionCache.ResolveMods(
+                        root,
+                        items,
+                        session.Store.Root,
+                        token
                     );
 
                     // If the user navigated away or the request was cancelled, discard results.
@@ -307,6 +282,7 @@ public sealed partial class MainWindow
 
                     // Apply both the category filter and the text search query.
                     list.ItemsSource = resolved
+                        .Select(result => result.Item)
                         .Where(item =>
                             (
                                 filter == 0
@@ -483,8 +459,22 @@ public sealed partial class MainWindow
                         // Decode and display the icon if one was found in the archive.
                         if (resolved.Icon is { Length: > 0 })
                         {
-                            using var data = new MemoryStream(resolved.Icon);
-                            bitmap = global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(data, 80);
+                            // 图标仅属于当前行，离开页面后不再显示。
+                            // An icon belongs to the current row and must not appear after navigation.
+                            var decoded = await Task.Run(() =>
+                            {
+                                using var data = new MemoryStream(resolved.Icon);
+                                return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(
+                                    data,
+                                    80
+                                );
+                            });
+                            if (revision != lifetime || !row.IsAttachedToVisualTree())
+                            {
+                                decoded.Dispose();
+                                return;
+                            }
+                            bitmap = decoded;
                             icon.Source = bitmap;
                             icon.IsVisible = true;
                         }

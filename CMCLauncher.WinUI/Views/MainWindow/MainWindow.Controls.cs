@@ -115,7 +115,7 @@ public sealed partial class MainWindow
             IsEnabled = independent || task == null,
         };
         if (personalizeOnLoad)
-            button.Loaded += (_, _) => ApplyPersonalization();
+            button.Loaded += (_, _) => QueuePersonalization();
         if (primary)
         {
             button.Background = Brush(PrimaryColor);
@@ -270,21 +270,13 @@ public sealed partial class MainWindow
 
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], BitmapImage> decodedModIcons = new();
 
-    // 先用包内图标，再查项目图标缓存；读取或解码失败就显示占位图标。
-    async Task<UIElement> ContentIcon(
-        string file,
-        string? project = null,
-        byte[]? knownIcon = null,
-        bool inspected = false
-    )
+    // 内容缩略图优先使用包内图标，读取或解码失败时显示占位图。
+    // Thumbnails prefer embedded icons and fall back to a placeholder if reading or decoding fails.
+    async Task<UIElement> ContentIcon(string? project, byte[]? bytes)
     {
-        var bytes = knownIcon;
-        if (bytes == null && (!inspected || !string.IsNullOrEmpty(project)))
+        if (bytes == null && !string.IsNullOrEmpty(project))
             bytes = await Task.Run(() =>
         {
-            var embedded = inspected ? null : ContentManager.Icon(file);
-            if (embedded != null || string.IsNullOrEmpty(project))
-                return embedded;
             var iconRoot = Path.Combine(store.Library, "mod-icons");
             if (
                 !Directory.Exists(iconRoot)
@@ -320,7 +312,7 @@ public sealed partial class MainWindow
                 writer.DetachStream();
             }
             stream.Seek(0);
-            var bitmap = new BitmapImage();
+            var bitmap = new BitmapImage { DecodePixelWidth = 96 };
             await bitmap.SetSourceAsync(stream);
             return ModIconImage(decodedModIcons.GetValue(bytes, _ => bitmap));
         }

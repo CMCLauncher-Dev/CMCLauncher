@@ -633,6 +633,9 @@ try
         }
     }
     await InstallerDependencyTests.Run(Path.Combine(root, "installer-dependencies"));
+    // 性能回归测试使用独立的文件目录。
+    // Performance regression tests use a separate working directory.
+    await PerformanceRegressionTests.Run(Path.Combine(root, "performance"), Check);
     await DownloadRecoveryTests.Run(Path.Combine(root, "download-recovery"));
     await RuntimeArchiveTests.Run(root);
     await HomeCardLayoutTests.Run(root);

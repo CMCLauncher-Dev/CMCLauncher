@@ -1069,8 +1069,10 @@ public sealed partial class MainWindow
             )
                 NavigatePage(nextBody);
             else
+            {
                 pendingPageBody = nextBody;
-            DispatcherQueue.TryEnqueue(ApplyPersonalization);
+                QueuePersonalization();
+            }
             QueueTaskbarPreview();
         }
     }
@@ -1183,17 +1185,22 @@ public sealed partial class MainWindow
             AnimatePageTransition(outgoing, scrollOffset);
         }
         displayedPageRoute = route;
+        // 导航返回时，新页面的控件模板应已就绪。
+        // Control templates on the new page must be ready when navigation returns.
+        PageViewport.UpdateLayout();
+        QueuePersonalization();
         // The outer ScrollViewer survives navigation and otherwise retains the list's offset.
         // 外层 ScrollViewer 在导航后依然存在，否则会保留列表的偏移量。
-        PageViewport.UpdateLayout();
+        if (PageViewport.VerticalOffset == 0 && PageViewport.HorizontalOffset == 0)
+            return;
         PageViewport.ChangeView(0, 0, null, true);
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (!ReferenceEquals(body, PageBody))
-                return;
-            ApplyPersonalization();
-            PageViewport.UpdateLayout();
-            PageViewport.ChangeView(0, 0, null, true);
+            if (
+                ReferenceEquals(body, PageBody)
+                && (PageViewport.VerticalOffset != 0 || PageViewport.HorizontalOffset != 0)
+            )
+                PageViewport.ChangeView(0, 0, null, true);
         });
     }
 }

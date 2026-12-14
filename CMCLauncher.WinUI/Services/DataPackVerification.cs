@@ -106,6 +106,139 @@ public sealed partial class MainWindow
         }
     }
 
+    // 检查大型 Mod 列表的行选择以及启用和禁用操作。
+    // Check row selection and enable and disable actions in large mod lists.
+    async Task VerifyLargeMods(string directory)
+    {
+        var previousInstance = selected;
+        var instance = new Instance
+        {
+            Name = "Large mod fixture",
+            GameVersion = "1.21.1",
+            Loader = "fabric",
+        };
+        var game = store.GameDirectory(instance);
+        var mods = Path.Combine(game, "mods");
+        try
+        {
+            Directory.CreateDirectory(mods);
+            for (int i = 0; i < 500; i++)
+            {
+                using var zip = ZipFile.Open(
+                    Path.Combine(mods, $"test{i:D3}.jar"),
+                    ZipArchiveMode.Create
+                );
+                using var metadata = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
+                await metadata.WriteAsync($$"""{"id":"test{{i}}","name":"Test {{i}}","version":"1"}""");
+            }
+            selected = instance;
+            store.Config.Instances.Add(instance);
+        for (int round = 0; round < 4; round++)
+        {
+            page = "home";
+            await RenderAsync();
+            StopPageTransition();
+            await Task.Delay(150);
+            var start = GC.GetTotalAllocatedBytes(true);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            page = "mods";
+            await RenderAsync();
+            await contentLoad;
+            StopPageTransition();
+            PageSurface.UpdateLayout();
+            clock.Stop();
+            var allocated = GC.GetTotalAllocatedBytes(true) - start;
+            await Task.Delay(200);
+            var cards = Descendants(PageBody)
+                .OfType<ToggleButton>()
+                .Where(b =>
+                    b.Template
+                    == (ControlTemplate)Application.Current.Resources["ModCardSelectionTemplate"]
+                )
+                .ToArray();
+            File.AppendAllText(
+                Path.Combine(directory, "mods.csv"),
+                $"{round},{clock.Elapsed.TotalMilliseconds:F2},{allocated},{cards.Length},{PageViewport.ScrollableHeight}"
+                    + Environment.NewLine
+            );
+        }
+        ToggleButton[] Realized() =>
+            Descendants(PageBody)
+                .OfType<ToggleButton>()
+                .Where(b =>
+                    b.Template
+                    == (ControlTemplate)Application.Current.Resources["ModCardSelectionTemplate"]
+                )
+                .ToArray();
+        var first = Realized();
+        if (first.Length is 0 or >= 100)
+            throw new Exception($"Unexpected realized count: {first.Length}");
+        first[0].IsChecked = true;
+        var footer = (Border)ModSelectionFooter.Content;
+        var all = AppearanceElements(footer)
+            .OfType<Button>()
+            .Single(b => AutomationProperties.GetName(b) == Ui("Select all"));
+        (
+            (IInvokeProvider)new ButtonAutomationPeer(all).GetPattern(PatternInterface.Invoke)
+        ).Invoke();
+        await Task.Delay(100);
+        PageViewport.ChangeView(null, PageViewport.ScrollableHeight, null, true);
+        await Task.Delay(400);
+        var end = Realized();
+        if (end.Length == 0 || end.Any(b => b.IsChecked != true) || first.Intersect(end).Any())
+            throw new Exception("Off-screen selection did not survive scrolling.");
+        var filter = AppearanceElements(PageBody)
+            .OfType<ComboBox>()
+            .Single(combo => combo.Items.Contains(Ui("Has updates")));
+        filter.SelectedIndex = (int)ModStatusFilter.Disabled;
+        await Task.Delay(100);
+        if (ModSelectionFooter.Visibility != Visibility.Collapsed || Realized().Length != 0)
+            throw new Exception("Hidden cards retained selection.");
+        filter.SelectedIndex = (int)ModStatusFilter.All;
+        await Task.Delay(200);
+        if (Realized().Length == 0 || Realized().Any(b => b.IsChecked == true))
+            throw new Exception("Resetting the filter restored stale selection.");
+
+        var originalPage = PageBody;
+        var originalCount = taskButtons.Count;
+        async Task ToggleOne(string action, int disabled)
+        {
+            var button = Descendants(PageBody)
+                .OfType<Button>()
+                .First(b => AutomationProperties.GetName(b) == Ui(action));
+            (
+                (IInvokeProvider)
+                    new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)
+            ).Invoke();
+            await Task.Delay(250);
+            if (
+                !ReferenceEquals(originalPage, PageBody)
+                || taskButtons.Count != originalCount
+                || ContentManager
+                    .ListFiles(store.GameDirectory(instance), "mod")
+                    .Count(item => !item.Enabled) != disabled
+            )
+                throw new Exception(
+                    "Single mod toggle rebuilt the page or retained recycled buttons."
+                );
+        }
+            await ToggleOne("Disable", 1);
+            await ToggleOne("Enable", 0);
+        }
+        finally
+        {
+            modStatusFilter = ModStatusFilter.All;
+            store.Config.Instances.Remove(instance);
+            selected = previousInstance;
+            try
+            {
+                if (Directory.Exists(game))
+                    Directory.Delete(game, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     internal async Task VerifyDataPackUi(string directory)
     {
         void Check(bool value, string message)
@@ -116,6 +249,11 @@ public sealed partial class MainWindow
                 Path.Combine(directory, "passed.txt"),
                 message + Environment.NewLine
             );
+        }
+        if (Environment.GetEnvironmentVariable("CMC_VERIFY_LARGE_MODS") == "1")
+        {
+            await VerifyLargeMods(directory);
+            return;
         }
         await VerifyWindowClientFrame(Check, directory);
         var previousSidebarCollapsed = sidebarCollapsed;

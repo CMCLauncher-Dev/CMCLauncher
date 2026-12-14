@@ -837,6 +837,8 @@ public sealed class Store
     }
 
     // 先检查路径片段，再检查规范化后的边界；Windows 设备名和联接也不能当普通文件用。
+    static readonly char[] InvalidPathCharacters = Path.GetInvalidFileNameChars();
+
     public static string SafePath(string root, string relative)
     {
         var parts = relative.Replace('\\', '/').Split('/');
@@ -848,7 +850,7 @@ public sealed class Store
                 || p.Length == 0
                 || p.EndsWith('.')
                 || p.EndsWith(' ')
-                || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || p.IndexOfAny(InvalidPathCharacters) >= 0
                 || System.Text.RegularExpressions.Regex.IsMatch(
                     p,
                     @"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)",
@@ -857,11 +859,11 @@ public sealed class Store
             )
         )
             throw new Exception("文件路径不安全");
-        var full = Path.GetFullPath(Path.Combine(root, Path.Combine(parts)));
+        var fullRoot = Path.GetFullPath(root);
+        var full = Path.GetFullPath(Path.Combine(fullRoot, Path.Combine(parts)));
         if (
             !full.StartsWith(
-                Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar)
-                    + Path.DirectorySeparatorChar,
+                fullRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
                 StringComparison.OrdinalIgnoreCase
             )
         )
@@ -869,14 +871,19 @@ public sealed class Store
         // 拒绝读写路径中的目录联接和符号链接。
         for (
             var cursor = full;
-            cursor != null && cursor.Length >= Path.GetFullPath(root).Length;
+            cursor != null && cursor.Length >= fullRoot.Length;
             cursor = Path.GetDirectoryName(cursor)
         )
+        {
+            // 路径中的每一级都必须通过安全检查，包括目录联接点。
+            // Every path component must pass validation, including directory junctions.
+            var attributes = new FileInfo(cursor).Attributes;
             if (
-                (File.Exists(cursor) || System.IO.Directory.Exists(cursor))
-                && File.GetAttributes(cursor).HasFlag(FileAttributes.ReparsePoint)
+                attributes != (FileAttributes)(-1)
+                && (attributes & FileAttributes.ReparsePoint) != 0
             )
                 throw new Exception("内容路径包含符号链接或目录联接");
+        }
         return full;
     }
 }
