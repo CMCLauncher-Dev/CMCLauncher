@@ -420,7 +420,7 @@ internal static class Program
             origin.Stop();
         }
         Check(
-            new Settings().DownloadThreads == 16
+            new Settings().DownloadThreads == 8
                 && LauncherCore.DownloadConcurrency(new Settings { DownloadThreads = 0 }) == 1
                 && LauncherCore.DownloadConcurrency(new Settings { DownloadThreads = 999 }) == 256,
             "download concurrency defaults and clamps to valid bounds"

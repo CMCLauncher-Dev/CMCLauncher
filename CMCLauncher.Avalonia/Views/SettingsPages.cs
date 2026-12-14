@@ -201,7 +201,7 @@ public sealed partial class MainWindow
         };
         memory.ValueChanged += (_, _) => RefreshMemory();
         RefreshMemory();
-        var threads = Number(settings.DownloadThreads, 1, 256);
+        var threads = Number(LauncherCore.DownloadConcurrency(settings), 1, Settings.MaxDownloadThreads);
         var source = Choice(
             new[] { "mirror", "auto", "official" },
             settings.EffectiveGameDownloadSource
@@ -335,7 +335,7 @@ public sealed partial class MainWindow
                     _ = NetworkProxy.Address(address.Text ?? "");
                 settings.MemoryMb = (int)Math.Round(memory.Value);
                 settings.AutoMemory = autoMemory.IsChecked == true;
-                settings.DownloadThreads = (int)(threads.Value ?? 16);
+                settings.DownloadThreads = (int)(threads.Value ?? Settings.DefaultDownloadThreads);
                 settings.GameDownloadSource = source.SelectedItem?.ToString() ?? "official";
                 if (applyNetwork)
                 {

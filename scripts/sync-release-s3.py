@@ -7,7 +7,7 @@ import boto3
 
 
 def channel(name):
-    match = re.fullmatch(r"CMCLauncher-\d+\.\d+\.\d+(-beta(?:[.-]\d+)?)?-win-x64\.zip", name)
+    match = re.fullmatch(r"CMCLauncher-\d+\.\d+\.\d+(-beta(?:[.-]?\d+)?)?-win-x64\.zip", name)
     return ("beta" if match[1] else "release") if match else None
 
 

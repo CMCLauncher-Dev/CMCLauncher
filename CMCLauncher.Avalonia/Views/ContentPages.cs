@@ -356,6 +356,11 @@ public sealed partial class MainWindow
         list.ItemTemplate = new FuncDataTemplate<ContentItem>(
             (item, _) =>
             {
+                // Avalonia 回收离屏行时会清空内容，此时无需创建卡片。
+                // Avalonia clears the content when recycling an off-screen row.
+                if (item is null)
+                    return null;
+
                 var path = ContentManager.Locate(root, kind, world, item.File);
 
                 // Title: mod / pack name (bold, single line, ellipsis overflow).

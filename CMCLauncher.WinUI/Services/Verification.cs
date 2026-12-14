@@ -1470,14 +1470,15 @@ public sealed partial class MainWindow
         UpdateTaskCount(12);
         TaskCountBadge.UpdateLayout();
         Check(
-            TaskCountText.Text == "12" && TaskCountBadge.ActualWidth >= 22,
+            TaskCountText.Text == "12" && TaskCountBadge.ActualHeight == 16
+                && TaskCountBadge.ActualWidth >= TaskCountText.ActualWidth + 6,
             "task badge renders two digit text"
         );
         UpdateTaskCount(123);
         TaskCountBadge.UpdateLayout();
         Check(
             TaskCountText.Text == "123"
-                && TaskCountBadge.ActualWidth >= TaskCountText.ActualWidth + 10,
+                && TaskCountBadge.ActualWidth >= TaskCountText.ActualWidth + 6,
             "task badge expands to fit three digits"
         );
         UpdateTaskCount(0);
@@ -2147,10 +2148,10 @@ public sealed partial class MainWindow
             .OfType<NumberBox>()
             .Single(c => c.Header?.ToString() == "同时下载线程数");
         Check(
-            downloadThreads.Value == 16
+            downloadThreads.Value == 8
                 && downloadThreads.Minimum == 1
                 && downloadThreads.Maximum == 256,
-            "download concurrency defaults to 16 and is bounded to 1-256"
+            "download concurrency defaults to 8 and is bounded to 1-256"
         );
         downloadThreads.Value = 32;
         await Task.Delay(200);
@@ -2158,7 +2159,7 @@ public sealed partial class MainWindow
             new Store(store.Root).Config.Settings.DownloadThreads == 32,
             "download concurrency persists immediately"
         );
-        downloadThreads.Value = 16;
+        downloadThreads.Value = 8;
         await Task.Delay(150);
         Check(
             automaticMemory.IsOn && !manualMemory.IsEnabled,

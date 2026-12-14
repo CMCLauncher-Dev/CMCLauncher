@@ -391,17 +391,17 @@
                       <Border
                         x:Name="TaskCountBadge"
                         Grid.Column="2"
-                        MinWidth="22"
-                        Height="22"
-                        Padding="5,0"
-                        CornerRadius="11"
+                        MinWidth="16"
+                        Height="16"
+                        Padding="3,0"
+                        CornerRadius="8"
                         Visibility="Collapsed"
                         VerticalAlignment="Center"
                       >
                         <TextBlock
                           x:Name="TaskCountText"
                           FontFamily="Segoe UI"
-                          FontSize="12"
+                          FontSize="10"
                           FontWeight="SemiBold"
                           HorizontalAlignment="Center"
                           VerticalAlignment="Center"

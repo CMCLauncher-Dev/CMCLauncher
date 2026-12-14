@@ -9,6 +9,7 @@
 // ============================================================================
 
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -70,6 +71,166 @@ public sealed partial class LauncherCore
     // 当前下载批次的并发控制器；AsyncLocal 保证每个调用链持有独立的批次实例。
     // The current download batch concurrency controller; AsyncLocal ensures each call chain holds its own batch.
     readonly AsyncLocal<DownloadBatch?> downloadBatch = new();
+
+    // 同一进程中的所有核心实例和下载批次共享主机配额。
+    // All core instances and batches in this process share the per-host budget.
+    static readonly ConcurrentDictionary<string, DownloadHost> DownloadHosts = new(StringComparer.OrdinalIgnoreCase);
+
+    internal sealed class HostPolicy
+    {
+        public const int Maximum = 16;
+        public int Limit { get; private set; } = 4;
+        public DateTimeOffset NextRequest { get; private set; }
+        DateTimeOffset recoverUntil, lastGrowth, lastSuccess;
+        int successes;
+        // 小文件可能瞬间完成，因此滑动窗口按请求计数，每个分片各占一次。
+        // Small files can finish almost instantly. Count each range in the rolling window.
+        const int Burst = 4;
+        static readonly TimeSpan Window = TimeSpan.FromMilliseconds(125);
+        readonly Queue<DateTimeOffset> starts = new(Burst);
+
+        public DateTimeOffset ReadyAt(DateTimeOffset now)
+        {
+            while (starts.TryPeek(out var start) && now - start >= Window)
+                starts.Dequeue();
+            if (starts.Count == Burst && starts.Peek() + Window > NextRequest)
+                return starts.Peek() + Window;
+            return NextRequest;
+        }
+
+        public int Reserve(int requested, DateTimeOffset now)
+        {
+            if (ReadyAt(now) > now)
+                return 0;
+            if (now < recoverUntil)
+            {
+                NextRequest = now.AddSeconds(1);
+                requested = 1;
+            }
+            if (now - lastSuccess > TimeSpan.FromMinutes(1))
+            {
+                Limit = Math.Min(Limit, 4);
+                successes = 0;
+                lastGrowth = now;
+            }
+            var count = Math.Min(Burst - starts.Count, Math.Min(requested, Limit));
+            for (int i = 0; i < count; i++)
+                starts.Enqueue(now);
+            return count;
+        }
+
+        // 只有连续成功次数和等待时间都达标时，才增加一个并发名额。
+        // Raise the limit by one only after both the success threshold and the growth interval are met.
+        public void Complete(bool success, DateTimeOffset now)
+        {
+            if (!success || now < recoverUntil)
+            {
+                successes = 0;
+                lastGrowth = now;
+                return;
+            }
+            lastSuccess = now;
+            if (Limit < Maximum && ++successes >= 2 * Limit && now - lastGrowth >= TimeSpan.FromSeconds(2))
+            {
+                Limit++;
+                successes = 0;
+                lastGrowth = now;
+            }
+        }
+
+        // 限流时降至单路，后续响应只能延长冷却期。恢复后的前十秒每秒放行一次。
+        // Drop to one slot and never shorten a cooldown. Admit one request per second for the first ten seconds of recovery.
+        public void Throttle(TimeSpan delay, DateTimeOffset now)
+        {
+            Limit = 1;
+            successes = 0;
+            var until = delay >= DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue : now + delay;
+            if (until > NextRequest)
+                NextRequest = until;
+            recoverUntil = NextRequest > DateTimeOffset.MaxValue.AddSeconds(-10)
+                ? DateTimeOffset.MaxValue : NextRequest.AddSeconds(10);
+            lastGrowth = recoverUntil;
+        }
+    }
+
+    sealed class DownloadHost
+    {
+        // 同时预留全局和主机名额，等待主机冷却时不占用全局名额。
+        // Reserve both budgets atomically. A cooling host never occupies global slots.
+        static readonly object Gate = new();
+        static TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        static int globalActive;
+        readonly HostPolicy policy = new();
+        Task wake = Task.CompletedTask;
+        int active;
+
+        public async Task<int> Enter(int requested, Settings settings, CancellationToken ct)
+        {
+            while (true)
+            {
+                Task wait;
+                lock (Gate)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var now = DateTimeOffset.UtcNow;
+                    var delay = policy.ReadyAt(now) - now;
+                    var free = DownloadConcurrency(settings) - globalActive;
+                    if (free <= 0 || active >= policy.Limit)
+                        wait = changed.Task;
+                    else if (delay > TimeSpan.Zero)
+                    {
+                        // 同一主机的等待者共用一个计时器，各自仍可独立取消。
+                        // Share one timer across all waiters. Each caller can still cancel independently.
+                        if (wake.IsCompleted)
+                            wake = Task.Delay(delay > TimeSpan.FromMinutes(1) ? TimeSpan.FromMinutes(1)
+                                : TimeSpan.FromMilliseconds(Math.Ceiling(delay.TotalMilliseconds)));
+                        wait = wake;
+                    }
+                    else
+                    {
+                        var reserved = policy.Reserve(active == 0 ? Math.Min(free, requested) : 1, now);
+                        active += reserved;
+                        globalActive += reserved;
+                        return reserved;
+                    }
+                }
+                await wait.WaitAsync(ct);
+            }
+        }
+
+        public void Leave(int reserved, bool success)
+        {
+            lock (Gate)
+            {
+                active -= reserved;
+                globalActive -= reserved;
+                policy.Complete(success, DateTimeOffset.UtcNow);
+                changed.TrySetResult();
+                changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        public void CheckSegment()
+        {
+            lock (Gate)
+                if (DateTimeOffset.UtcNow < policy.NextRequest)
+                    throw new InvalidDownloadRangeException();
+        }
+
+        public void Observe(HttpResponseMessage response, int attempt)
+        {
+            if (response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable))
+                return;
+            var retry = response.Headers.RetryAfter;
+            var now = DateTimeOffset.UtcNow;
+            var minimum = TimeSpan.FromSeconds((response.StatusCode == HttpStatusCode.TooManyRequests ? 5 : 1) << attempt);
+            var delay = retry?.Delta ?? (retry?.Date - now) ?? minimum;
+            if (delay < minimum)
+                delay = minimum;
+            lock (Gate)
+                policy.Throttle(delay, now);
+        }
+    }
 
     // 下载并发批次：限制同时进行的下载数量，并在连续失败时自动降低并发。
     // Download concurrency batch: limits simultaneous downloads and automatically reduces
@@ -296,6 +457,9 @@ public sealed partial class LauncherCore
                 var endpoint = sources[sourceIndex];
                 if (batch != null)
                     await batch.Enter(large, ct);
+                var host = DownloadHosts.GetOrAdd(endpoint.IdnHost, static _ => new DownloadHost());
+                var parts = 0;
+                var completed = false;
                 try
                 {
                     // 断点续传偏移量；无哈希且源/ETag 变化时从头开始。
@@ -306,10 +470,20 @@ public sealed partial class LauncherCore
                             : 0;
                     if (!hasHash && (partialSource != endpoint || partialTag == null))
                         offset = 0;
+                    // 批量下载已并发处理多个文件，仅对可校验的独立下载进行分片。
+                    // Batches already download files in parallel. Split only standalone downloads with a known size and hash.
+                    const int minPartSize = 8 * 1024 * 1024;
+                    var requested = batch == null && attempt == 0 && hasHash && size >= 2 * minPartSize
+                        ? (int)Math.Min(Math.Min(3, DownloadConcurrency(store.Config.Settings)), size.Value / minPartSize)
+                        : 1;
+                    parts = await host.Enter(requested, store.Config.Settings, ct);
+                    var partSize = size.GetValueOrDefault() / parts;
                     using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
                     request.Options.Set(ExplicitDownloadSource, true);
                     request.Headers.AcceptEncoding.ParseAdd("identity");
-                    if (offset > 0)
+                    if (parts > 1)
+                        request.Headers.Range = new RangeHeaderValue(0, partSize - 1);
+                    else if (offset > 0)
                     {
                         request.Headers.Range = new RangeHeaderValue(offset, null);
                         if (partialSource == endpoint && partialTag != null)
@@ -319,16 +493,20 @@ public sealed partial class LauncherCore
                     // 响应头超时：镜像源 15s、自动策略 5s、其余 30s，避免慢源长时间阻塞。
                     // Response header timeout: 15s for mirrors, 5s for auto policy, 30s otherwise,
                     // to avoid slow sources blocking for a long time.
-                    using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    headerTimeout.CancelAfter(TimeSpan.FromSeconds(
-                        endpoint == mirror && mirror != official ? 15 : policy == "auto" ? 5 : 30));
                     // 发送请求；将底层 IO 异常与超时统一包装为可重试的中断异常。
                     // Sends the request; wraps low-level IO errors and timeouts into retryable interruption exceptions.
-                    async Task<HttpResponseMessage> Send()
+                    async Task<HttpResponseMessage> Send(HttpRequestMessage message, CancellationToken token)
                     {
+                        if (parts > 1)
+                            host.CheckSegment();
+                        using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        headerTimeout.CancelAfter(TimeSpan.FromSeconds(
+                            endpoint == mirror && mirror != official ? 15 : policy == "auto" ? 5 : 30));
                         try
                         {
-                            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token);
+                            var result = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token);
+                            host.Observe(result, attempt);
+                            return result;
                         }
                         catch (IOException ex)
                         {
@@ -340,8 +518,9 @@ public sealed partial class LauncherCore
                             throw new InterruptedDownloadException(ex);
                         }
                     }
-                    using var response = await Send();
-                    if (offset > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                    using var response = await Send(request, ct);
+                    if ((parts > 1 && RangeRejected(response))
+                        || (offset > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable))
                         throw new InvalidDownloadRangeException();
                     response.EnsureSuccessStatusCode();
                     var headers = response.Content.Headers;
@@ -350,7 +529,10 @@ public sealed partial class LauncherCore
                     // 防止服务器返回错误范围导致文件损坏。
                     // Strictly validates 206 partial responses: the range must match the requested offset,
                     // the known total length and the ETag, preventing corrupted files from wrong ranges.
-                    if (response.StatusCode == HttpStatusCode.PartialContent)
+                    var segmented = parts > 1 && response.StatusCode == HttpStatusCode.PartialContent;
+                    if (segmented)
+                        total = size;
+                    else if (response.StatusCode == HttpStatusCode.PartialContent)
                     {
                         var range = headers.ContentRange;
                         if (offset == 0 || range is not { Unit: "bytes", Length: long length, To: long end }
@@ -372,25 +554,45 @@ public sealed partial class LauncherCore
                         : offset > 0 && partialSource == endpoint ? partialTag : null;
                     partialSource = endpoint;
                     partialTotal = responseTotal;
-                    // 断点续传、元数据、依赖库和可执行文件仍需校验完整的磁盘文件。
-                    // Resumed downloads, metadata, libraries and executables still require full on-disk verification.
+                    // 断点续传、分片下载、元数据、依赖库和可执行文件仍需校验完整的磁盘文件。
+                    // Resumed or segmented downloads, metadata, libraries and executables still require full on-disk verification.
                     using var streamed =
-                        offset == 0
+                        !segmented
+                        && offset == 0
                         && hasHash
                         && algorithm == "sha1"
                         && validate == null
                         && official.Host == "resources.download.minecraft.net"
                             ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1)
                             : null;
-                    await CopyDownload(
-                        response.Content,
-                        temp,
-                        offset,
-                        responseTotal,
-                        large ? batch : null,
-                        streamed,
-                        ct
-                    );
+                    if (segmented)
+                    {
+                        try
+                        {
+                            await DownloadParts(endpoint, response, temp, size!.Value, parts, Send, ct);
+                            if (!await Valid(new FileInfo(temp), existing: false))
+                                throw new InvalidDownloadRangeException();
+                        }
+                        catch
+                        {
+                            // 分片写入失败后文件中可能存在空洞，不能根据文件长度续传。
+                            // A failed segmented download may contain gaps. Never resume it from the file length.
+                            File.Delete(temp);
+                            throw;
+                        }
+                    }
+                    else
+                    {
+                        await CopyDownload(
+                            response.Content,
+                            temp,
+                            offset,
+                            responseTotal,
+                            ct,
+                            largeBatch: large ? batch : null,
+                            streamed: streamed
+                        );
+                    }
                     var partInfo = new FileInfo(temp);
                     var actual = partInfo.Length;
                     if (responseTotal.HasValue && actual < responseTotal.Value)
@@ -398,11 +600,14 @@ public sealed partial class LauncherCore
                     if (
                         (responseTotal.HasValue && actual != responseTotal.Value)
                         || (
-                            streamed != null
-                                ? !Convert
-                                    .ToHexString(streamed.GetHashAndReset())
-                                    .Equals(hash, StringComparison.OrdinalIgnoreCase)
-                                : !await Valid(partInfo, existing: false)
+                            !segmented
+                            && (
+                                streamed != null
+                                    ? !Convert
+                                        .ToHexString(streamed.GetHashAndReset())
+                                        .Equals(hash, StringComparison.OrdinalIgnoreCase)
+                                    : !await Valid(partInfo, existing: false)
+                            )
                         )
                     )
                         throw new InvalidDataException("文件大小、哈希或内容校验失败");
@@ -410,6 +615,7 @@ public sealed partial class LauncherCore
                     // 校验通过后原子替换目标文件。
                     // Atomically replaces the target file after validation passes.
                     File.Move(temp, target, true);
+                    completed = true;
                     // 发布后的文件须保留校验时的时间戳。
                     // The published file must retain the timestamp recorded during verification.
                     assets?.Remember(partInfo, hash!, Path.GetFullPath(target));
@@ -452,6 +658,8 @@ public sealed partial class LauncherCore
                 }
                 finally
                 {
+                    if (parts > 0)
+                        host.Leave(parts, completed);
                     batch?.Leave(large);
                 }
                 await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct);
@@ -466,6 +674,63 @@ public sealed partial class LauncherCore
         }
     }
 
+    static bool RangeRejected(HttpResponseMessage response) =>
+        response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden
+            or HttpStatusCode.RequestedRangeNotSatisfiable;
+
+    // 首个响应已包含第一片。其余分片校验范围后按偏移写入同一临时文件。
+    // Reuse the first response for part zero. Validate each remaining range before writing at its offset in the shared temporary file.
+    async Task DownloadParts(Uri endpoint, HttpResponseMessage first, string temp, long size, int parts,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, CancellationToken ct)
+    {
+        var stride = size / parts;
+        long received = 0;
+        void Report(long bytes)
+        {
+            var done = Interlocked.Add(ref received, bytes);
+            DownloadBytes?.Invoke(bytes);
+            DownloadProgress?.Invoke(Math.Min(99, 100.0 * done / size));
+        }
+
+        void CheckRange(HttpResponseMessage response, long start, long end)
+        {
+            var headers = response.Content.Headers;
+            if (response.StatusCode != HttpStatusCode.PartialContent
+                || headers.ContentRange is not { Unit: "bytes" } range
+                || range.From != start || range.To != end || range.Length != size
+                || (headers.ContentLength is long count && count != end - start + 1))
+                throw new InvalidDownloadRangeException();
+        }
+
+        CheckRange(first, 0, stride - 1);
+        await using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            1, FileOptions.Asynchronous | FileOptions.RandomAccess);
+        await Parallel.ForEachAsync(Enumerable.Range(0, parts),
+            new ParallelOptions { MaxDegreeOfParallelism = parts, CancellationToken = ct },
+            async (index, token) =>
+            {
+                var start = index * stride;
+                var end = index == parts - 1 ? size - 1 : start + stride - 1;
+                if (index == 0)
+                {
+                    await CopyDownload(first.Content, temp, start, end + 1, token, output, Report);
+                    return;
+                }
+                using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+                request.Options.Set(ExplicitDownloadSource, true);
+                request.Headers.AcceptEncoding.ParseAdd("identity");
+                request.Headers.Range = new RangeHeaderValue(start, end);
+                if (first.Headers.ETag is { IsWeak: false } tag)
+                    request.Headers.IfRange = new RangeConditionHeaderValue(tag);
+                using var response = await send(request, token);
+                if (RangeRejected(response))
+                    throw new InvalidDownloadRangeException();
+                response.EnsureSuccessStatusCode();
+                CheckRange(response, start, end);
+                await CopyDownload(response.Content, temp, start, end + 1, token, output, Report);
+            });
+    }
+
     // 将响应流拷贝到临时文件：支持追加（断点续传）、30 秒空闲超时检测、
     // 按时间间隔上报进度与字节数。
     // Copies the response stream to the temp file: supports appending (resume), a 30-second
@@ -475,26 +740,33 @@ public sealed partial class LauncherCore
         string temp,
         long offset,
         long? total,
-        DownloadBatch? largeBatch,
-        IncrementalHash? streamed,
-        CancellationToken ct
+        CancellationToken ct,
+        FileStream? shared = null,
+        Action<long>? report = null,
+        DownloadBatch? largeBatch = null,
+        IncrementalHash? streamed = null
     )
     {
-        await using var output = new FileStream(
-            temp,
-            offset == 0 ? FileMode.Create : FileMode.Append,
-            FileAccess.Write,
-            FileShare.None,
-            total is > 0 and <= 65536 ? 1 : 65536,
-            FileOptions.Asynchronous | FileOptions.SequentialScan
-        );
+        // 小文件（<= 64 KB）直接由下方池化 64 KB 缓冲区写入，FileStream 缓冲设为 1 避免额外分配。
+        // Small files (<= 64 KB) are written from the pooled 64 KB buffer below, so use bufferSize 1 to avoid extra FileStream buffering.
+        await using var output = shared != null
+            ? null
+            : new FileStream(
+                temp,
+                offset == 0 ? FileMode.Create : FileMode.Append,
+                FileAccess.Write,
+                FileShare.None,
+                total is > 0 and <= 65536 ? 1 : 65536,
+                FileOptions.Asynchronous | FileOptions.SequentialScan
+            );
         Stream body;
         try { body = await content.ReadAsStreamAsync(ct); }
         catch (IOException ex) { throw new InterruptedDownloadException(ex); }
         await using var input = body;
         var clock = Stopwatch.StartNew();
         using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        DownloadProgress?.Invoke(total > 0 ? 100.0 * offset / total.Value : null);
+        if (shared == null)
+            DownloadProgress?.Invoke(total > 0 ? 100.0 * offset / total.Value : null);
         using var owner = MemoryPool<byte>.Shared.Rent(
             total is > 0 and <= 65536 ? 65536 : DownloadBufferSize
         );
@@ -522,23 +794,38 @@ public sealed partial class LauncherCore
             length += count;
             if (total.HasValue && length > total.Value)
                 throw new InvalidDataException("文件大小校验失败");
-            await output.WriteAsync(buffer[..count], ct);
+            if (shared != null)
+                await RandomAccess.WriteAsync(shared.SafeFileHandle, buffer[..count], length - count, ct);
+            else
+                await output!.WriteAsync(buffer[..count], ct);
             streamed?.AppendData(buffer.Span[..count]);
             pending += count;
             // 按固定时间间隔上报进度（上限 99%，完成后由调用方上报 100%）。
             // Reports progress at a fixed interval (capped at 99%; the caller reports 100% on completion).
             if (clock.ElapsedMilliseconds < ProgressIntervalMs)
                 continue;
-            DownloadProgress?.Invoke(total > 0 ? Math.Min(99, 100.0 * length / total.Value) : null);
-            largeBatch?.RecordLargeBytes(pending, Environment.TickCount64);
-            DownloadBytes?.Invoke(pending);
+            if (report != null)
+                report(pending);
+            else
+            {
+                DownloadProgress?.Invoke(total > 0 ? Math.Min(99, 100.0 * length / total.Value) : null);
+                largeBatch?.RecordLargeBytes(pending, Environment.TickCount64);
+                DownloadBytes?.Invoke(pending);
+            }
             pending = 0;
             clock.Restart();
         }
+        if (shared != null && length != total)
+            throw new InvalidDownloadRangeException();
         if (pending > 0)
         {
-            largeBatch?.RecordLargeBytes(pending, Environment.TickCount64);
-            DownloadBytes?.Invoke(pending);
+            if (report != null)
+                report(pending);
+            else
+            {
+                largeBatch?.RecordLargeBytes(pending, Environment.TickCount64);
+                DownloadBytes?.Invoke(pending);
+            }
         }
     }
 }

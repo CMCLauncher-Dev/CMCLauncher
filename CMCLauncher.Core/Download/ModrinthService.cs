@@ -690,21 +690,30 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
             ?? throw new IOException($"Modrinth 版本「{version.S("name", version.S("id", "未知版本"))}」未提供可下载的文件。");
     }
 
-    async Task DownloadFile(JsonNode file, string target, CancellationToken ct)
+    internal async Task DownloadFile(JsonNode file, string target, CancellationToken ct)
     {
         var hashes = file["hashes"];
         var sha512 = hashes.S("sha512");
         var hash = sha512.Length > 0 ? sha512 : hashes.S("sha1");
         if (hash.Length == 0)
             throw new Exception("文件缺少哈希校验值");
-        await core.Download(
-            file.S("url"),
-            target,
-            hash,
-            sha512.Length > 0 ? "sha512" : "sha1",
-            file["size"]?.GetValue<long>(),
-            ct
-        );
+        var url = file.S("url");
+        Task Fetch(string address) => core.Download(address, target, hash,
+            sha512.Length > 0 ? "sha512" : "sha1", file["size"]?.GetValue<long>(), ct);
+        try
+        {
+            await Fetch(url);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound
+            && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && uri.Scheme == "https" && uri.IdnHost == "edge.forgecdn.net" && uri.IsDefaultPort
+            && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
+            && uri.AbsolutePath.StartsWith("/files/", StringComparison.Ordinal))
+        {
+            // 旧整合包清单中的 edge 地址可能已失效。切换主机时仍按原清单校验哈希和大小。
+            // Older pack manifests contain stale edge URLs. Keep the manifest hash and size.
+            await Fetch(new UriBuilder(uri) { Host = "mediafilez.forgecdn.net" }.Uri.AbsoluteUri);
+        }
     }
 
     // 安装资源包/数据包/光影到实例，先校验兼容性和前置条件再下载导入。
@@ -1244,7 +1253,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
                     }
                 }
                 if (failure != null)
-                    throw failure;
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
             },
             ct
         );

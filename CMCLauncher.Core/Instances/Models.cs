@@ -67,7 +67,11 @@ public sealed class Settings
     public List<JavaInstallation> JavaInstallations { get; set; } = [];
     public List<string> IgnoredJavaPaths { get; set; } = [];
     public int MemoryMb { get; set; } = 4096;
-    public int DownloadThreads { get; set; } = 16;
+    // 下载线程设置限制所有文件和分片的并发总数。
+    // The download setting caps concurrent requests across files and ranges.
+    public const int DefaultDownloadThreads = 8;
+    public const int MaxDownloadThreads = 256;
+    public int DownloadThreads { get; set; } = DefaultDownloadThreads;
 
     // JSON 中的值会覆盖此地区默认值，包括显式关闭的情况。
     public bool UseBmclApi { get; set; } = MicrosoftAuth.IsMainlandMachine;

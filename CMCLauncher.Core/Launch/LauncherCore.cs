@@ -42,7 +42,7 @@ public sealed partial class LauncherCore : IDisposable
     const int DownloadBufferSize = 256 * 1024;
     const int ProgressIntervalMs = 500;
     static readonly SemaphoreSlim[] downloadGates = Enumerable
-        .Range(0, 128)
+        .Range(0, 4096)
         .Select(_ => new SemaphoreSlim(1, 1))
         .ToArray();
 
@@ -55,7 +55,7 @@ public sealed partial class LauncherCore : IDisposable
     /// <param name="settings">启动器设置。/ Launcher settings.</param>
     /// <returns>并发数。/ The concurrency count.</returns>
     public static int DownloadConcurrency(Settings settings) =>
-        Math.Clamp(settings.DownloadThreads, 1, 256);
+        Math.Clamp(settings.DownloadThreads, 1, Settings.MaxDownloadThreads);
 
     /// <summary>
     /// 并行下载 — 使用 Parallel.ForEachAsync 控制并发数
@@ -312,6 +312,9 @@ public sealed partial class LauncherCore : IDisposable
         readonly HttpMessageInvoker direct = new(
             CreateTransportHandler(null, false, ignoreSslErrors, blocked)
         );
+#if NET6_0
+        readonly LegacyPackTransport legacy = new(blocked);
+#endif
         readonly SemaphoreSlim probeLock = new(1, 1);
         readonly Dictionary<string, (bool Reachable, DateTime Expires)> proxyReachability = new(
             StringComparer.OrdinalIgnoreCase
@@ -326,7 +329,17 @@ public sealed partial class LauncherCore : IDisposable
             var target = request.RequestUri!;
             var endpoint = proxy.IsBypassed(target) ? null : proxy.GetProxy(target);
             if (endpoint == null || endpoint == target)
+            {
+#if NET6_0
+                // 只对旧版 Windows 的直连下载启用兼容处理，保留原有代理路径。
+                // Use the legacy fallback only for direct downloads on older Windows. Keep proxied requests on their existing route.
+                if (OperatingSystem.IsWindows() && !OperatingSystem.IsWindowsVersionAtLeast(10)
+                    && request.Options.TryGetValue(ExplicitDownloadSource, out var download) && download
+                    && LegacyPackTransport.Supports(target))
+                    return await legacy.SendAsync(direct, request, ct);
+#endif
                 return await direct.SendAsync(request, ct);
+            }
             bool reachable;
             var key = endpoint!.AbsoluteUri;
             await probeLock.WaitAsync(ct);
@@ -397,6 +410,9 @@ public sealed partial class LauncherCore : IDisposable
             {
                 proxied.Dispose();
                 direct.Dispose();
+#if NET6_0
+                legacy.Dispose();
+#endif
                 probeLock.Dispose();
             }
             base.Dispose(disposing);
@@ -426,7 +442,7 @@ public sealed partial class LauncherCore : IDisposable
         {
             Proxy = proxy,
             UseProxy = useProxy,
-            MaxConnectionsPerServer = 256,
+            MaxConnectionsPerServer = HostPolicy.Maximum,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
         };
         handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, chain, errors) =>
