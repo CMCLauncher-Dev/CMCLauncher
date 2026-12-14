@@ -158,6 +158,21 @@ static class PerformanceRegressionTests
             ct
         );
         check(loaded != null && loaded.SequenceEqual(data), "visible disabled mod loads its icon");
+        // 延迟提取的元数据（DeferredIcon = true）即使在图标 sidecar 被删后仍能从源文件恢复。
+        // Deferred metadata entries (DeferredIcon = true) still recover icons from the source archive if the sidecar is missing.
+        foreach (var sidecar in Directory.EnumerateFiles(store.Root, "*.icon", SearchOption.AllDirectories))
+            File.Delete(sidecar);
+        ContentInspectionCache.ClearMemory();
+        var recovered = await ContentInspectionCache.GetAsync(
+            Path.Combine(disabled.FullName, "held.jar"),
+            "mod",
+            false,
+            store.Root
+        );
+        check(
+            recovered.Icon != null && recovered.Icon.SequenceEqual(data),
+            "deferred metadata entry recovers missing icon sidecar from source archive"
+        );
         ContentInspectionCache.ClearIcons();
         var iconChunk = new byte[ContentInspectionCache.IconBudget / 2];
         ContentInspectionCache.RememberIcon("hot", iconChunk);

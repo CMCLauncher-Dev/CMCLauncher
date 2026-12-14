@@ -1191,7 +1191,7 @@ public sealed partial class MainWindow
         QueuePersonalization();
         // The outer ScrollViewer survives navigation and otherwise retains the list's offset.
         // 外层 ScrollViewer 在导航后依然存在，否则会保留列表的偏移量。
-        if (scrollOffset == 0 && PageViewport.HorizontalOffset == 0)
+        if (PageViewport.VerticalOffset == 0 && PageViewport.HorizontalOffset == 0)
             return;
         PageViewport.ChangeView(0, 0, null, true);
         DispatcherQueue.TryEnqueue(() =>

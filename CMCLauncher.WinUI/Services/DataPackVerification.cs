@@ -110,25 +110,29 @@ public sealed partial class MainWindow
     // Check row selection and enable and disable actions in large mod lists.
     async Task VerifyLargeMods(string directory)
     {
+        var previousInstance = selected;
         var instance = new Instance
         {
             Name = "Large mod fixture",
             GameVersion = "1.21.1",
             Loader = "fabric",
         };
-        var mods = Path.Combine(store.GameDirectory(instance), "mods");
-        Directory.CreateDirectory(mods);
-        for (int i = 0; i < 500; i++)
+        var game = store.GameDirectory(instance);
+        var mods = Path.Combine(game, "mods");
+        try
         {
-            using var zip = ZipFile.Open(
-                Path.Combine(mods, $"test{i:D3}.jar"),
-                ZipArchiveMode.Create
-            );
-            using var metadata = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
-            await metadata.WriteAsync($$"""{"id":"test{{i}}","name":"Test {{i}}","version":"1"}""");
-        }
-        selected = instance;
-        store.Config.Instances.Add(instance);
+            Directory.CreateDirectory(mods);
+            for (int i = 0; i < 500; i++)
+            {
+                using var zip = ZipFile.Open(
+                    Path.Combine(mods, $"test{i:D3}.jar"),
+                    ZipArchiveMode.Create
+                );
+                using var metadata = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
+                await metadata.WriteAsync($$"""{"id":"test{{i}}","name":"Test {{i}}","version":"1"}""");
+            }
+            selected = instance;
+            store.Config.Instances.Add(instance);
         for (int round = 0; round < 4; round++)
         {
             page = "home";
@@ -218,8 +222,21 @@ public sealed partial class MainWindow
                     "Single mod toggle rebuilt the page or retained recycled buttons."
                 );
         }
-        await ToggleOne("Disable", 1);
-        await ToggleOne("Enable", 0);
+            await ToggleOne("Disable", 1);
+            await ToggleOne("Enable", 0);
+        }
+        finally
+        {
+            modStatusFilter = ModStatusFilter.All;
+            store.Config.Instances.Remove(instance);
+            selected = previousInstance;
+            try
+            {
+                if (Directory.Exists(game))
+                    Directory.Delete(game, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     internal async Task VerifyDataPackUi(string directory)

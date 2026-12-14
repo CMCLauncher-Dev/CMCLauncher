@@ -246,6 +246,8 @@ public sealed partial class LauncherCore
         }
 
         readonly object gate = new();
+        // 不变量（在 gate 锁内维护）：changed != null 当且仅当至少有一个调用方正在 Enter 中等待槽位。
+        // Invariant (guarded by gate): changed != null iff at least one caller is waiting in Enter for a slot.
         TaskCompletionSource? changed;
         int limit;
         int successes;
@@ -285,8 +287,10 @@ public sealed partial class LauncherCore
             }
         }
 
-        // 仅在大文件下载队列饱和时评估吞吐量。
-        // Throughput measurements apply only to saturated queues of large downloads.
+        // 仅在大文件下载队列饱和且未处于失败降速恢复期（limit == maximum）时评估吞吐量；
+        // 探测增加 largeLimit 时仅在 changed != null（存在等待者）时唤醒并重置。
+        // Throughput probing applies only when the large-download queue is saturated and not recovering from failures (limit == maximum);
+        // waking waiters when raising largeLimit relies on the invariant that changed != null iff waiters exist.
         internal int RecordLargeBytes(long bytes, long now)
         {
             lock (gate)

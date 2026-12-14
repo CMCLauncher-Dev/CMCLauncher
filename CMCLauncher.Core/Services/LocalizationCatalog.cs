@@ -242,6 +242,19 @@ public sealed class LocalizationCatalog
         return pack;
     }
 
+    Pack? TryGetPack(PackSource source)
+    {
+        try
+        {
+            return source.Content.Value;
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            diagnostic?.Invoke("Language pack unavailable: " + source.Code + " · " + ex.Message);
+            return null;
+        }
+    }
+
     // 翻译词条：先查别名与词条表，再依次尝试正则规则与前缀规则，
     // 都没有时回退到英文词条，最后原样返回 key。
     // Translates a string: first checks aliases and the string table, then
@@ -253,9 +266,8 @@ public sealed class LocalizationCatalog
         key = aliases.GetValueOrDefault(key, key);
         if (!packs.ContainsKey(language))
             language = "en_us";
-        if (packs.TryGetValue(language, out var source))
+        if (packs.TryGetValue(language, out var source) && TryGetPack(source) is { } pack)
         {
-            var pack = source.Content.Value;
             if (pack.Strings.TryGetValue(key, out var value))
                 return value;
             foreach (var rule in pack.Rules ?? [])

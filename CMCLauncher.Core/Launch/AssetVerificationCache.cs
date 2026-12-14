@@ -13,13 +13,11 @@ internal sealed class AssetVerificationCache
 
     readonly ConcurrentDictionary<string, Stamp> entries;
     readonly string file;
-    readonly long now;
     volatile bool dirty;
 
-    AssetVerificationCache(string file, long now, Dictionary<string, Stamp>? saved)
+    AssetVerificationCache(string file, Dictionary<string, Stamp>? saved)
     {
         this.file = file;
-        this.now = now;
         entries = new(saved ?? new(), StringComparer.Ordinal);
     }
 
@@ -33,9 +31,10 @@ internal sealed class AssetVerificationCache
             SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(index)))
         );
         var file = Path.Combine(root, "asset-verification", key + ".json");
-        var now = DateTime.UtcNow.Ticks;
         try
         {
+            // 诊断开关：设置环境变量 CMC_VERIFY_ASSETS=1 可跳过启动校验缓存，强制执行完整哈希校验。
+            // Diagnostic escape hatch: set CMC_VERIFY_ASSETS=1 to bypass the launch verification cache and force full hash verification.
             if (
                 Environment.GetEnvironmentVariable("CMC_VERIFY_ASSETS") != "1"
                 && new FileInfo(file) is { Exists: true, Length: < 16777216 }
@@ -45,24 +44,27 @@ internal sealed class AssetVerificationCache
                 var saved = await JsonSerializer
                     .DeserializeAsync<Dictionary<string, Stamp>>(input, cancellationToken: ct)
                     .ConfigureAwait(false);
-                return new(file, now, saved);
+                return new(file, saved);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         { }
-        return new(file, now, null);
+        return new(file, null);
     }
 
-    public bool Matches(FileInfo info, string hash, long size) =>
-        info.Exists
-        && info.Length == size
-        && entries.TryGetValue(info.FullName, out var stamp)
-        && stamp != null
-        && stamp.Hash == hash
-        && stamp.Size == size
-        && stamp.Modified == info.LastWriteTimeUtc.Ticks
-        && stamp.Verified > now - TimeSpan.TicksPerDay * 7
-        && stamp.Verified <= now;
+    public bool Matches(FileInfo info, string hash, long size)
+    {
+        var now = DateTime.UtcNow.Ticks;
+        return info.Exists
+            && info.Length == size
+            && entries.TryGetValue(info.FullName, out var stamp)
+            && stamp != null
+            && stamp.Hash == hash
+            && stamp.Size == size
+            && stamp.Modified == info.LastWriteTimeUtc.Ticks
+            && stamp.Verified > now - TimeSpan.TicksPerDay * 7
+            && stamp.Verified <= now;
+    }
 
     public void Remember(FileInfo info, string hash, string? publishedPath = null)
     {
@@ -70,7 +72,7 @@ internal sealed class AssetVerificationCache
             hash,
             info.Length,
             info.LastWriteTimeUtc.Ticks,
-            now
+            DateTime.UtcNow.Ticks
         );
         dirty = true;
     }
@@ -96,6 +98,7 @@ internal sealed class AssetVerificationCache
         var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
+            var now = DateTime.UtcNow.Ticks;
             foreach (var pair in entries)
                 if (
                     pair.Value == null

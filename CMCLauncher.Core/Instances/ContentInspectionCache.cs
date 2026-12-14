@@ -144,27 +144,41 @@ public static class ContentInspectionCache
     public static Task<Result> GetAsync(string file, string kind, bool enabled, string cacheRoot) =>
         Task.Run(() => GetCore(file, kind, enabled, cacheRoot));
 
-    public static Task<byte[]?> LoadModIcon(
+    // 限制并发图标提取数量，与 ResolveMods 的 4 并发保持一致，避免大型列表瞬间打开大量 JAR。
+    // Cap concurrent icon extraction to 4 (matching ResolveMods) to avoid opening hundreds of JARs at once.
+    static readonly SemaphoreSlim IconLoadSlots = new(4, 4);
+
+    public static async Task<byte[]?> LoadModIcon(
         string game,
         ContentItem item,
         string cacheRoot,
         CancellationToken ct
-    ) =>
-        Task.Run(
-            async () =>
-            {
-                var file = ContentManager.Locate(game, "mod", null, item.File);
-                var key = "mod:" + await Hash(file).ConfigureAwait(false);
-                ct.ThrowIfCancellationRequested();
-                var iconPath = Path.Combine(
-                    cacheRoot,
-                    "content-metadata",
-                    key.Replace(':', '-') + ".icon"
-                );
-                return IconBytes(key, iconPath, file);
-            },
-            ct
-        );
+    )
+    {
+        await IconLoadSlots.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(
+                async () =>
+                {
+                    var file = ContentManager.Locate(game, "mod", null, item.File);
+                    var key = "mod:" + await Hash(file).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    var iconPath = Path.Combine(
+                        cacheRoot,
+                        "content-metadata",
+                        key.Replace(':', '-') + ".icon"
+                    );
+                    return IconBytes(key, iconPath, file);
+                },
+                ct
+            ).ConfigureAwait(false);
+        }
+        finally
+        {
+            IconLoadSlots.Release();
+        }
+    }
 
     // 解析结果与输入的 Mod 顺序一致。
     // Results follow the input order of the mods.
@@ -293,8 +307,10 @@ public static class ContentInspectionCache
         try
         {
             var entry = await lazy.Value;
-            // 筛选只需要元数据，可见行才需要图标。
-            // Filtering needs only metadata. Visible rows also need icons.
+            // 筛选只需要元数据，可见行才需要图标；仅当图标尚未落盘（DeferredIcon）时才回退从源文件提取，
+            // 避免无图标 Mod 每次命中缓存都重复打开 JAR。
+            // Filtering needs only metadata. Visible rows also need icons, falling back to source extraction
+            // only when the icon was deferred (avoiding re-opening iconless JARs on every cache hit).
             var icon =
                 includeIcon && kind == "mod"
                     ? IconBytes(key, iconPath, entry.DeferredIcon ? file : null)
@@ -332,13 +348,16 @@ public static class ContentInspectionCache
                 Interlocked.Increment(ref InspectionCount);
                 return ContentManager.Inspect(source, contentKind, enabled);
             });
+            var deferredIcon = contentKind == "mod" && !includeIcon;
+            if (contentKind == "mod" && includeIcon)
+                deferredIcon = !TryExtractAndPersistIcon(key, iconPath, source);
             var result = new Entry(
                 inspected.Name,
                 inspected.Version,
                 inspected.Loader,
                 inspected.Description,
                 inspected.Recognized,
-                DeferredIcon: contentKind == "mod" && !includeIcon
+                DeferredIcon: deferredIcon
             );
             // 识别结果先写临时文件再原子替换，避免写入中断导致缓存损坏。
             // The inspection result is first written to a temp file, then
@@ -361,8 +380,6 @@ public static class ContentInspectionCache
                     File.Delete(temp);
             }
 
-            if (contentKind == "mod" && includeIcon)
-                IconBytes(key, iconPath, source);
             return result;
         }
     }
@@ -381,6 +398,8 @@ public static class ContentInspectionCache
             && saved.Modified == modified
         )
             return saved.Hash;
+        // StreamHash.ComputeAsync 使用共享池化缓冲区读取，此处用 4 KB 避免每次哈希额外分配大缓冲。
+        // StreamHash.ComputeAsync reads into a shared pooled buffer, so keep FileStream's internal buffer at 4 KB to reduce per-hash allocations.
         await using var stream = new FileStream(
             file,
             FileMode.Open,
@@ -393,6 +412,43 @@ public static class ContentInspectionCache
         Fingerprints[file] = (length, modified, hash);
         Tighten();
         return hash;
+    }
+
+    // 在首次带图标识别时提取并落盘图标；返回 true 表示图标已落盘或该 Mod 无图标，
+    // 返回 false 表示落盘遭遇瞬时 IO 失败，需要保留 DeferredIcon 以便后续重试。
+    // Extracts and persists the icon during initial inspection; returns true when persisted or no icon exists,
+    // and false on transient IO write failure so DeferredIcon stays true for later retry.
+    static bool TryExtractAndPersistIcon(string key, string iconPath, string source)
+    {
+        try
+        {
+            var bytes = ContentManager.Icon(source);
+            if (bytes is not { Length: > 0 and <= IconBudget })
+                return true;
+            RememberIcon(key, bytes);
+            var temp = iconPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(iconPath)!);
+                File.WriteAllBytes(temp, bytes);
+                File.Move(temp, iconPath, true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (Exception cleanup)
+                    when (cleanup is IOException or UnauthorizedAccessException) { }
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     // 读取图标：优先命中内存缓存；未命中时从磁盘读取，成功才写入缓存。
@@ -422,6 +478,7 @@ public static class ContentInspectionCache
                 var temp = iconPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
+                    Directory.CreateDirectory(Path.GetDirectoryName(iconPath)!);
                     File.WriteAllBytes(temp, bytes);
                     File.Move(temp, iconPath, true);
                 }

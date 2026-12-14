@@ -601,7 +601,11 @@ public sealed partial class MainWindow
                 if (items.Count == 0)
                     contentRows.Children.Add(Text("这里还没有内容，可以导入本地文件。"));
                 // 大型列表中的选择状态应在行滚出视口后保留。
+                // WinUI 3 的 ItemsRepeater 监听祖先 ScrollViewer（PageViewport）的 EffectiveViewportChanged，
+                // 因此即使嵌套在 StackPanel（contentRows -> PageBody）中也能按可视视口虚拟化。
                 // Selections in large lists must survive scrolling rows out of view.
+                // WinUI 3's ItemsRepeater tracks EffectiveViewportChanged from the ancestor ScrollViewer
+                // (PageViewport), so StackLayout still virtualizes inside StackPanel containers.
                 if (isMod && total > 60)
                 {
                     repeater = new ItemsRepeater
@@ -638,9 +642,12 @@ public sealed partial class MainWindow
                         }
                         if (
                             models.Count == total
-                            || (displayed.Length == 0 && publishing.ElapsedMilliseconds >= 120)
+                            || publishing.ElapsedMilliseconds >= 120
                         )
+                        {
                             repeater.ItemsSource = displayed = filtered.ToArray();
+                            publishing.Restart();
+                        }
                         loading.Text = UiFormat("Recognizing mods {0}/{1}…", models.Count, total);
                     }
                     var recognized = filtered.Count(i => models[i].Item.Recognized);
