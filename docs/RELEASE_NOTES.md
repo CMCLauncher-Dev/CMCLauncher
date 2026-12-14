@@ -1,24 +1,27 @@
-# CMCLauncher 1.1.0 Beta
+# CMCLauncher 1.1.0 Beta 2
 
-This beta expands mod and resource pack management, adds launcher links and plugin settings, and improves instance navigation and desktop customization.
+This beta delivers major performance optimizations across launch preparation, downloads, and large mod lists, along with OptiFine and loader switching support, crash analysis UI, local instance auto-refresh, and MCP server integration.
 
-## Mods and resource packs
+## Performance and downloads
 
-- Choose the target language when generating a mod translation resource pack and review the confirmation prompts before proceeding. (#21, #33)
-- Review required resource pack dependencies from CurseForge and Modrinth before installing them. (#22)
-- Update supported modpacks incrementally, with revised handling for changed and removed files.
+- Significantly reduced launch preparation time, managed memory allocations, and idle memory usage through pooled verification buffers, cached content-addressed asset checks, bounded LRU icon caching, and WinUI mod list virtualization. (#107, #108)
+- Improved download scheduling with shared per-host concurrency budgeting, adaptive throttling recovery, parallel HTTP Range downloads for large standalone files, and consistent download thread limits in settings. (#75)
+- Added legacy TLS/CDN download fallback (`LegacyPackTransport`) to restore pack downloads on Windows 8.1. (#86)
 
-## Launcher links and plugins
+## Versions, loaders, and instances
 
-- Open supported launcher links directly in CMCLauncher.
-- Configure supported plugins from the launcher. Installed plugins stay available during launcher updates, and plugin update notes focus on the versions being installed.
-- Added plugin diagnostics APIs and crash analysis integration.
+- Added OptiFine installation support and a dedicated OptiFine loader icon. (#104)
+- Added in-place mod loader version switching (Fabric, Forge, NeoForge, and Vanilla) while preserving existing game data. (#23)
+- Added support for the Ancient Edition Minecraft version category. (#70)
+- Automatically discover and refresh local instances on startup and when opening the library, with options to hide instances from the list or delete an instance along with its files. (#85)
+- Added support for exporting JVM arguments to external launchers and batch UI asset export.
 
-## Instances, tools, and appearance
+## Diagnostics, tools, and interface
 
-- Open the current instance from the main navigation. (#69)
-- Design Minecraft banners in the toolbox, use the updated seed map, and view improved system performance and memory reporting.
-- Avalonia now supports a collapsible sidebar and live opacity adjustments. Linux users can choose the system title bar.
-- Improved wallpaper refresh and preset validation, and fixed title bar dragging and glass background behavior.
+- Added a game crash reporting and analysis interface.
+- Added an opt-in local MCP server with agent control switches and local command handling.
+- Added Traditional Chinese (`zh_tw`) localization, contributor credits on the About page, and copyable version/build details.
+- Improved WinUI glass/Aero rendering, title bar alignment (#89), menu positioning, task count badge sizing, and fixed Avalonia off-screen list row recycling (#110).
+- Fixed Windows native libraries leaking into cross-published Linux release archives.
 
-[Full changelog from 1.0.7 to 1.1.0 Beta](https://github.com/CMCLauncher-Dev/CMCLauncher/compare/CMCL-v1.0.7-release...CMCL-v1.1.0-beta)
+[Full changelog from 1.1.0 Beta to 1.1.0 Beta 2](https://github.com/CMCLauncher-Dev/CMCLauncher/compare/CMCL-v1.1.0-beta...CMCL-v1.1.0-beta2)
