@@ -451,6 +451,8 @@
     "Game download source": "Game download source",
     "Prefer official sources": "Prefer official sources",
     "Prefer official sources; switch to mirrors if slow": "Prefer official sources; switch to mirrors if slow",
+    "Blank uses the built-in key. Create your own at console.curseforge.com.": "空欄の場合は内蔵キーを使用します。console.curseforge.com でキーを作成できます。",
+    "CurseForge API key": "CurseForge API キー",
     "No proxy": "プロキシを使用しない",
     "Proxy address": "プロキシアドレス",
     "Proxy settings saved": "Proxy settings saved",

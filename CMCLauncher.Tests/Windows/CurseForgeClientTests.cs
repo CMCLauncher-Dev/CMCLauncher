@@ -340,6 +340,123 @@ internal static class CurseForgeClientTests
             var error = await Reject<InvalidDataException>(() => malformed.GetProjectAsync(7));
             Check(!error.ToString().Contains(TestKey), "Parser error leaked response content");
         }
+
+        // 下载重定向：仅在 CurseForge 自有 CDN 域名间手动跟随，
+        // x-api-key 只发给 edge.forgecdn.net，兄弟 CDN 与第三方一律不转发。
+        using (
+            var redirecting = new CurseForgeClient(
+                () => TestKey,
+                true,
+                new Handler(request =>
+                {
+                    if (request.RequestUri!.Host == "mediafilez.forgecdn.net")
+                        Check(
+                            !request.Headers.Contains("x-api-key"),
+                            "API key forwarded to a sibling CDN host"
+                        );
+                    return request.RequestUri.Host == "edge.forgecdn.net"
+                        ? new(HttpStatusCode.Found)
+                        {
+                            Headers =
+                            {
+                                Location = new Uri(
+                                    "https://mediafilez.forgecdn.net/files/1/2/f.jar"
+                                ),
+                            },
+                        }
+                        : new(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent("abc", Encoding.UTF8),
+                        };
+                })
+            )
+        )
+        {
+            var redirectedTarget = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "cmclauncher-curseforge-redirect.jar"
+            );
+            await redirecting.DownloadAuthenticated(
+                new Uri("https://edge.forgecdn.net/files/1/2/f.jar"),
+                redirectedTarget,
+                "a9993e364706816aba3e25717850c26c9cd0d89d",
+                3,
+                default
+            );
+            Check(
+                System.IO.File.ReadAllText(redirectedTarget) == "abc",
+                "Whitelisted CDN redirect download failed"
+            );
+            System.IO.File.Delete(redirectedTarget);
+        }
+
+        // 非白名单重定向必须被拒绝，且绝不向第三方主机发出第二次请求。
+        {
+            var untrusted = 0;
+            using var sealedClient = new CurseForgeClient(
+                () => TestKey,
+                true,
+                new Handler(_ =>
+                {
+                    untrusted++;
+                    return new(HttpStatusCode.Found)
+                    {
+                        Headers = { Location = new Uri("https://evil.example/f.jar") },
+                    };
+                })
+            );
+            var untrustedTarget = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "cmclauncher-curseforge-untrusted.jar"
+            );
+            await Reject<InvalidDataException>(() =>
+                sealedClient.DownloadAuthenticated(
+                    new Uri("https://edge.forgecdn.net/files/1/2/f.jar"),
+                    untrustedTarget,
+                    new string('a', 40),
+                    3,
+                    default
+                )
+            );
+            Check(
+                untrusted == 1 && !System.IO.File.Exists(untrustedTarget),
+                "Untrusted redirect followed or repeated"
+            );
+        }
+
+        // 重定向循环上限：CDN 无限 3xx 时必须停止，绝不无限跳转。
+        {
+            var looping = 0;
+            using var runaway = new CurseForgeClient(
+                () => TestKey,
+                true,
+                new Handler(_ =>
+                {
+                    looping++;
+                    return new(HttpStatusCode.Found)
+                    {
+                        Headers = { Location = new Uri("https://edge.forgecdn.net/loop") },
+                    };
+                })
+            );
+            var runawayTarget = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "cmclauncher-curseforge-runaway.jar"
+            );
+            await Reject<CurseForgeApiException>(() =>
+                runaway.DownloadAuthenticated(
+                    new Uri("https://edge.forgecdn.net/files/1/2/f.jar"),
+                    runawayTarget,
+                    new string('b', 40),
+                    3,
+                    default
+                )
+            );
+            Check(
+                looping == 1 + 5 && !System.IO.File.Exists(runawayTarget),
+                "Redirect runaway not bounded"
+            );
+        }
     }
 
     sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

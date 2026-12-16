@@ -107,6 +107,7 @@ public sealed partial class LauncherCore : IDisposable
     public LauncherCore(Store store, HttpMessageHandler? handler = null)
     {
         this.store = store;
+        CurseForgeCredentials.Configure(() => store.Config.Settings);
         OptionsBackups = new OptionsBackups(store);
         if (handler == null)
             ConfigureNetwork();

@@ -496,6 +496,8 @@
                     "Game download source":  "Game download source",
                     "Prefer official sources":  "Prefer official sources",
                     "Prefer official sources; switch to mirrors if slow":  "Prefer official sources; switch to mirrors if slow",
+                    "Blank uses the built-in key. Create your own at console.curseforge.com.":  "Blank uses teh built-in key. Create your own at console.curseforge.com.",
+                    "CurseForge API key":  "CurseForge API key",
                     "No proxy":  "No proxy",
                     "Proxy address":  "Proxy address",
                     "Proxy settings saved":  "Proxy settings saved",

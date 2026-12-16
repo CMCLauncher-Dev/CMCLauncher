@@ -89,6 +89,7 @@ public sealed class Settings
     public string ProxyMode { get; set; } = "auto";
     public string ProxyUsername { get; set; } = "";
     public string? ProxyPasswordProtected { get; set; }
+    public string? CurseForgeApiKeyProtected { get; set; }
     public string ProxyBypassHosts { get; set; } = "";
     public bool ProxyBypassLocal { get; set; }
     public bool ProxyDirectFallback { get; set; } = true;

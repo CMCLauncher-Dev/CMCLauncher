@@ -932,6 +932,8 @@
     "Game download source": "游戏下载源",
     "Prefer official sources": "尽量使用官方源",
     "Prefer official sources; switch to mirrors if slow": "优先使用官方源，在加载缓慢时换用镜像源",
+    "Blank uses the built-in key. Create your own at console.curseforge.com.": "留空将使用内置 key。可前往 console.curseforge.com 自行创建。",
+    "CurseForge API key": "CurseForge API 密钥",
     "No proxy": "不使用代理",
     "Proxy address": "代理地址",
     "Proxy settings saved": "代理设置已保存",

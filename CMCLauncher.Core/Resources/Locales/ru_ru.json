@@ -1067,6 +1067,8 @@
     "{0} versions": "{0} версий",
     "User data directory": "Каталог данных пользователя",
     "Manage port forwarding connections.": "Управляйте перенаправлением портов.",
-    "Create a profile picture from a Minecraft skin and export it as PNG.": "Создайте аватар из скина Minecraft и экспортируйте в PNG."
+    "Create a profile picture from a Minecraft skin and export it as PNG.": "Создайте аватар из скина Minecraft и экспортируйте в PNG.",
+    "CurseForge API key": "Ключ API CurseForge",
+    "Blank uses the built-in key. Create your own at console.curseforge.com.": "Оставьте пустым, чтобы использовать встроенный ключ. Создайте свой на console.curseforge.com."
   }
 }

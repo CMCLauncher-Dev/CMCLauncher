@@ -126,7 +126,7 @@ public static class ModpackExportReferences
         if (CurseForgeCredentials.ConfiguredApiKey == null)
             return null;
         using var api = new CurseForgeClient(
-            () => CurseForgeCredentials.ConfiguredApiKey,
+            CurseForgeCredentials.Provider,
             applicationAccessApproved: CurseForgeCredentials.ConfiguredApiKey != null
         );
         var metadata = (await api.Query($"mods/{project}/files/{id}", ct))["data"]!;

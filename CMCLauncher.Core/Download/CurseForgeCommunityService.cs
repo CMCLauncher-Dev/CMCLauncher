@@ -34,7 +34,14 @@ public sealed class CurseForgeCommunityService : IDisposable
     readonly Store store;
     readonly ModrinthService packs;
     readonly CurseForgeClient client;
-    public bool IsEnabled => client.IsEnabled;
+    // 客户端是否由本服务默认构造（用户自定义 key 场景下动态判断可用性）。
+    // Whether the client was created by this service (enables the dynamic
+    // availability check for user-supplied keys).
+    readonly bool dynamicKey;
+    public bool IsEnabled =>
+        dynamicKey
+            ? CurseForgeCredentials.ConfiguredApiKey != null
+            : client.IsEnabled;
     public event Action<string>? Status;
     public event Action<long>? DownloadBytes;
 
@@ -48,11 +55,12 @@ public sealed class CurseForgeCommunityService : IDisposable
         this.core = core;
         this.store = store;
         this.packs = packs;
+        dynamicKey = client == null;
         this.client =
             client
             ?? new CurseForgeClient(
-                () => CurseForgeCredentials.ConfiguredApiKey,
-                applicationAccessApproved: CurseForgeCredentials.ConfiguredApiKey != null
+                CurseForgeCredentials.Provider,
+                applicationAccessApproved: true
             );
     }
 

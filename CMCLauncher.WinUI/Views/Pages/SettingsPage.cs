@@ -363,6 +363,23 @@ public sealed class SettingsPage : CMCPage
             Text = settings.DownloadMirror,
             AcceptsReturn = false,
         };
+        var curseForgeKey = new PasswordBox
+        {
+            Header = Ui("CurseForge API key"),
+        };
+        try
+        {
+            curseForgeKey.Password = CurseForgeCredentials.ReadApiKey(settings);
+        }
+        catch
+        {
+            AddLog("CurseForge API key could not be read. Re-enter the key.");
+        }
+        var curseForgeKeyHint = Text(
+            Ui("Blank uses the built-in key. Create your own at console.curseforge.com."),
+            12
+        );
+
         var ignoreSslErrors = new ToggleSwitch
         {
             Header = Ui("Ignore SSL certificate errors"),
@@ -809,6 +826,8 @@ public sealed class SettingsPage : CMCPage
             proxyMode,
             proxyField,
             downloadMirror,
+            curseForgeKey,
+            curseForgeKeyHint,
             new Expander
             {
                 Header = Ui("Advanced network options"),
@@ -913,6 +932,14 @@ public sealed class SettingsPage : CMCPage
             )
                 return;
             settings.DownloadMirror = value;
+            await PersistSettings();
+        };
+        curseForgeKey.PasswordChanged += async (_, _) =>
+        {
+            settings.CurseForgeApiKeyProtected =
+                curseForgeKey.Password.Length == 0
+                    ? null
+                    : CurseForgeCredentials.ProtectApiKey(curseForgeKey.Password);
             await PersistSettings();
         };
         ignoreSslErrors.Toggled += async (_, _) =>

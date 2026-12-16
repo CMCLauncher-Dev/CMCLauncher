@@ -29,6 +29,19 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
 
+    static string ReadCurseForgeKey(Settings settings)
+    {
+        try
+        {
+            return CurseForgeCredentials.ReadApiKey(settings);
+        }
+        catch
+        {
+            // 凭据无法解密时留空，重新输入即可。
+            return "";
+        }
+    }
+
     Control SettingsPage()
     {
         var settings = session.Store.Config.Settings;
@@ -258,6 +271,8 @@ public sealed partial class MainWindow
             settings.LauncherVisibility
         );
         var mirror = Input(settings.DownloadMirror);
+        var curseForgeKey = Input(ReadCurseForgeKey(settings));
+        curseForgeKey.PasswordChar = '●';
         var introduction = new ToggleSwitch
         {
             Content = Ui("Expand project introduction"),
@@ -370,6 +385,11 @@ public sealed partial class MainWindow
                         && !string.IsNullOrWhiteSpace(mirrorUri.Host)
                 )
                     settings.DownloadMirror = mirrorValue;
+                var curseForgeKeyValue = curseForgeKey.Text ?? "";
+                settings.CurseForgeApiKeyProtected =
+                    curseForgeKeyValue.Length == 0
+                        ? null
+                        : CurseForgeCredentials.ProtectApiKey(curseForgeKeyValue);
                 settings.ExpandProjectIntroduction = introduction.IsChecked == true;
                 settings.ModTranslationEnabled = modTranslate.IsChecked == true;
                 await session.Save();
@@ -425,7 +445,7 @@ public sealed partial class MainWindow
             }
         )
             toggle.IsCheckedChanged += async (_, _) => await PersistSettings();
-        foreach (var input in new[] { jvm, windowTitle, mirror })
+        foreach (var input in new[] { jvm, windowTitle, mirror, curseForgeKey })
             input.TextChanged += async (_, _) => await PersistSettings();
         memory.ValueChanged += async (_, _) => await PersistSettings();
         threads.ValueChanged += async (_, _) => await PersistSettings();
@@ -604,6 +624,11 @@ public sealed partial class MainWindow
                 Field("Proxy address", address),
                 proxyHint,
                 Field("Update download mirror", mirror),
+                Field("CurseForge API key", curseForgeKey),
+                T(
+                    Ui("Blank uses the built-in key. Create your own at console.curseforge.com."),
+                    12
+                ),
                 new Expander
                 {
                     Header = Ui("Advanced network options"),
