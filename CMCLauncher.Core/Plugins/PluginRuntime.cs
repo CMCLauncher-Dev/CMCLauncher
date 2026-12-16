@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 插件运行时：管理插件的加载作用域与页面租约，控制插件生命周期。
@@ -17,7 +17,7 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
 {
     // 此加载上下文用于依赖解析和卸载。插件仍拥有宿主权限，不受安全沙箱隔离。
     // This load context resolves dependencies and supports unloading. Plugins retain host privileges and are not sandboxed.
-    private sealed class LoadScope(string path) : AssemblyLoadContext(isCollectible: true)
+    private sealed class LoadScope(string path, Func<string, byte[]> verify) : AssemblyLoadContext(isCollectible: true)
     {
         private readonly AssemblyDependencyResolver resolver = new(path);
 
@@ -32,18 +32,26 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
                 return Default.LoadFromAssemblyName(name);
             var resolved = resolver.ResolveAssemblyToPath(name);
             if (resolved is not null)
-                return LoadFromAssemblyPath(resolved);
+                return LoadVerified(resolved);
             foreach (var directory in new[] { Path.GetDirectoryName(path)!, Path.Combine(Path.GetDirectoryName(path)!, "dependencies") })
             {
                 var candidate = Path.Combine(directory, simple + ".dll");
                 if (File.Exists(candidate))
-                    return LoadFromAssemblyPath(candidate);
+                    return LoadVerified(candidate);
             }
             return null;
         }
 
+        internal Assembly LoadVerified(string file) => LoadFromStream(new MemoryStream(verify(file), false));
+
+        private IntPtr LoadNative(string file)
+        {
+            verify(file);
+            return LoadUnmanagedDllFromPath(file);
+        }
+
         protected override IntPtr LoadUnmanagedDll(string name) =>
-            resolver.ResolveUnmanagedDllToPath(name) is { } library ? LoadUnmanagedDllFromPath(library) : IntPtr.Zero;
+            resolver.ResolveUnmanagedDllToPath(name) is { } library ? LoadNative(library) : IntPtr.Zero;
     }
 
     private readonly HashSet<string> touched = new(StringComparer.Ordinal);
@@ -57,7 +65,15 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
         if (IsBlocked(catalog, plugin))
             throw new InvalidOperationException("Blocked plugin version");
         var directory = store.InstallDirectory(plugin);
-        var manifest = await store.ReadManifestAsync(directory, token);
+        var trust = store.Registry.Trust;
+        // 旧安装记录没有摘要时，以本次首次读取为基准，后续依赖加载沿用该值。
+        // For legacy records, pin the first read of this session and reuse it for later dependency loads.
+        var pin = plugin.PayloadDigest;
+        byte[] Verify(string file) => trust.CheckDirectory(directory, plugin.Manifest.Id, plugin.Manifest.Version,
+            PluginFiles.Relative(Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/')), pin, capture: digest => pin ??= digest);
+        var metadata = Verify(Path.Combine(directory, File.Exists(Path.Combine(directory, "plugin.json"))
+            ? "plugin.json" : "info.json"));
+        var manifest = await store.ReadManifestAsync(directory, token, metadata);
         if (manifest.Id != plugin.Manifest.Id || manifest.Version != plugin.Manifest.Version)
             throw new InvalidDataException("Installed plugin manifest disagrees with installation record");
         foreach (var dependency in manifest.Dependencies)
@@ -72,20 +88,12 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
         await store.PrepareConfigurationAsync(plugin, token);
         var entry = store.GetEntry(manifest);
         var path = Path.GetFullPath(Path.Combine(directory, entry.Assembly));
-        var scope = new LoadScope(path);
+        var scope = new LoadScope(path, Verify);
         var lease = new PageLease(scope, host);
         try
         {
             touched.Add(manifest.Id);
-            Assembly assembly;
-            if (manifest is DirectPluginInfo)
-            {
-                // Direct entries contain only one DLL. Loading its bytes leaves the installed file movable.
-                using var stream = File.OpenRead(path);
-                assembly = scope.LoadFromStream(stream);
-            }
-            else
-                assembly = scope.LoadFromAssemblyPath(path);
+            var assembly = scope.LoadVerified(path);
             var type = assembly.GetType(entry.Type, throwOnError: true)!;
             lease.Instance = Activator.CreateInstance(type);
             if (lease.Instance is not IPluginPageFactory<TControl> factory)

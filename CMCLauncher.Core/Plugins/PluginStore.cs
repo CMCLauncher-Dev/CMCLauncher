@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 插件存储：管理已安装插件记录与本地插件索引。
@@ -19,6 +19,7 @@ namespace CMCLauncher.Plugins;
 public record InstalledPlugin(PluginManifest Manifest, string Folder, bool Enabled)
 {
     public string? DirectoryName { get; init; }
+    public string? PayloadDigest { get; init; }
     public bool Archived { get; init; }
     public string? Error { get; init; }
     public bool RemoveOnRestart { get; init; }
@@ -39,6 +40,9 @@ public sealed class PluginStore
     private sealed record LocalIndex(int SchemaVersion, InstalledPlugin[] Plugins);
 
     public PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry = null)
+        : this(launcherRoot, http, environment, registry, Cpts.Root) { }
+
+    internal PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry, string anchor)
     {
         this.http = http;
         Environment = environment;
@@ -46,7 +50,7 @@ public sealed class PluginStore
         legacyRoot = Path.Combine(launcherRoot, "Plugins");
         data = Path.Combine(launcherRoot, "PluginData");
         statePath = Path.Combine(root, "index.json");
-        Registry = new(http, Path.Combine(root, "registry-cache"), registry);
+        Registry = new(http, Path.Combine(root, "registry-cache"), registry, anchor);
         try
         {
             var existingState = File.Exists(statePath) ? statePath : Path.Combine(legacyRoot, "installed.json");
@@ -93,13 +97,11 @@ public sealed class PluginStore
 
     private const string ConfigurationFileName = "config.json";
 
-    internal string ConfigurationFilePath(InstalledPlugin plugin)
-    {
-        var installedVersion = installed.FirstOrDefault(item => item.Manifest.Id == plugin.Manifest.Id);
-        var version = installedVersion?.Folder == plugin.Folder ? installedVersion :
-            installedVersion?.Previous is { } previous && previous.Folder == plugin.Folder ? previous : plugin;
-        return Path.Combine(InstallDirectory(version), ConfigurationFileName);
-    }
+    internal string ConfigurationFilePath(InstalledPlugin plugin) =>
+        Path.Combine(Directory.CreateDirectory(DataDirectory(plugin.Manifest.Id)).FullName, ConfigurationFileName);
+
+    public Task<string> VerifyInstalledAsync(InstalledPlugin plugin) =>
+        Task.Run(() => Registry.Trust.DescribeInstalled(InstallDirectory(plugin), plugin.Manifest));
 
     internal async Task PrepareConfigurationAsync(InstalledPlugin plugin, CancellationToken token)
     {
@@ -113,7 +115,7 @@ public sealed class PluginStore
 
     private async Task PrepareConfigurationFileAsync(string path, InstalledPlugin? previous, CancellationToken token)
     {
-        var source = previous is null ? null : ConfigurationFilePath(previous);
+        var source = previous is null || File.Exists(path) ? null : Path.Combine(InstallDirectory(previous), ConfigurationFileName);
         if (source is not null && File.Exists(source))
         {
             // The previous version may still be used before restart. Copy its latest
@@ -208,7 +210,13 @@ public sealed class PluginStore
                 if (assembly.Contains('/') || !assembly.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Invalid direct plugin DLL path");
                 await DownloadAsync(package, Path.Combine(content, assembly), progress, token).ConfigureAwait(false);
-                await PluginFiles.WriteAsync(Path.Combine(content, "info.json"), info, token).ConfigureAwait(false);
+                var metadata = Path.Combine(content, "plugin.json");
+                if (Registry.Trust.Available)
+                    await File.WriteAllBytesAsync(metadata, Registry.Trust.Document(package.DirectoryName + "/info.json"), token);
+                else
+                    await PluginFiles.WriteAsync(metadata, info, token);
+                if (Registry.Trust.OptionalSignature(detail.Id) is { } signature)
+                    await PluginFiles.WriteAsync(Path.Combine(content, "plugin.sig"), signature, token);
             }
             else
             {
@@ -216,7 +224,12 @@ public sealed class PluginStore
                 await DownloadAsync(package, archive, progress, token).ConfigureAwait(false);
                 await ExtractAsync(archive, content, token).ConfigureAwait(false);
             }
-            var manifest = await ReadManifestAsync(content, token).ConfigureAwait(false);
+            // 保存安装时的文件清单摘要，供每次加载时独立检查内容变化。
+            // Save the installation digest so each load can independently detect payload changes.
+            string? digest = null;
+            var verified = Registry.Trust.CheckDirectory(content, detail.Id, release.Version, "plugin.json",
+                capture: value => digest = value);
+            var manifest = await ReadManifestAsync(content, token, verified).ConfigureAwait(false);
             if (manifest.Id != detail.Id || manifest.Name != detail.Name || manifest.Author != detail.Author ||
                 manifest.License != detail.License || manifest.Version != release.Version || manifest.ApiVersion != release.ApiVersion ||
                 manifest.MinLauncherVersion != release.MinLauncherVersion || manifest.MaxLauncherVersion != release.MaxLauncherVersion ||
@@ -233,11 +246,12 @@ public sealed class PluginStore
                 throw new InvalidOperationException("Restart to complete the pending operation");
             var next = new InstalledPlugin(manifest, folder, old?.Enabled ?? true)
             {
+                PayloadDigest = digest,
                 Previous = old,
                 DirectoryName = package.DirectInfo is null ? null :
                     package.DirectoryName ?? throw new InvalidDataException("Missing direct plugin directory")
             };
-            await PrepareConfigurationFileAsync(Path.Combine(content, ConfigurationFileName), old, token).ConfigureAwait(false);
+            await PrepareConfigurationFileAsync(ConfigurationFilePath(next), old, token).ConfigureAwait(false);
             var target = InstallDirectory(next);
             if (next.DirectoryName is not null && old?.DirectoryName is not null)
             {
@@ -320,12 +334,19 @@ public sealed class PluginStore
     }
 
     public async Task<PluginManifest> ReadManifestAsync(string directory, CancellationToken token)
+        => await ReadManifestAsync(directory, token, null);
+
+    internal async Task<PluginManifest> ReadManifestAsync(string directory, CancellationToken token, byte[]? verified)
     {
-        var infoPath = Path.Combine(directory, "info.json");
-        var direct = File.Exists(infoPath);
-        await using var stream = File.OpenRead(direct ? infoPath : Path.Combine(directory, "plugin.json"));
+        await using Stream stream = verified is null ? File.OpenRead(Path.Combine(directory, "plugin.json")) : new MemoryStream(verified, false);
         if (stream.Length > 1024 * 1024)
             throw new InvalidDataException("Plugin manifest exceeds size limit");
+        if (verified != null) Cpts.Decode<JsonDocument>(verified).Dispose();
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
+        // 两种分发方式都安装为 plugin.json，直连 DLL 的清单额外包含下载信息。
+        // Both formats install plugin.json. Direct DLL manifests also include download metadata.
+        var direct = document.RootElement.TryGetProperty("download", out _);
+        stream.Position = 0;
         var manifest = (direct
             ? await JsonSerializer.DeserializeAsync<DirectPluginInfo>(stream, PluginRegistry.Json, token).ConfigureAwait(false)
             : await JsonSerializer.DeserializeAsync<PluginManifest>(stream, PluginRegistry.Json, token).ConfigureAwait(false))

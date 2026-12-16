@@ -30,7 +30,8 @@ public enum LauncherLinkAction
     /// <summary>OAuth 回调 / OAuth callback.</summary>
     OAuthCallback,
     /// <summary>替换本地构建窗口 / Replace local build window.</summary>
-    ReplaceLocalWindow
+    ReplaceLocalWindow,
+    InstallPlugin
 }
 
 /// <summary>
@@ -106,6 +107,11 @@ public sealed record LauncherLink(LauncherLinkAction Action, string Target, Uri?
             "launch" when route.Length == 2 && query < 0 => new(LauncherLinkAction.Launch, target),
             "download" when route.Length == 2 && query < 0 =>
                 new(LauncherLinkAction.Download, target),
+            // 安装链接只接受市场 ID，不能通过查询参数指定下载源。
+            // Accept only a market ID. Callers cannot supply a download source through query parameters.
+            "plugin" when route.Length == 3 && route[1] == "install" && query < 0 &&
+                route[2].Length <= 200 && Regex.IsMatch(route[2], @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z") =>
+                new(LauncherLinkAction.InstallPlugin, route[2]),
             "oauth" when route.Length == 3 && route[2] == "callback" &&
                 Regex.IsMatch(target, @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z") =>
                 new(LauncherLinkAction.OAuthCallback, target, uri),

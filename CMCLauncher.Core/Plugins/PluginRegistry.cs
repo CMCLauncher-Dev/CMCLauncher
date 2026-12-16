@@ -40,6 +40,10 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // 实际使用的索引地址（默认官方索引）。
     // The index URL actually used (defaults to the official index).
+    internal PluginRegistry(HttpClient client, string cache, Uri? uri, string anchor) : this(client, cache, uri)
+        => Trust = new(cache, anchor);
+
+    internal Cpts Trust { get; } = new(cacheDirectory);
     private readonly Uri source = index ?? OfficialIndex;
     // 图标缓存（按路径去重，惰性加载）。
     // Icon cache (deduplicated by path, lazily loaded).
@@ -128,7 +132,8 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     {
         if (source.AbsolutePath.EndsWith("/plugins/index.json", StringComparison.Ordinal))
             return await ReadDirectAsync(cancellationToken).ConfigureAwait(false);
-        var (catalog, offline) = await GetAsync<PluginIndex>(source, item =>
+        var offline = await LoadTrustAsync(source, cancellationToken);
+        var (catalog, _) = await GetAsync<PluginIndex>(source, item =>
         {
             if (item.SchemaVersion != 1 || item.Plugins is null)
                 throw new InvalidDataException("Unsupported plugin index");
@@ -188,6 +193,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             offline = cachedRevision;
         }
 
+        offline |= await LoadTrustAsync(snapshotSource, token);
         var (catalog, cachedIndex) = await GetAsync<DirectIndex>(snapshotSource, item =>
         {
             if (item.SchemaVersion != 1 || item.Plugins is null ||
@@ -231,8 +237,9 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 Path.GetExtension(logoPath).Equals(".png", StringComparison.OrdinalIgnoreCase))
                 logoUri = new Uri(metadataUri, PluginFiles.Relative(logoPath));
             var detail = new PluginDetails(1, info.Id, info.Name, info.Author, info.Description, info.Category,
-                path[0] + "/" + info.Icon, info.License, false, false, new() { [info.Channel] = info.Version }, [release])
+                path[0] + "/" + info.Icon, info.License, false, entry.Delisted || info.Delisted, new() { [info.Channel] = info.Version }, [release])
             {
+                TrustLabel = Trust.Describe(info, entry.Metadata),
                 Localizations = info.Localizations ?? entry.Localizations, Logo = logo, LogoUri = logoUri
             };
             Validate(info.Id, null, detail);
@@ -298,6 +305,25 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             throw new InvalidDataException("Plugin sources require HTTPS");
     }
 
+    // 在读取市场详情前验证快照，返回值表示是否使用了离线缓存。
+    // Verify the snapshot before resolving market details. The result indicates offline cache use.
+    private async Task<bool> LoadTrustAsync(Uri uri, CancellationToken token)
+    {
+        try
+        {
+            var result = await GetAsync<Cpts.Bundle>(new Uri(uri, "cpts.json"), Trust.Accept, token);
+            return result.Offline;
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested &&
+            ex is IOException or InvalidDataException or JsonException or FormatException or HttpRequestException)
+        {
+            // 回退到普通索引时清空认证状态，避免给新数据套用旧快照的标识。
+            // Clear certification on fallback so an earlier snapshot cannot confer badges on the plain index.
+            Trust.Invalidate();
+            return false;
+        }
+    }
+
     // 带缓存的 JSON 读取：先尝试本地缓存（按 URI 的 SHA-256 命名），
     // 再发起网络请求（12 秒超时、ETag 协商、4 MiB 大小限制）；
     // 网络失败时回退到缓存（标记离线），无缓存则抛出 IOException。
@@ -305,9 +331,21 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     // SHA-256), then makes a network request (12-second timeout, ETag
     // negotiation, 4 MiB limit); on network failure falls back to the
     // cache (marked offline), or throws IOException when no cache exists.
-    private async Task<(T Data, bool Offline)> GetAsync<T>(Uri uri, Action<T> validate, CancellationToken token)
+    private async Task<(T Data, bool Offline)> GetAsync<T>(Uri uri, Action<T> validate, CancellationToken token) where T : class
     {
         RequireHttps(uri);
+        // 认证快照内的索引与详情来自同一版本，不能混入其他提交的元数据。
+        // Read index and details from one authenticated snapshot to avoid mixing revisions.
+        if (Trust.Available && typeof(T) != typeof(Cpts.Bundle) && typeof(T) != typeof(GitRevision))
+        {
+            var path = uri.AbsolutePath.EndsWith("/index.json", StringComparison.Ordinal)
+                ? "index.json" : new Uri(source, ".").MakeRelativeUri(uri).ToString();
+            if (typeof(T) == typeof(DirectPluginInfo))
+                path = string.Join("/", uri.Segments.TakeLast(2)).Replace("//", "/");
+            var signed = Trust.Read<T>(path);
+            validate(signed);
+            return (signed, false);
+        }
         var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(uri.AbsoluteUri)));
         var file = Path.Combine(cacheDirectory, key + ".json");
         Cached? cache = null;
@@ -315,7 +353,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         // 解析并校验响应体。/ Parses and validates the response body.
         T Parse(string body)
         {
-            var value = JsonSerializer.Deserialize<T>(body, Json) ?? throw new InvalidDataException("Empty Registry response");
+            var value = Cpts.Decode<T>(System.Text.Encoding.UTF8.GetBytes(body));
             validate(value);
             return value;
         }
@@ -370,7 +408,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 failure = error;
             }
         }
-        if (cache is not null)
+        if (cache is not null && (typeof(T) != typeof(Cpts.Bundle) || failure is HttpRequestException or OperationCanceledException))
             return (cachedValue!, true);
         throw new IOException($"Registry unavailable: {uri}", failure);
     }

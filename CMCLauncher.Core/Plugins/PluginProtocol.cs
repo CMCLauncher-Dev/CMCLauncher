@@ -34,6 +34,7 @@ internal record DirectIndex(int SchemaVersion, DirectIndexEntry[] Plugins);
 // Direct index entry: contains localization and logo information.
 internal record DirectIndexEntry(string Id, string Name, string Category, string Description, string Version, string Metadata)
 {
+    public bool Delisted { get; init; }
     // 本地化翻译（按语言代码索引）。
     // Localized translations (keyed by language code).
     public Dictionary<string, PluginTranslation>? Localizations { get; init; }
@@ -62,6 +63,7 @@ public record DirectDownload(string Kind, string Path, string Sha256, long Size)
 // license file, and download information.
 public record DirectPluginInfo : PluginManifest
 {
+    public bool Delisted { get; init; }
     public DirectPluginInfo(int schemaVersion, string id, string name, string author, string description, string category,
         string version, string apiVersion, string minLauncherVersion, string? maxLauncherVersion, bool preview, string icon,
         string license, PluginEntry[] entryPoints, PluginDependency[] dependencies)
@@ -90,6 +92,10 @@ public record PluginDetails(int SchemaVersion, string Id, string Name, string Au
     public Dictionary<string, PluginTranslation>? Localizations { get; init; }
     // 插件 Logo。/ The plugin logo.
     public PluginLogo? Logo { get; init; }
+    // 认证标识只由宿主计算，外部 JSON 无权指定此值。
+    // Only the host computes this badge. External JSON cannot supply it.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TrustLabel { get; internal init; } = "";
     // Logo 图片 URI。/ The logo image URI.
     public Uri? LogoUri { get; init; }
     // 获取本地化名称（无翻译时回退到默认名称）。

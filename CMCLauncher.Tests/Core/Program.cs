@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 核心测试入口程序：核心测试套件的宿主与测试平台桩。
@@ -17,6 +17,11 @@ var root = Path.Combine(Path.GetTempPath(), "cmc-core-" + Guid.NewGuid().ToStrin
 Directory.CreateDirectory(root);
 try
 {
+    if (args.Contains("--plugins-only"))
+    {
+        await PluginTests.RunAsync(Path.Combine(root, "plugins"));
+        return 0;
+    }
     void Check(bool value, string message)
     {
         if (!value)

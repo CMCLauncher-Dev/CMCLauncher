@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 插件测试：验证插件加载与运行时行为。
@@ -35,12 +35,49 @@ internal static class PluginTests
             new SemVersion("1.0.0").CompareTo(new("1.0.0-rc.1")) > 0, "Plugin SemVer precedence");
         await RejectAsync<FormatException>(() => Task.FromResult(new SemVersion("1.0.0-01")));
 
+        // 跨语言测试使用临时根公钥，验证 Python 签名与宿主验签的一致性。
+        // Use a temporary root to check that Python signatures verify in the host.
+        if (Environment.GetEnvironmentVariable("CPTS_VECTORS") is { } vectors)
+        {
+            var trust = new Cpts(Path.Combine(root, "interop"), File.ReadAllText(Path.Combine(vectors, "anchor.txt")));
+            Cpts.Bundle Read(int n) => JsonSerializer.Deserialize<Cpts.Bundle>(
+                File.ReadAllBytes(Path.Combine(vectors, n + ".json")), PluginRegistry.Json)!;
+            var initial = Read(1);
+            trust.Accept(initial);
+            foreach (var item in trust.Read<DirectIndex>("index.json").Plugins)
+            {
+                var info = trust.Read<DirectPluginInfo>(item.Metadata);
+                Check(trust.Describe(info, item.Metadata).StartsWith("Official Plugin"), "CPTS Python signature " + item.Id);
+                var target = Directory.CreateDirectory(Path.Combine(root, "interop", item.Id)).FullName;
+                var source = Path.GetDirectoryName(Path.Combine(vectors, "plugins", item.Metadata))!;
+                File.WriteAllBytes(Path.Combine(target, "plugin.json"), trust.Document(item.Metadata));
+                foreach (var name in new[] { "plugin.sig", info.Download.Path })
+                    File.Copy(Path.Combine(source, name), Path.Combine(target, name));
+                string? pin = null;
+                byte[] Verify() => trust.CheckDirectory(target, info.Id, info.Version, info.Download.Path,
+                    pin, capture: value => pin ??= value);
+                Verify();
+                var extra = Path.Combine(target, "extra.dll");
+                File.WriteAllText(extra, "extra");
+                await RejectAsync<InvalidDataException>(() => Task.FromResult(Verify()));
+                File.Delete(extra);
+                File.AppendAllText(Path.Combine(target, info.Download.Path), "tampered");
+                await RejectAsync<InvalidDataException>(() => Task.FromResult(Verify()));
+            }
+            var first = trust.Read<DirectIndex>("index.json").Plugins.First();
+            trust.Accept(Read(2));
+            Check(trust.Describe(trust.Read<DirectPluginInfo>(first.Metadata), first.Metadata) == "",
+                "CPTS publisher revocation");
+            await RejectAsync<InvalidDataException>(() => Task.Run(() => trust.Accept(initial)));
+            Check(true, "CPTS rollback rejected");
+        }
+
         var ct = CancellationToken.None;
         var environment = new PluginEnvironment("avalonia", "windows", "x64", "1.0.5");
         var handler = new RegistryHandler();
         using var http = new HttpClient(handler);
         var index = PluginRegistry.LegacyIndex;
-        var store = new PluginStore(root, http, environment, index);
+        var store = new PluginStore(root, http, environment, index, handler.Anchor);
         var plugins = new PluginSummary("fixture", "Fixture", "Tests", "Integration fixture",
             "utilities", "assets/icon.svg", "plugins/fixture.json", false);
         handler.Json(index, new PluginIndex(1, DateTimeOffset.UtcNow, [plugins]));
@@ -52,7 +89,7 @@ internal static class PluginTests
         byte[] Bundle(PluginManifest value)
         {
             using var buffer = new MemoryStream();
-            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, leaveOpen: true))
             {
                 using (var stream = zip.CreateEntry("plugin.json").Open())
                     JsonSerializer.Serialize(stream, value, PluginRegistry.Json);
@@ -61,6 +98,12 @@ internal static class PluginTests
                 zip.CreateEntryFromFile(assembly, "Fixture.dll");
                 zip.CreateEntryFromFile(Path.Combine(AppContext.BaseDirectory, "CMCLauncher.PluginFixtureDependency.dll"),
                     "dependencies/CMCLauncher.PluginFixtureDependency.dll");
+                var inventory = zip.Entries.ToDictionary(x => x.FullName, x => {
+                    using var input = x.Open();
+                    return Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant();
+                });
+                using var sig = zip.CreateEntry("plugin.sig").Open();
+                JsonSerializer.Serialize(sig, handler.SignPackage(value.Id, value.Version, inventory), PluginRegistry.Json);
             }
             return buffer.ToArray();
         }
@@ -84,7 +127,7 @@ internal static class PluginTests
             (environment with { Framework = "winui" }).Select(detail, "alpha") is null,
             "Plugin channel, platform and UI compatibility");
         await store.Registry.ReadAsync(ct);
-        Check(handler.ConditionalRequests == 2, "Plugin Registry ETag conditional requests");
+        Check(handler.ConditionalRequests == 1, "Plugin Registry ETag conditional requests");
         handler.Offline = true;
         Check((await store.Registry.ReadAsync(ct)).Offline, "Plugin Registry network fallback");
         handler.Offline = false;
@@ -113,7 +156,27 @@ internal static class PluginTests
         await market.RefreshAsync(ct);
         await market.InstallAsync(detail, release, null, ct);
         var installed = store.Installed.Single();
-        var legacyConfig = Path.Combine(store.InstallDirectory(installed), "config.json");
+        Check((await store.VerifyInstalledAsync(installed)).Contains("Official Plugin"), "CPTS installed status");
+        var signaturePath = Path.Combine(store.InstallDirectory(installed), "plugin.sig");
+        var originalSignature = File.ReadAllBytes(signaturePath);
+        var signature = JsonSerializer.Deserialize<Cpts.Envelope>(originalSignature, PluginRegistry.Json)!;
+        File.WriteAllBytes(signaturePath, JsonSerializer.SerializeToUtf8Bytes(signature with {
+            Signature = Convert.ToBase64String(new byte[384]) }, PluginRegistry.Json));
+        Check((await store.VerifyInstalledAsync(installed)) == "", "CPTS invalid signature status");
+        await using (var unbadged = await market.OpenAsync(installed.Manifest.Id, ct))
+            Check(unbadged.Control != null, "Invalid certification does not block loading");
+        File.Delete(signaturePath);
+        await using (var unsigned = await market.OpenAsync(installed.Manifest.Id, ct))
+            Check(unsigned.Control != null, "Unsigned plugins load without a badge");
+        File.WriteAllBytes(signaturePath, originalSignature);
+        handler.Withdrawn = true;
+        await market.RefreshAsync(ct);
+        Check(await store.VerifyInstalledAsync(installed) == "", "Withdrawn badge disappears");
+        await using (var withdrawn = await market.OpenAsync(installed.Manifest.Id, ct))
+            Check(withdrawn.Control != null, "Withdrawal does not block loading");
+        handler.Withdrawn = false;
+        await market.RefreshAsync(ct);
+        var legacyConfig = store.ConfigurationFilePath(installed);
         File.Delete(legacyConfig); // Simulate an installed plugin from an older host.
         await using (var lease = await market.OpenAsync(installed.Manifest.Id, ct))
             Check(lease.Control?.ToString() == "Fixture page", "Plugin DLL uses the shared API and isolated dependency state");
@@ -155,7 +218,7 @@ internal static class PluginTests
         await using (var previousPage = await market.OpenAsync("fixture", ct))
             Check(previousPage.Control?.ToString() == "Fixture page" && store.Installed.Single().Previous is not null,
                 "Opening the current plugin does not activate or discard a staged update");
-        var nextStore = new PluginStore(root, http, environment, index);
+        var nextStore = new PluginStore(root, http, environment, index, handler.Anchor);
         var restart = new PluginMarket<object>(nextStore, plugin => new PluginHostContext(plugin, nextStore,
             () => "en_us", () => "light", () => { }, _ => { }, (_, _, _) => ValueTask.FromResult(true)));
         await restart.InitializeAsync(ct);
@@ -188,7 +251,7 @@ internal static class PluginTests
         }
         finally { Environment.SetEnvironmentVariable("CMCLAUNCHER_DISABLE_PLUGINS", existing); }
         await market.RemoveAsync(installed, ct);
-        var removed = new PluginStore(root, http, environment, index);
+        var removed = new PluginStore(root, http, environment, index, handler.Anchor);
         await new PluginMarket<object>(removed, _ => throw new Exception()).InitializeAsync(ct);
         Check(removed.Installed.Count == 0 && File.Exists(log), "Plugin uninstall preserves data");
 
@@ -204,10 +267,10 @@ internal static class PluginTests
         Check(!File.Exists(Path.Combine(root, "link")), "Plugin ZIP links rejected");
 
         await File.WriteAllTextAsync(Path.Combine(root, "plugins", "index.json"), "{bad}");
-        var corrupt = new PluginStore(root, http, environment);
+        var corrupt = new PluginStore(root, http, environment, null, handler.Anchor);
         Check(corrupt.ReadError is not null && corrupt.Installed.Count == 0, "Corrupt plugin installation record fails closed");
 
-        var direct = new PluginStore(Path.Combine(root, "direct"), http, environment);
+        var direct = new PluginStore(Path.Combine(root, "direct"), http, environment, null, handler.Anchor);
         var revision = new string('a', 40);
         var pinned = new Uri(PluginRegistry.OfficialIndex.AbsoluteUri.Replace("/main/", $"/{revision}/"));
         var directDll = await File.ReadAllBytesAsync(assembly);
@@ -226,6 +289,25 @@ internal static class PluginTests
         handler.Json(new Uri(pinned, directMetadata), directInfo);
         handler.Payload[new Uri(pinned, "FixturePlugin/src/CHANGELOG.md")] = "Direct fixture changes"u8.ToArray();
         handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] = directDll;
+        handler.NoSnapshot = true;
+        var plain = new PluginStore(Path.Combine(root, "plain"), http, environment);
+        var links = new PluginMarket<object>(plain, _ => throw new InvalidOperationException());
+        Check(CMCLauncher.LauncherLink.TryParse("cmclauncher://plugin/install/fixture", out var installLink),
+            "Website install link parses");
+        var pluginId = installLink!.Target;
+        handler.Json(new Uri(pinned, directMetadata), directInfo with { Delisted = true });
+        await RejectAsync<InvalidOperationException>(() => links.ResolveInstallLinkAsync(pluginId, false, ct));
+        handler.Json(new Uri(pinned, directMetadata), directInfo);
+        await RejectAsync<InvalidOperationException>(() => links.ResolveInstallLinkAsync("missing", true, ct));
+        var (plainDetail, linkedRelease) = await links.ResolveInstallLinkAsync(pluginId, false, ct);
+        Check(plain.Installed.Count == 0 && linkedRelease.Channel == "alpha",
+            "Resolving an install URL does not install before confirmation");
+        await plain.InstallAsync(plainDetail, linkedRelease, null, ct);
+        await RejectAsync<InvalidOperationException>(() => links.ResolveInstallLinkAsync(pluginId, false, ct));
+        Check(true, "Plugin link blocks missing, delisted and duplicate installations");
+        Check(plainDetail.TrustLabel == "" && (await plain.VerifyInstalledAsync(plain.Installed.Single())) == "",
+            "Market without CPTS snapshot installs without a badge");
+        handler.NoSnapshot = false;
         var directDetail = (await direct.Registry.ReadAsync(ct)).Plugins.Single();
         var directRelease = environment.Select(directDetail, "alpha")!;
         Check(directDetail.NameFor("zh_cn") == "测试插件" &&
@@ -242,9 +324,9 @@ internal static class PluginTests
         await direct.InstallAsync(directDetail, directRelease, null, ct);
         var directPath = Path.Combine(root, "direct", "plugins", "FixturePlugin");
         Check(direct.InstallDirectory(direct.Installed.Single()) == directPath &&
-            Directory.GetFiles(directPath).Select(Path.GetFileName).ToHashSet().SetEquals([entry.Assembly, "config.json", "info.json"]) &&
+            Directory.GetFiles(directPath).Select(Path.GetFileName).ToHashSet().SetEquals([entry.Assembly, "plugin.json", "plugin.sig"]) &&
             File.Exists(Path.Combine(root, "direct", "plugins", "index.json")),
-            "Direct install places config.json and info.json beside the DLL");
+            "Direct install places plugin.json and plugin.sig beside the DLL");
         // 验证旧宿主接口可发现新增的可选能力。 Verify optional capabilities are available through the original host interface.
         Action? queued = null;
         CMCLauncher.Plugin.IPluginHost host = new PluginHostContext(direct.Installed.Single(), direct,
@@ -254,7 +336,7 @@ internal static class PluginTests
             platform.ApiVersion == "0.1" && platform.ProcessArchitecture == "x64" && platform.OperatingSystem == "windows",
             "Plugin host exposes platform identifiers");
         var pluginConfig = (CMCLauncher.Plugin.IPluginConfiguration)host;
-        var directConfig = Path.Combine(directPath, "config.json");
+        var directConfig = direct.ConfigurationFilePath(direct.Installed.Single());
         Check(pluginConfig.ConfigurationFilePath == directConfig && File.ReadAllText(directConfig) == "{}",
             "Plugin configuration interface exposes its initialized local JSON file");
         await File.WriteAllTextAsync(directConfig, """{"theme":"dark"}""", ct);
@@ -330,10 +412,10 @@ internal static class PluginTests
         Check((await direct.ReadManifestAsync(directPath, ct)).Version == nextVersion &&
             direct.Installed.Single().Previous is { Archived: true }, "Direct updates retain the previous DLL outside the active directory");
         var stagedPlugin = direct.Installed.Single();
-        var previousConfig = Path.Combine(direct.InstallDirectory(stagedPlugin.Previous!), "config.json");
+        var previousConfig = direct.ConfigurationFilePath(stagedPlugin.Previous!);
         Check(pluginConfig.ConfigurationFilePath == previousConfig &&
             File.ReadAllText(directConfig) == """{"theme":"dark"}""",
-            "A staged update copies preferences and the previous version points to its own config");
+            "Versions share configuration outside signed files");
         await File.WriteAllTextAsync(previousConfig, """{"theme":"light"}""", ct);
         await direct.PrepareConfigurationAsync(stagedPlugin, ct);
         Check(File.ReadAllText(directConfig) == """{"theme":"light"}""",
@@ -346,7 +428,7 @@ internal static class PluginTests
             "Rollback restores the previous version and its config");
         var toolbox = new PluginMarket<object>(direct, _ => throw new InvalidOperationException("Toolbox enumeration must not load plugins"));
         Check(toolbox.Tools.Single().Manifest.Id == "fixture", "Installed direct preview appears in the toolbox on the stable market channel");
-        var reopenedStore = new PluginStore(Path.Combine(root, "direct"), http, environment);
+        var reopenedStore = new PluginStore(Path.Combine(root, "direct"), http, environment, null, handler.Anchor);
         var reopenedToolbox = new PluginMarket<object>(reopenedStore, _ => throw new InvalidOperationException("Toolbox enumeration must not load plugins"));
         Check(reopenedToolbox.Tools.Single().Manifest.Id == "fixture", "Installed direct preview appears in the toolbox after restart");
         await reopenedToolbox.SetEnabledAsync(reopenedStore.Installed.Single(), false, ct);
@@ -364,8 +446,44 @@ internal static class PluginTests
 
     private sealed class RegistryHandler : HttpMessageHandler
     {
+        private readonly RSA root = RSA.Create(3072), registry = RSA.Create(3072), publisher = RSA.Create(3072);
+        public string Anchor => Convert.ToBase64String(root.ExportSubjectPublicKeyInfo());
+        private int sequence;
+        private static Cpts.Envelope Sign(RSA key, string kid, string kind, object payload)
+        {
+            var body = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(payload, PluginRegistry.Json));
+            var message = System.Text.Encoding.ASCII.GetBytes($"CPTS1/{kind}/{kid}/{body}");
+            return new(kid, body, Convert.ToBase64String(key.SignData(message, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)));
+        }
+
+        public Cpts.Envelope SignPackage(string id, string version, Dictionary<string,string> inventory) =>
+            Sign(publisher, "fixture", "plugin", new Cpts.Inventory(id, version, inventory));
+
+        private void Publish(Uri uri)
+        {
+            var direct = uri.AbsolutePath.EndsWith("/plugins/cpts.json");
+            var metadata = direct ? "FixturePlugin/info.json" : "plugins/fixture.json";
+            var documents = new[] { "index.json", metadata }.ToDictionary(x => x, x => Convert.ToBase64String(Payload[new Uri(uri,x)]));
+            var packages = new Dictionary<string,Cpts.Envelope>();
+            if (direct)
+            {
+                var bytes = Payload[new Uri(uri, metadata)];
+                var info = JsonSerializer.Deserialize<DirectPluginInfo>(bytes, PluginRegistry.Json)!;
+                packages.Add(info.Id, SignPackage(info.Id, info.Version, new() {
+                    ["plugin.json"] = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+                    [info.Download.Path] = info.Download.Sha256 }));
+            }
+            Json(uri, new Cpts.Bundle(
+                Sign(root, "root", "keys", new Cpts.Keys(1, DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeSeconds(), new() {
+                    ["registry-test"] = Convert.ToBase64String(registry.ExportSubjectPublicKeyInfo()),
+                    ["fixture"] = Convert.ToBase64String(publisher.ExportSubjectPublicKeyInfo()) })),
+                Sign(root, "root", "publishers", new Cpts.Publishers(1, new() { ["fixture"] = new("Test", "official", ["fixture"]) })),
+                Sign(root, "root", "revocations", new Cpts.Revocations(1, [], Withdrawn ? ["Test"] : [], [])),
+                Sign(registry, "registry-test", "index", new Cpts.Index(1, ++sequence, documents, packages))));
+        }
+
         public readonly Dictionary<Uri, byte[]> Payload = new();
-        public bool Offline;
+        public bool Offline, NoSnapshot, Withdrawn;
         public int ConditionalRequests;
         public void Json<T>(Uri uri, T value) => Payload[uri] = JsonSerializer.SerializeToUtf8Bytes(value, PluginRegistry.Json);
 
@@ -373,6 +491,11 @@ internal static class PluginTests
         {
             if (Offline)
                 throw new HttpRequestException("Test network outage");
+            if (request.RequestUri!.AbsolutePath.EndsWith("/cpts.json"))
+            {
+                if (NoSnapshot) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                Publish(request.RequestUri);
+            }
             var bytes = Payload[request.RequestUri!];
             var hash = $"\"{Convert.ToHexString(SHA256.HashData(bytes))}\"";
             if (request.Headers.IfNoneMatch.Any())

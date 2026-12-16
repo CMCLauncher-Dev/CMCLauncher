@@ -31,7 +31,15 @@ internal static class LauncherLinkTests
             oauth.Callback?.OriginalString == callback,
             "Launcher URL routes decode names and preserve OAuth callback parameters");
 
+        // 浏览器可请求安装，但该动作不在代理可用的协议列表内。
+        // Browsers can request installation, but the agent route allowlist excludes it.
+        check(LauncherLink.TryParse("cmclauncher://plugin/install/nbt-editor-winui", out var plugin) &&
+            plugin is { Action: LauncherLinkAction.InstallPlugin, Target: "nbt-editor-winui" } &&
+            !LauncherLink.TryParseAiAgentLink("cmclauncher://plugin/install/test", out _), "Plugin installation URL");
         string[] invalid = [
+            "cmclauncher://plugin/install/", "cmclauncher://plugin/install/../evil",
+            "cmclauncher://plugin/install/x?url=evil", "cmclauncher://plugin/install/x%2fy",
+            "cmclauncher://plugin/install/x#y", "cmclauncher://plugin/install/x--y",
             "https://launch/1.21.1", "cmclauncher://launch/a/b", "cmclauncher://launch/%2e%2e",
             "cmclauncher://launch/a%2fb", "cmclauncher://launch/a%5cb", "cmclauncher://download/",
             "cmclauncher://download/1.21.1?source=elsewhere", "cmclauncher://download/%ZZ",

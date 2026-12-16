@@ -73,6 +73,13 @@ public sealed partial class MainWindow
         await launcherLinkStartupReady.Task.WaitAsync(updateLifetime.Token);
         if (link.FromAiAgent && !store.Config.Settings.AllowAiAgentControl)
             return;
+        // 将安装请求交给市场处理，避免把插件 ID 误当成游戏实例名。
+        // Dispatch installation to the market before resolving a game instance by name.
+        if (link.Action == LauncherLinkAction.InstallPlugin)
+        {
+            await InstallPluginLinkAsync(link.Target);
+            return;
+        }
         if (link.Action == LauncherLinkAction.Download)
         {
             page = "downloads";
