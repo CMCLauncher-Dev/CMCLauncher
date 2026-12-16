@@ -1,3 +1,4 @@
+﻿# 让 WinUI 原生资源语言与启动器实际分发的语言包保持一致。
 # Keep native WinUI resources aligned with the interface packs shipped by the launcher.
 function Get-LauncherMuiLanguages
 {

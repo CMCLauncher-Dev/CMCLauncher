@@ -1,3 +1,5 @@
+﻿# 替换文件前检查更新目标，并保留备份供失败时回滚。
+# Check update destinations before replacing files and retain backups for rollback.
 param([Parameter(Mandatory = $true)][string]$PlanPath, [switch]$NoDialog)
 $ErrorActionPreference = 'Stop'
 $work = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($PlanPath))
@@ -19,6 +21,7 @@ function Safe-Path([string]$root, [string]$relative) {
 }
 try {
     $plan = Get-Content -LiteralPath $PlanPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    # 先检查所有目标路径，再开始替换，避免更新到一半才发现路径无效。
     # Preflight every destination before making any changes.
     foreach ($relative in $plan.Files) {
         $target = Safe-Path $plan.Root $relative

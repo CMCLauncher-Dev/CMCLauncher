@@ -15,12 +15,16 @@ namespace CMCLauncher.Plugins;
 
 public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : class
 {
+    // 此加载上下文用于依赖解析和卸载。插件仍拥有宿主权限，不受安全沙箱隔离。
+    // This load context resolves dependencies and supports unloading. Plugins retain host privileges and are not sandboxed.
     private sealed class LoadScope(string path) : AssemblyLoadContext(isCollectible: true)
     {
         private readonly AssemblyDependencyResolver resolver = new(path);
 
         protected override Assembly? Load(AssemblyName name)
         {
+            // 共享宿主 API 和界面程序集，保证跨加载上下文传递的接口具有相同类型标识。
+            // Share host API and UI assemblies to preserve type identity across load contexts.
             var simple = name.Name!;
             if (simple == typeof(IPlugin).Assembly.GetName().Name || simple == typeof(TControl).Assembly.GetName().Name ||
                 simple == "Avalonia" || simple.StartsWith("Avalonia.", StringComparison.Ordinal) ||

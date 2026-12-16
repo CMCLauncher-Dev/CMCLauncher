@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 为旧版 Windows 上特定的整合包下载握手故障提供备用传输路径。
+// Provide a fallback for specific TLS handshake failures during pack downloads on older Windows systems.
+// ============================================================================
 #if NET6_0
 using System.Collections.Concurrent;
 using System.ComponentModel;

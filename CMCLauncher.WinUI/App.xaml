@@ -8,10 +8,12 @@
   <Application.Resources>
     <ResourceDictionary>
       <!-- 先加载 WinUI 默认控件资源，下面再补充应用的主题色和样式。 -->
+      <!-- Load default WinUI control resources before adding application colors and styles. -->
       <ResourceDictionary.MergedDictionaries>
         <controls:XamlControlsResources />
       </ResourceDictionary.MergedDictionaries>
       <!-- 这些资源随 RequestedTheme 切换，代码创建的配色画刷另由 ApplyTheme 更新。 -->
+      <!-- RequestedTheme switches these resources. ApplyTheme updates brushes created in code. -->
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush

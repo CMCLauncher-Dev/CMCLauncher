@@ -1,3 +1,5 @@
+﻿// 将启动器的版本和结构编号映射到 cubiomes，提供种子地图渲染和生物群系名称查询。
+// Map launcher version and structure IDs to cubiomes for seed rendering and biome name lookup.
 #include <string.h>
 #include "cubiomes/finders.h"
 #include "cubiomes/util.h"
@@ -19,6 +21,8 @@ static const int structures[] = {
     Trail_Ruins, Trial_Chambers, -1, Fortress, Bastion, Ruined_Portal_N, End_City, End_Gateway
 };
 
+// 负坐标也要向下取整，否则原点两侧的区块边界会错位。
+// Round negative coordinates down so region boundaries align on both sides of the origin.
 static int floor_div(int value, int divisor)
 {
     return value / divisor - (value % divisor < 0);

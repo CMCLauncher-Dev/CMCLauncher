@@ -1,3 +1,4 @@
+// 脚本不可用时保持导航可见，仅在脚本运行后启用折叠菜单。
 // Keep navigation visible when scripts are disabled or unavailable.
 const toggle = document.querySelector('.menu-toggle');
 const navigation = document.querySelector('#main-nav');

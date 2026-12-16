@@ -1,3 +1,5 @@
+﻿# 检查受版本控制的文件和发布归档，防止意外分发 CurseForge 密钥。
+# Check tracked files and release archives for accidental exposure of the CurseForge key.
 param(
     [Parameter(Mandatory = $true)][string]$ArchivePath
 )

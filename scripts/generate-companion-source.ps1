@@ -1,4 +1,5 @@
-﻿# 把 WinUI 运行所需的资源转成 C# 字节数组，供单文件版本首次启动时释放。
+﻿# Embed WinUI resources as C# byte arrays for extraction on the first single-file launch.
+# 把 WinUI 运行所需的资源转成 C# 字节数组，供单文件版本首次启动时释放。
 param(
     [Parameter(Mandatory = $true)][string]$TargetDir,
     [Parameter(Mandatory = $true)][string]$OutputPath

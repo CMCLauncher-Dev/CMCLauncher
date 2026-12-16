@@ -299,11 +299,11 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     }
 
     // 带缓存的 JSON 读取：先尝试本地缓存（按 URI 的 SHA-256 命名），
-    // 再发起网络请求（12 秒超时、ETag 协商、4 大小限制）；
+    // 再发起网络请求（12 秒超时、ETag 协商、4 MiB 大小限制）；
     // 网络失败时回退到缓存（标记离线），无缓存则抛出 IOException。
     // Cached JSON read: first tries the local cache (named by the URI's
     // SHA-256), then makes a network request (12-second timeout, ETag
-    // negotiation, 4MB limit); on network failure falls back to the
+    // negotiation, 4 MiB limit); on network failure falls back to the
     // cache (marked offline), or throws IOException when no cache exists.
     private async Task<(T Data, bool Offline)> GetAsync<T>(Uri uri, Action<T> validate, CancellationToken token)
     {

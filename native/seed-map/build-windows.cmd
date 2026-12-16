@@ -1,4 +1,6 @@
 @echo off
+rem 优先使用 Visual Studio 的 64 位工具链，不可用时尝试 GCC。
+rem Prefer the 64-bit Visual Studio toolchain and fall back to GCC when unavailable.
 setlocal
 if not exist "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" goto gcc
 for /f "usebackq delims=" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%V"

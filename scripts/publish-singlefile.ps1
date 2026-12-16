@@ -1,3 +1,4 @@
+﻿# 构建便携运行环境，校验归档后再嵌入单个可执行文件。
 # Build the portable runtime, then embed its validated archive in one executable.
 param(
     [string]$OutputDir = "dist/cmc-launcher-single",

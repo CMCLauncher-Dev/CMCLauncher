@@ -1,3 +1,4 @@
+﻿# 发布时仅保留启动器所支持语言的 WinUI 资源。
 # Only ship WinUI resources for the launcher's bundled interface languages.
 param([Parameter(Mandatory = $true)][string]$PublishDir)
 $ErrorActionPreference = 'Stop'

@@ -1,3 +1,4 @@
+﻿# Archive the publish directory and recheck the ZIP for sensitive files and the application executable.
 # 从发布目录制作 ZIP，并在压缩包生成后重新检查敏感文件和主程序。
 param(
     [string]$PublishDirectory = "dist/cmc-launcher",
