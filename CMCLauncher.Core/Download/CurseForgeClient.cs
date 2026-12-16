@@ -388,6 +388,18 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         GetAsync<System.Text.Json.Nodes.JsonNode>(relative, ct);
 
     /// <summary>
+    /// 允许的下载重定向主机：只能落在 CurseForge 自有 CDN 域内，
+    /// 防止认证头或凭据被带到第三方主机。
+    /// </summary>
+    /// <summary>
+    /// Allowed download redirect hosts: only CurseForge-owned CDN domains,
+    /// preventing authentication headers or credentials from leaving to a
+    /// third-party host.
+    /// </summary>
+    static bool IsTrustedDownloadHost(Uri uri) =>
+        uri.IdnHost is "edge.forgecdn.net" or "media.forgecdn.net" or "mediafilez.forgecdn.net";
+
+    /// <summary>
     /// 使用 API 密钥下载文件：校验 URL、大小与 SHA-1 哈希，
     /// 先写临时文件再原子替换，失败时清理临时文件。
     /// </summary>
@@ -430,59 +442,97 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         var temporary = target + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.Add("x-api-key", key);
-            using var response = await http.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                ct
-            );
-            if (!response.IsSuccessStatusCode)
-                throw new CurseForgeApiException(
-                    response.StatusCode,
-                    response.Headers.RetryAfter?.Delta
-                );
-            await using var source = await response.Content.ReadAsStreamAsync(ct);
-            using var digest = System.Security.Cryptography.IncrementalHash.CreateHash(
-                System.Security.Cryptography.HashAlgorithmName.SHA1
-            );
-            await using (
-                var output = new FileStream(
-                    temporary,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
-                    131072,
-                    true
-                )
-            )
+            // 手动跟随 CDN 重定向：edge.forgecdn.net 可能返回 3xx 跳到自家 CDN
+            // 节点，每次都重新校验目标主机，且 x-api-key 只在 edge 主机转发，
+            // 绝不把密钥带给第三方主机。
+            // Manually follows CDN redirects: edge.forgecdn.net may answer
+            // 3xx toward a sibling CDN; every hop is re-validated and the API
+            // key is only forwarded on the edge host, never to a third party.
+            var current = uri;
+            for (var redirects = 0; ; redirects++)
             {
-                var buffer = new byte[131072];
-                long total = 0;
-                int count;
-                while ((count = await source.ReadAsync(buffer, ct)) > 0)
-                {
-                    total += count;
-                    if (total > size)
-                        throw new InvalidDataException(
-                            "CurseForge file exceeds its declared size."
-                        );
-                    digest.AppendData(buffer, 0, count);
-                    await output.WriteAsync(buffer.AsMemory(0, count), ct);
-                    received?.Invoke(count);
-                }
                 if (
-                    total != size
-                    || !Convert
-                        .ToHexString(digest.GetHashAndReset())
-                        .Equals(hash, StringComparison.OrdinalIgnoreCase)
+                    redirects > 0
+                    && (
+                        current.Scheme != Uri.UriSchemeHttps
+                        || !current.IsDefaultPort
+                        || current.UserInfo.Length != 0
+                        || current.Fragment.Length != 0
+                        || !IsTrustedDownloadHost(current)
+                    )
                 )
                     throw new InvalidDataException(
-                        "CurseForge file failed integrity verification."
+                        "Unsupported CurseForge download redirect."
                     );
+                using var request = new HttpRequestMessage(HttpMethod.Get, current);
+                if (current.IdnHost == "edge.forgecdn.net")
+                    request.Headers.Add("x-api-key", key);
+                using var response = await http.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    ct
+                );
+                if (
+                    (int)response.StatusCode is >= 300 and < 400
+                    && response.Headers.Location is { } location
+                )
+                {
+                    if (redirects >= 5)
+                        throw new CurseForgeApiException(
+                            response.StatusCode,
+                            response.Headers.RetryAfter?.Delta
+                        );
+                    current = new Uri(current, location);
+                    continue;
+                }
+                if (!response.IsSuccessStatusCode)
+                    throw new CurseForgeApiException(
+                        response.StatusCode,
+                        response.Headers.RetryAfter?.Delta
+                    );
+                await using var source = await response.Content.ReadAsStreamAsync(ct);
+                using var digest = System.Security.Cryptography.IncrementalHash.CreateHash(
+                    System.Security.Cryptography.HashAlgorithmName.SHA1
+                );
+                await using (
+                    var output = new FileStream(
+                        temporary,
+                        FileMode.CreateNew,
+                        FileAccess.Write,
+                        FileShare.None,
+                        131072,
+                        true
+                    )
+                )
+                {
+                    var buffer = new byte[131072];
+                    long total = 0;
+                    int count;
+                    while ((count = await source.ReadAsync(buffer, ct)) > 0)
+                    {
+                        total += count;
+                        if (total > size)
+                            throw new InvalidDataException(
+                                "CurseForge file exceeds its declared size."
+                            );
+                        digest.AppendData(buffer, 0, count);
+                        await output.WriteAsync(buffer.AsMemory(0, count), ct);
+                        received?.Invoke(count);
+                    }
+                    if (
+                        total != size
+                        || !Convert
+                            .ToHexString(digest.GetHashAndReset())
+                            .Equals(hash, StringComparison.OrdinalIgnoreCase)
+                    )
+                        throw new InvalidDataException(
+                            "CurseForge file failed integrity verification."
+                        );
+                }
+                ct.ThrowIfCancellationRequested();
+                File.Move(temporary, target, false);
+                return;
             }
-            ct.ThrowIfCancellationRequested();
-            File.Move(temporary, target, false);
         }
         finally
         {

@@ -66,6 +66,7 @@ static class CurseForgeCommunityTests
         var denied = false;
         var badHash = false;
         var mapMode = false;
+        string? redirectTarget = null;
         byte[] mapBytes;
         using (var data = new MemoryStream())
         {
@@ -86,11 +87,16 @@ static class CurseForgeCommunityTests
             true,
             new Handler(request =>
             {
-                Check(
-                    request.Headers.GetValues("x-api-key").Single() == "fixture-not-a-real-key",
-                    "Missing per-request authentication"
-                );
                 var uri = request.RequestUri!;
+                Check(
+                    uri.Host is not ("media.forgecdn.net" or "mediafilez.forgecdn.net")
+                        ? request.Headers.GetValues("x-api-key").Single()
+                            == "fixture-not-a-real-key"
+                        : !request.Headers.Contains("x-api-key"),
+                    uri.Host is not ("media.forgecdn.net" or "mediafilez.forgecdn.net")
+                        ? "Missing per-request authentication"
+                        : "API key leaked to a sibling CDN host"
+                );
                 calls.Add(uri);
                 if (uri.AbsolutePath.EndsWith("/mods/8/files"))
                 {
@@ -123,6 +129,18 @@ static class CurseForgeCommunityTests
                     );
                 }
                 if (uri.Host == "edge.forgecdn.net")
+                    return redirectTarget is { } destination
+                        ? new(HttpStatusCode.Found)
+                        {
+                            Headers = { Location = new Uri(destination) },
+                        }
+                        : new(HttpStatusCode.OK)
+                        {
+                            Content = mapMode
+                                ? new ByteArrayContent(mapBytes)
+                                : new StringContent("abc", Encoding.UTF8),
+                        };
+                if (uri.Host is "media.forgecdn.net" or "mediafilez.forgecdn.net")
                     return new(HttpStatusCode.OK)
                     {
                         Content = mapMode
@@ -297,6 +315,32 @@ static class CurseForgeCommunityTests
         await service.DownloadFile(7, 9, target, default);
         Check(System.IO.File.ReadAllText(target) == "abc", "Authenticated download failed");
         System.IO.File.Delete(target);
+
+        // 白名单重定向：edge.forgecdn.net 可以 302 到自家 CDN 节点，
+        // 手动跟随后仍应完成下载，且兄弟 CDN 主机绝不携带 x-api-key。
+        redirectTarget = "https://mediafilez.forgecdn.net/files/1/2/fixture.jar";
+        await service.DownloadFile(7, 9, target, default);
+        Check(
+            System.IO.File.ReadAllText(target) == "abc"
+                && calls.Any(
+                    uri => uri.Host is "media.forgecdn.net" or "mediafilez.forgecdn.net"
+                ),
+            "Whitelisted CDN redirect was not followed"
+        );
+        System.IO.File.Delete(target);
+        redirectTarget = null;
+
+        // 非白名单重定向：只能落在 forgecdn.net 域内，落到第三方主机即拒绝。
+        var safeEdgeCalls = calls.Count(u => u.Host == "edge.forgecdn.net");
+        redirectTarget = "https://evil.example/fixture.jar";
+        await Reject(() => service.DownloadFile(7, 9, target, default));
+        Check(
+            calls.Count(u => u.Host == "edge.forgecdn.net") == safeEdgeCalls + 1
+                && !calls.Any(u => u.Host == "evil.example")
+                && !System.IO.File.Exists(target),
+            "Untrusted redirect must not be followed"
+        );
+        redirectTarget = null;
         denied = true;
         var before = calls.Count(u => u.Host == "edge.forgecdn.net");
         await Reject(() => service.DownloadFile(7, 9, target, default));
