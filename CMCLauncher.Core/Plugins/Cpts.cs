@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace CMCLauncher.Plugins;
 
-internal sealed class Cpts(string directory, string anchor = Cpts.Root)
+internal sealed class Cpts(string directory, string anchor = Cpts.Root, string? launcherRoot = null)
 {
     // 根公钥随启动器发布，不能从待验证的市场快照中获取。
     // Ship the trust anchor with the launcher so a snapshot cannot supply its own root.
@@ -178,8 +178,16 @@ internal sealed class Cpts(string directory, string anchor = Cpts.Root)
         byte[]? signature = null, result = null;
         long remaining = 512L << 20;
         root = Path.GetFullPath(root);
-        for (var parent = new DirectoryInfo(root); parent != null; parent = parent.Parent)
+        // macOS 的 /var 等系统路径可能是链接。检查启动器根目录及其下的每一级目录。
+        // System paths such as /var on macOS may be symlinks. Check the launcher root and every level below it.
+        var boundary = Path.TrimEndingDirectorySeparator(Path.GetFullPath(launcherRoot ?? directory));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        for (var parent = new DirectoryInfo(root); ; parent = parent.Parent ?? throw Invalid())
+        {
             Require(!parent.Attributes.HasFlag(FileAttributes.ReparsePoint));
+            if (parent.FullName.Equals(boundary, comparison))
+                break;
+        }
         Visit(root);
         // 安装文件完整性与发布者认证独立。撤销标识不会改变已安装文件的基准摘要。
         // Installation integrity is independent of publisher certification.

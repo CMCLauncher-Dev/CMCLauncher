@@ -40,8 +40,8 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // 实际使用的索引地址（默认官方索引）。
     // The index URL actually used (defaults to the official index).
-    internal PluginRegistry(HttpClient client, string cache, Uri? uri, string anchor) : this(client, cache, uri)
-        => Trust = new(cache, anchor);
+    internal PluginRegistry(HttpClient client, string cache, Uri? uri, string anchor, string launcherRoot) : this(client, cache, uri)
+        => Trust = new(cache, anchor, launcherRoot);
 
     internal Cpts Trust { get; } = new(cacheDirectory);
     private readonly Uri source = index ?? OfficialIndex;

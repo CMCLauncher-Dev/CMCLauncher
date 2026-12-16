@@ -50,7 +50,7 @@ public sealed class PluginStore
         legacyRoot = Path.Combine(launcherRoot, "Plugins");
         data = Path.Combine(launcherRoot, "PluginData");
         statePath = Path.Combine(root, "index.json");
-        Registry = new(http, Path.Combine(root, "registry-cache"), registry, anchor);
+        Registry = new(http, Path.Combine(root, "registry-cache"), registry, anchor, Path.GetFullPath(launcherRoot));
         try
         {
             var existingState = File.Exists(statePath) ? statePath : Path.Combine(legacyRoot, "installed.json");

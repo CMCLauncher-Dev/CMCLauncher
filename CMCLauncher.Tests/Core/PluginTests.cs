@@ -72,6 +72,23 @@ internal static class PluginTests
             Check(true, "CPTS rollback rejected");
         }
 
+        if (!OperatingSystem.IsWindows())
+        {
+            var physical = Directory.CreateDirectory(Path.Combine(root, "physical")).FullName;
+            var alias = Directory.CreateSymbolicLink(Path.Combine(root, "alias"), physical).FullName;
+            var launcherPath = Directory.CreateDirectory(Path.Combine(alias, "launcher")).FullName;
+            var package = Directory.CreateDirectory(Path.Combine(launcherPath, "plugins", "fixture")).FullName;
+            File.WriteAllText(Path.Combine(package, "plugin.json"), "{}");
+            var policy = new Cpts(Path.Combine(launcherPath, "cache"), launcherRoot: launcherPath);
+            byte[] ReadPackage(string path) => policy.CheckDirectory(path, "fixture", "1.0.0", "plugin.json");
+            Check(ReadPackage(package).Length == 2, "System symlinks above the launcher root are allowed");
+            var linked = Directory.CreateSymbolicLink(Path.Combine(launcherPath, "linked"), Path.GetDirectoryName(package)!);
+            await RejectAsync<InvalidDataException>(() => Task.FromResult(ReadPackage(Path.Combine(linked.FullName, "fixture"))));
+            File.CreateSymbolicLink(Path.Combine(package, "extra"), Path.Combine(package, "plugin.json"));
+            await RejectAsync<InvalidDataException>(() => Task.FromResult(ReadPackage(package)));
+            Check(true, "CPTS rejects linked ancestors inside the launcher and links in the package");
+        }
+
         var ct = CancellationToken.None;
         var environment = new PluginEnvironment("avalonia", "windows", "x64", "1.0.5");
         var handler = new RegistryHandler();
