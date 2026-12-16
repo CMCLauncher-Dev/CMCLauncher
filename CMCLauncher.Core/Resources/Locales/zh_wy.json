@@ -504,6 +504,8 @@
     "Game download source": "游戏下载之源",
     "Prefer official sources": "多用官方之源",
     "Prefer official sources; switch to mirrors if slow": "先官源，缓则易以镜像",
+    "Blank uses the built-in key. Create your own at console.curseforge.com.": "留空则用内置之 key，可往 console.curseforge.com 自造之。",
+    "CurseForge API key": "CurseForge API 之钥",
     "No proxy": "不用代理",
     "Proxy address": "代理之址",
     "Proxy settings saved": "代理之设已存",

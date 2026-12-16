@@ -146,7 +146,7 @@ public sealed class CurseForgeService(LauncherCore core)
 
         CurseForgeCredentials.RequireApiKey();
         using var api = new CurseForgeClient(
-            () => CurseForgeCredentials.ConfiguredApiKey,
+            CurseForgeCredentials.Provider,
             applicationAccessApproved: true
         );
         // 解析元数据时不通过共享 HTTP 传输通道转发凭据。
