@@ -1,93 +1,96 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f6f6f3" />
-    <meta
-      name="description"
-      content="CMCLauncher is a native Windows launcher for Minecraft Java Edition."
-    />
-    <title>CMCLauncher</title>
-    <link rel="icon" href="assets/cmc-logo.png" type="image/png" />
-    <link rel="stylesheet" href="styles.css" />
-    <script src="app.js" defer></script>
-  </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <header class="site-header">
-      <a class="brand" href="#main"
-        ><img src="assets/cmc-logo.png" alt="" width="30" height="30" />CMCLauncher</a
-      ><button class="menu-toggle" type="button" aria-controls="main-nav" aria-expanded="false">
-        Menu
-      </button>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eff5fc">
+  <meta name="description" content="CMCLauncher is an open-source, cross-platform Minecraft Java Edition launcher. Manage instances, discover mods and modpacks, and launch from one place.">
+  <title>CMCLauncher · Minecraft Java Edition launcher</title>
+  <link rel="icon" href="assets/cmc-logo.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="container header-inner">
+      <a class="brand" href="#main"><img src="assets/cmc-logo.png" alt="" width="36" height="36">CMCLauncher</a>
+      <button class="menu-toggle" hidden type="button" aria-controls="main-nav" aria-expanded="false">Menu</button>
       <nav id="main-nav" aria-label="Main navigation">
-        <a href="#features">Features</a
-        ><a href="https://github.com/CMCLauncher-Dev/CMCLauncher">GitHub ↗</a>
+        <a href="index.html" aria-current="page">Home</a>
+        <a href="features.html">Features</a>
+        <a href="downloads.html">Downloads</a>
+        <a href="support.html">Support</a>
+        <a href="https://plugin.cmclauncher.org/">Plugins <span aria-hidden="true">&#8599;</span></a>
+        <a class="nav-repository" href="https://github.com/CMCLauncher-Dev/CMCLauncher">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
-    </header>
-    <main id="main">
-      <section class="hero">
-        <p class="eyebrow">MINECRAFT JAVA · WINDOWS x64</p>
-        <h1>Your worlds.<br />One launcher.</h1>
-        <p class="description">Manage instances, discover modpacks, and get back to the game.</p>
-        <div class="actions">
-          <a class="download-button" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases/latest"
-            >Download for Windows <span aria-hidden="true">↓</span></a
-          ><a href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases">All releases ↗</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="hero-band">
+      <div class="container hero">
+        <div class="hero-copy">
+          <p class="kicker"><span class="status-dot"></span>Minecraft Java Edition</p>
+          <h1>All your worlds.<br><em>One launcher.</em></h1>
+          <p class="lede">Keep your Minecraft instances organized, find your next modpack, and get back into the game.</p>
+          <div class="actions">
+            <a class="button primary" href="downloads.html">Choose your download <span aria-hidden="true">↓</span></a>
+            <a class="button secondary" href="features.html">Explore features <span aria-hidden="true">↗</span></a>
+          </div>
+          <p class="requirements">Windows <span aria-hidden="true">·</span> Linux preview <span aria-hidden="true">·</span> macOS preview</p>
         </div>
-        <p class="requirements">Windows 10 2004 or later · Runtimes included</p>
-      </section>
-      <figure class="preview">
-        <img
-          src="assets/launcher-home.png"
-          width="1262"
-          height="811"
-          fetchpriority="high"
-          alt="CMCLauncher home screen with game instances and a launch button"
-        />
-      </figure>
-      <section class="features" id="features" aria-label="Features">
-        <article>
-          <h2>Keep things organized.</h2>
-          <p>Separate instances, existing installations, and your saves and mods in one place.</p>
-        </article>
-        <article>
-          <h2>Find something new.</h2>
-          <p>Browse Modrinth and CurseForge. Install content for your game version and loader.</p>
-        </article>
-        <article>
-          <h2>Feel at home.</h2>
-          <p>Native Windows controls, light and dark themes, and built-in Java management.</p>
-        </article>
-      </section>
-      <section class="faq" aria-label="Common questions">
-        <details>
-          <summary>Do I need .NET or Java?<span aria-hidden="true">+</span></summary>
-          <p>
-            .NET and the Windows App SDK are included. Minecraft needs Java, which you can download
-            or select inside the launcher.
-          </p>
-        </details>
-        <details>
-          <summary>Can I use my existing games?<span aria-hidden="true">+</span></summary>
-          <p>Yes. Import existing Minecraft installations or supported modpack archives.</p>
-        </details>
-        <details>
-          <summary>Need help?<span aria-hidden="true">+</span></summary>
-          <p>
-            Visit <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/issues">GitHub Issues</a> to report
-            a problem or request a feature.
-          </p>
-        </details>
-      </section>
-    </main>
-    <footer>
-      <div>
-        <span>CMCLauncher</span
-        ><a href="https://github.com/CMCLauncher-Dev/CMCLauncher/blob/main/LICENSE">GPL-3.0</a>
+
+        <figure class="preview">
+          <div class="preview-frame">
+            <div class="preview-bar" aria-hidden="true"><span></span><span></span><span></span><strong>CMCLauncher / Home</strong></div>
+            <img src="assets/launcher-home.png" width="1262" height="811" fetchpriority="high" alt="CMCLauncher home screen with game instances and a launch button">
+          </div>
+          <figcaption>CMCLauncher on Windows (WinUI 3)</figcaption>
+        </figure>
       </div>
+    </div>
+
+    <section class="container section" id="features" aria-labelledby="features-title">
+      <div class="section-intro"><p class="kicker">Launcher highlights</p><h2 id="features-title">Make a modded setup your own.</h2></div>
+      <div class="feature-grid">
+        <article class="feature"><span class="feature-number" aria-hidden="true">01</span><h3>Move an existing setup</h3><p>Import a Minecraft folder or compatible instances from other launchers, and keep modded and vanilla setups in separate game directories.</p></article>
+        <article class="feature"><span class="feature-number" aria-hidden="true">02</span><h3>Make a modpack from your instance</h3><p>Pick which mods, configs, resource packs, and other instance files to include before exporting a shareable archive.</p></article>
+        <article class="feature"><span class="feature-number" aria-hidden="true">03</span><h3>Translate mods without repacking them</h3><p>Generate a Minecraft resource pack for a mod’s language strings. Enable it in-game; the original mod JAR stays untouched.</p></article>
+      </div>
+      <p class="section-link"><a href="features.html">Explore all feature highlights</a></p>
+    </section>
+
+    <section class="container section platform-strip" aria-labelledby="platforms-title">
+      <div><p class="kicker">Platform support</p><h2 id="platforms-title">Choose the build for your desktop.</h2><p>WinUI 3 on Windows 10/11. Avalonia on Linux, macOS, and experimental Windows 8.1 builds.</p></div>
+      <a class="button secondary" href="downloads.html">Compare platforms</a>
+    </section>
+    <section class="container section faq" id="faq" aria-labelledby="faq-title">
+      <div class="section-intro">
+        <p class="kicker">Getting started</p>
+        <h2 id="faq-title">Before you launch.</h2><p class="section-link"><a href="support.html">Read the setup guide</a></p>
+      </div>
+      <div class="questions">
+        <details>
+          <summary>Do I need to install .NET or Java?</summary>
+          <p>.NET and the Windows App SDK are included in the Windows package. Minecraft needs Java; you can download it or choose an existing installation in the launcher.</p>
+        </details>
+        <details>
+          <summary>Can I use my existing Minecraft installations?</summary>
+          <p>Yes. Import existing installations or supported modpack archives.</p>
+        </details>
+        <details>
+          <summary>Where can I report a problem?</summary>
+          <p>Use <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/issues">GitHub Issues</a> to report a bug or ask for a feature.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div><a class="footer-brand" href="#main">CMCLauncher</a><a href="LICENSE">AGPL-3.0</a></div>
       <p>Not an official Minecraft product. Not affiliated with Mojang or Microsoft.</p>
-    </footer>
-  </body>
+    </div>
+  </footer>
+</body>
 </html>

@@ -1,23 +1,33 @@
+// Keep navigation visible when scripts are disabled or unavailable.
 const toggle = document.querySelector('.menu-toggle');
 const navigation = document.querySelector('#main-nav');
 
-function closeMenu() {
-  toggle.setAttribute('aria-expanded', 'false');
-  navigation.classList.remove('is-open');
-}
+if (toggle && navigation) {
+  const compact = window.matchMedia('(max-width: 760px)');
+  const setOpen = (open) => {
+    toggle.setAttribute('aria-expanded', String(open));
+    navigation.hidden = compact.matches && !open;
+  };
+  const syncLayout = () => {
+    toggle.hidden = !compact.matches;
+    setOpen(false);
+  };
 
-toggle.addEventListener('click', () => {
-  const expanded = toggle.getAttribute('aria-expanded') !== 'true';
-  toggle.setAttribute('aria-expanded', String(expanded));
-  navigation.classList.toggle('is-open', expanded);
-});
-navigation.addEventListener('click', (event) => {
-  if (event.target.closest('a')) closeMenu();
-});
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-    closeMenu();
-    toggle.focus();
-  }
-});
-window.matchMedia('(min-width: 721px)').addEventListener('change', closeMenu);
+  toggle.addEventListener('click', () => setOpen(navigation.hidden));
+  navigation.addEventListener('click', (event) => {
+    if (compact.matches && event.target.closest('a')) {
+      toggle.focus();
+      setOpen(false);
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && compact.matches && !navigation.hidden) {
+      toggle.focus();
+      setOpen(false);
+    }
+  });
+  if (compact.addEventListener) compact.addEventListener('change', syncLayout);
+  else compact.addListener(syncLayout);
+
+  syncLayout();
+}
