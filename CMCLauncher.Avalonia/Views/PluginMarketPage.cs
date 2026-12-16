@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：插件市场页面部分，用于浏览与安装插件。
@@ -35,6 +35,48 @@ public sealed partial class MainWindow
     private double marketOffset;
     private ScrollViewer? marketScroll;
     private ComboBox? marketCategory;
+    private bool MarketChinese => MarketLocale?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+    private TextBlock SafetyText()
+    {
+        var warning = T(PluginSafety, 13, true);
+        warning.Foreground = new SolidColorBrush(Color.Parse(Light ? "#B42328" : "#FF9090"));
+        warning.FontWeight = FontWeight.Bold;
+        return warning;
+    }
+
+    // 网页只能请求安装。由启动器显示解析出的版本和来源，并等待用户确认。
+    // A website can only request installation. Show the resolved version and source and wait for confirmation.
+    private async Task InstallPluginLinkAsync(string id)
+    {
+        var zh = MarketChinese;
+        if (Market.Operation != null)
+        {
+            ShowToast(zh ? "插件市场正忙，请稍后重试。" : "Plugin market is busy. Try again shortly.");
+            return;
+        }
+        ShowToast((zh ? "正在查找插件 " : "Looking up plugin ") + id);
+        await RunMarketCoreAsync(async token =>
+        {
+            var (detail, release) = await Market.ResolveInstallLinkAsync(id, zh, token);
+            var badge = PluginLabel(detail.IsOfficial, detail.Author);
+            var message = $"{detail.NameFor(MarketLocale)} ({id})\n{release.Version} · {release.Channel} · {badge}\n{PluginRegistry.OfficialIndex.Host}\n{PluginSafety}";
+            if (!await ConfirmPluginAsync(zh ? "安装或更新插件" : "Install or update plugin", message, token))
+                return;
+            await InstallFromMarketAsync(detail, release, token);
+            ShowToast((zh ? "已安装 " : "Installed ") + id);
+        });
+        if (Market.Status is { Length: > 0 } status)
+            ShowToast(status);
+    }
+
+    private string PluginLabel(bool official, string author) =>
+        (official ? (MarketChinese ? "官方插件" : "Official Plugin")
+                  : (MarketChinese ? "社区插件" : "Community Plugin")) + " · " + author;
+
+    private string PluginSafety => !MarketChinese
+        ? "Even the official repository cannot guarantee plugin safety. Only run plugins you trust. Plugins run with the launcher's permissions."
+        : "官方仓库也不保证插件安全，请仅运行可信的插件。插件拥有与启动器相同的权限。";
+
     private string? MarketLocale => session.Store.Config.Settings.LauncherLanguage;
     private TextBlock? marketStatus;
     private Button? marketCancel;
@@ -63,6 +105,8 @@ public sealed partial class MainWindow
     private async ValueTask<bool> ConfirmPluginAsync(string title, string message, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (message.EndsWith(PluginSafety, StringComparison.Ordinal))
+            return await Dialog(title, Stack(T(message[..^PluginSafety.Length].TrimEnd()), SafetyText()), true);
         return await Confirm(title, message);
     }
 
@@ -299,6 +343,7 @@ public sealed partial class MainWindow
             return;
         SyncMarketCategories();
         list.Children.Clear();
+        list.Children.Add(SafetyText());
         if (Market.Selected is { } id && Market.Catalog.FirstOrDefault(p => p.Id == id) is { } selected)
         {
             list.Children.Add(MarketButton("Back", () => { Market.Selected = null; DrawMarket(); }));
@@ -354,6 +399,14 @@ public sealed partial class MainWindow
             {
                 var row = new StackPanel { Spacing = 5 };
                 row.Children.Add(T($"{Market.NameFor(plugin, MarketLocale)} · {plugin.Manifest.Version}", 15, true));
+                var verification = T("…", 12);
+                row.Children.Add(verification);
+                _ = ShowTrustAsync();
+                async Task ShowTrustAsync()
+                {
+                    var badge = await Market.Store.IsOfficialAsync(plugin);
+                    verification.Text = PluginLabel(badge, plugin.Manifest.Author);
+                }
                 if (plugin.Error is { } error)
                     row.Children.Add(T(error));
                 if (Market.Blocked(plugin))
@@ -439,7 +492,7 @@ public sealed partial class MainWindow
             if (updates.Count > 0)
                 list.Children.Insert(0, MarketButton("Update all", () => RunMarketAsync(async token =>
                 {
-                    if (!await ConfirmPluginAsync(Ui("Update all"), Ui("Plugins run with the launcher's permissions."), token))
+                    if (!await ConfirmPluginAsync(Ui("Update all"), PluginSafety, token))
                         return;
                     foreach (var (detail, release) in updates)
                         await InstallFromMarketAsync(detail, release, token);
@@ -494,7 +547,7 @@ public sealed partial class MainWindow
         MarketButton(label, () => RunMarketAsync(async token =>
         {
             if (await ConfirmPluginAsync(Ui(label),
-                $"{detail.Name} · {detail.Author}\n{PluginRegistry.OfficialIndex.Host}\n{Ui("Plugins run with the launcher's permissions.")}", token))
+                $"{detail.Name} · {(PluginLabel(detail.IsOfficial, detail.Author))}\n{PluginRegistry.OfficialIndex.Host}\n{PluginSafety}", token))
                 await InstallFromMarketAsync(detail, release, token);
         }));
 
@@ -511,7 +564,7 @@ public sealed partial class MainWindow
         row.Children.Add(icon);
         var identity = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         identity.Children.Add(T(detail.NameFor(MarketLocale), 15, true));
-        var author = T(detail.Author, 12);
+        var author = T(PluginLabel(detail.IsOfficial, detail.Author), 12);
         author.Opacity = 0.8;
         identity.Children.Add(author);
         Grid.SetColumn(identity, 1);

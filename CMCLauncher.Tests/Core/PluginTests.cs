@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 插件测试：验证插件加载与运行时行为。
@@ -226,6 +226,41 @@ internal static class PluginTests
         handler.Json(new Uri(pinned, directMetadata), directInfo);
         handler.Payload[new Uri(pinned, "FixturePlugin/src/CHANGELOG.md")] = "Direct fixture changes"u8.ToArray();
         handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] = directDll;
+        var hashes = new Uri(pinned, "official-sha512.json");
+        var digest = Convert.ToHexString(SHA512.HashData(directDll)).ToLowerInvariant();
+        handler.Json(hashes, new { fixture = digest });
+        var plain = new PluginStore(Path.Combine(root, "plain"), http, environment);
+        var links = new PluginMarket<object>(plain, _ => throw new InvalidOperationException());
+        Check(CMCLauncher.LauncherLink.TryParse("cmclauncher://plugin/install/fixture", out var installLink),
+            "Website install link parses");
+        var pluginId = installLink!.Target;
+        handler.Json(new Uri(pinned, directMetadata), directInfo with { Delisted = true });
+        await RejectAsync<InvalidOperationException>(() => links.ResolveInstallLinkAsync(pluginId, false, ct));
+        handler.Json(new Uri(pinned, directMetadata), directInfo);
+        await RejectAsync<InvalidOperationException>(() => links.ResolveInstallLinkAsync("missing", true, ct));
+        var (plainDetail, linkedRelease) = await links.ResolveInstallLinkAsync(pluginId, false, ct);
+        Check(plain.Installed.Count == 0 && linkedRelease.Channel == "alpha",
+            "Resolving an install URL does not install before confirmation");
+        await plain.InstallAsync(plainDetail, linkedRelease, null, ct);
+        await RejectAsync<InvalidOperationException>(() => links.ResolveInstallLinkAsync(pluginId, false, ct));
+        Check(true, "Plugin link blocks missing, delisted and duplicate installations");
+        Check(!plainDetail.IsOfficial && !await plain.IsOfficialAsync(plain.Installed.Single()), "Different author stays community");
+        handler.Json(new Uri(pinned, directMetadata), directInfo with { Author = "CMCLauncher-Dev" });
+        var official = (await direct.Registry.ReadAsync(ct)).Plugins.Single();
+        Check(official.IsOfficial, "Official author and DLL match");
+        await direct.InstallAsync(official, official.Versions.Single(), null, ct);
+        Check(await direct.IsOfficialAsync(direct.Installed.Single()), "Installed DLL matches");
+        var localDll = Path.Combine(direct.InstallDirectory(direct.Installed.Single()), entry.Assembly);
+        await File.WriteAllBytesAsync(localDll, [0], ct);
+        Check(!await direct.IsOfficialAsync(direct.Installed.Single()), "Modified local DLL loses badge");
+        await File.WriteAllBytesAsync(localDll, directDll, ct);
+        handler.Json(hashes, new { fixture = new string('0', 128) });
+        Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial &&
+            !await direct.IsOfficialAsync(direct.Installed.Single()), "Wrong hash stays community");
+        await direct.ChangeAsync("fixture", _ => null);
+        handler.Payload[hashes] = "{"u8.ToArray();
+        Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial, "Broken list stays community");
+        handler.Json(new Uri(pinned, directMetadata), directInfo);
         var directDetail = (await direct.Registry.ReadAsync(ct)).Plugins.Single();
         var directRelease = environment.Select(directDetail, "alpha")!;
         Check(directDetail.NameFor("zh_cn") == "测试插件" &&

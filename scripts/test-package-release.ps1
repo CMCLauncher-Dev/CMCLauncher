@@ -1,3 +1,5 @@
+# 在临时目录构建测试样本，检查发布压缩包的内容。
+# Build fixtures in a temporary directory to verify release archive contents.
 $ErrorActionPreference = 'Stop'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('cmcl-package-check-' + [guid]::NewGuid().ToString('N'))
 $publish = Join-Path $fixture 'publish'

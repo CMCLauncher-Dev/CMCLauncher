@@ -1,3 +1,4 @@
+# 验证 macOS 应用宿主的处理器架构和便携包内容。
 """Verify macOS app-host architecture checks and portable archive contents."""
 import importlib.util
 import plistlib

@@ -1,3 +1,4 @@
+# 用模拟命令和临时配置测试 CI 安装脚本，避免修改实际软件源。
 """Exercise the APT helper with mock commands and temporary configuration files."""
 
 import os

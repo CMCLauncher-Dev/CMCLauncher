@@ -1,3 +1,5 @@
+# 在仅有主程序的临时目录中验证单文件版本能否准备自己的运行环境。
+# Check that the executable can prepare its runtime in an otherwise empty directory.
 param([Parameter(Mandatory = $true)][string]$ExecutablePath)
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $ExecutablePath).Path

@@ -369,6 +369,25 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
         HasCatalog = true;
     }
 
+    // 外部链接不携带版本。优先选择兼容的稳定版，并在确认前拦截重复安装和降级。
+    // Links carry no version. Prefer compatible stable releases and reject reinstalls or downgrades before confirmation.
+    public async Task<(PluginDetails Detail, PluginRelease Release)> ResolveInstallLinkAsync(
+        string id, bool zh, CancellationToken token)
+    {
+        PluginFiles.Id(id);
+        await RefreshAsync(token);
+        if (Offline)
+            throw new IOException(zh ? "请联网刷新插件市场后重试。" : "Reconnect to the plugin market and try again.");
+        var detail = Catalog.SingleOrDefault(p => p.Id == id && !p.Delisted && !p.Deprecated)
+            ?? throw new InvalidOperationException(zh ? "插件不存在或已下架。" : "Plugin not found or delisted.");
+        var release = store.Environment.Select(detail, "stable") ?? store.Environment.Select(detail, "all")
+            ?? throw new InvalidOperationException(zh ? "没有适合当前平台和界面框架的版本。" : "No compatible release for this platform and UI framework.");
+        var current = store.Installed.FirstOrDefault(p => p.Manifest.Id == id);
+        if (current != null && new SemVersion(current.Manifest.Version).CompareTo(new(release.Version)) >= 0)
+            throw new InvalidOperationException(zh ? "已安装相同或更新版本。" : "This version or a newer one is already installed.");
+        return (detail, release);
+    }
+
     // 根据渠道选择插件的发布版本。
     // Selects the plugin release for the given channel.
     public PluginRelease? Target(PluginDetails detail) => store.Environment.Select(detail, Channel);
