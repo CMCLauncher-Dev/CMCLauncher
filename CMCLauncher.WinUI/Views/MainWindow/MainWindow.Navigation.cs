@@ -531,6 +531,13 @@ public sealed partial class MainWindow
         {
             layout.ColumnDefinitions[0].Width = new GridLength(scaledWidth);
             CustomTitleBar.ColumnDefinitions[0].Width = new GridLength(scaledWidth);
+
+            // Anchor the logo to the collapsed icon column throughout the width animation.
+            // 动画期间始终以折叠后的图标列为基准，避免 Logo 随标题栏宽度移动。
+            var iconCenter = (SidebarScaledWidth(SidebarCollapsedWidth)
+                + Sidebar.Padding.Left + Sidebar.BorderThickness.Left
+                - Sidebar.Padding.Right - Sidebar.BorderThickness.Right) / 2;
+            TitleBrandContent.Margin = new Thickness(iconCenter - TitleIcon.Width / 2, 0, 0, 0);
         }
     }
 
@@ -682,16 +689,6 @@ public sealed partial class MainWindow
         else
             NavigationScroll.ClearValue(Control.HorizontalContentAlignmentProperty);
         TitleLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        TitleBrandContent.HorizontalAlignment = collapsed
-            ? HorizontalAlignment.Center
-            : HorizontalAlignment.Stretch;
-        TitleBrandContent.Margin = collapsed
-            ? new Thickness(
-                Sidebar.Padding.Left + Sidebar.BorderThickness.Left,
-                0,
-                Sidebar.Padding.Right + Sidebar.BorderThickness.Right,
-                0)
-            : new Thickness(18, 0, 0, 0);
         ApplyToggleButtonCollapse(collapsed);
         ApplyTaskManagerCollapse(collapsed);
         SyncProfileButtonLabel();

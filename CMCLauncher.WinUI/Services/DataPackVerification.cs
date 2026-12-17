@@ -260,10 +260,21 @@ public sealed partial class MainWindow
         sidebarCollapsed = false;
         SyncSidebarCollapse(false);
         ApplyPersonalization();
+        double LogoX()
+        {
+            CustomTitleBar.UpdateLayout();
+            return TitleIcon.TransformToVisual(CustomTitleBar).TransformPoint(default).X;
+        }
+        var expandedX = LogoX();
+        ApplySidebarVisuals(true);
+        SetSidebarColumnWidth(SidebarScaledWidth((SidebarExpandedWidth + SidebarCollapsedWidth) / 2));
+        var midpointX = LogoX();
         sidebarCollapsed = true;
         SyncSidebarCollapse(false);
         ApplyPersonalization();
         ((FrameworkElement)Content).UpdateLayout();
+        Check(Math.Abs(midpointX - expandedX) < 0.5 && Math.Abs(LogoX() - expandedX) < 0.5,
+            "Title logo stays fixed during sidebar collapse");
         Check(TaskManagerButton.Padding.Left == 0 && TaskManagerButton.Padding.Right == 0 &&
             TaskManagerIcon.ActualWidth >= TaskManagerIcon.FontSize &&
             SidebarToggle.Padding.Left == 0 && SidebarToggle.Padding.Right == 0,
