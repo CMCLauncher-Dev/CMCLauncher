@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 遍历可视树，记录控件层级和布局，将可绘制图层导出为矢量图或位图。
+// Walk the visual tree, record layout and hierarchy, and export painted layers as vectors or bitmaps.
+// ============================================================================
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -71,6 +77,8 @@ public sealed partial class MainWindow
                 SelectedIndex = 0,
             };
             var inspectedRoute = route;
+            // 先记录可选控件，用户完成选择后再对照当前可视树检查。
+            // Record candidate controls before selection and compare them with the live visual tree afterward.
             var candidates = DescribeUi();
             var controls = new ListBox { SelectionMode = SelectionMode.Multiple, Height = 240 };
             controls.ItemsSource = candidates.Select(x => x.Layer).ToArray();
@@ -121,6 +129,8 @@ public sealed partial class MainWindow
         IReadOnlySet<int>? selected, bool referenceOnly, string? exportRoute = null, Action? validate = null)
     {
         var size = scaling.Bounds.Size;
+        // 由前端提供布局和渲染回调，共享导出器负责筛选图层和写入文件。
+        // The frontend supplies layout and rendering callbacks. The shared exporter filters layers and writes files.
         return UiAssetExport.WriteAsync(destination, exportRoute ?? route, "avalonia", size.Width, size.Height,
             RenderScaling, sources, selected, referenceOnly,
             path => RenderUiShell(path, false), path => RenderUiShell(path, true),
@@ -347,6 +357,8 @@ public sealed partial class MainWindow
     {
         var children = blank ? exportShell.GetVisualChildren()
             .Where(x => !IsUiBackground(x) && (underlay || x != aeroHighlight)).ToArray() : [];
+        // 先保存子控件的透明度，截取窗口背景后恢复原有视觉状态。
+        // Save child opacity values so the original view can be restored after capturing the backdrop.
         var opacity = children.Select(x => x.Opacity).ToArray();
         var background = exportShell.Background;
         try

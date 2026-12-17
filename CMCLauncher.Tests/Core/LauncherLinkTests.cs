@@ -31,7 +31,17 @@ internal static class LauncherLinkTests
             oauth.Callback?.OriginalString == callback,
             "Launcher URL routes decode names and preserve OAuth callback parameters");
 
+        // 浏览器可请求安装，但该动作不在代理可用的协议列表内。
+        // Browsers can request installation, but the agent route allowlist excludes it.
+        check(LauncherLink.TryParse("cmclauncher://plugin/install/nbt-editor-winui", out var plugin) &&
+            plugin is { Action: LauncherLinkAction.InstallPlugin, Target: "nbt-editor-winui" } &&
+            !LauncherLink.TryParseAiAgentLink("cmclauncher://plugin/install/test", out _), "Plugin installation URL");
         string[] invalid = [
+            "cmclauncher://plugin/install/Bad", "cmclauncher://plugin/install/x-",
+            "cmclauncher://plugin/install/" + new string('x', 201),
+            "cmclauncher://plugin/install/", "cmclauncher://plugin/install/../evil",
+            "cmclauncher://plugin/install/x?url=evil", "cmclauncher://plugin/install/x%2fy",
+            "cmclauncher://plugin/install/x#y", "cmclauncher://plugin/install/x--y",
             "https://launch/1.21.1", "cmclauncher://launch/a/b", "cmclauncher://launch/%2e%2e",
             "cmclauncher://launch/a%2fb", "cmclauncher://launch/a%5cb", "cmclauncher://download/",
             "cmclauncher://download/1.21.1?source=elsewhere", "cmclauncher://download/%ZZ",
@@ -74,6 +84,22 @@ internal static class LauncherLinkTests
             await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) &&
             links.Current.Action == LauncherLinkAction.Focus,
             "The lightweight entry point can focus the existing launcher without opening a second window");
+
+        const string install = "cmclauncher://plugin/install/nbt-editor-winui";
+        const string otherInstall = "cmclauncher://plugin/install/other";
+        check(secondary.TryForward(install) && !primary.Enqueue(otherInstall)
+            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && links.Current == plugin && !secondary.TryForward(install),
+            "Queued and active installation prompts reject additional requests across plugin IDs");
+        check(primary.Enqueue(launch)
+            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && links.Current == instance && !primary.Enqueue(otherInstall),
+            "Installation cooldown preserves normal links and blocks immediate retries");
+        await Task.Delay(3100);
+        check(primary.Enqueue(otherInstall)
+            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && links.Current.Target == "other",
+            "Plugin links work again after the cooldown");
 
         var settings = new Settings();
         primary.SetAiAgentPermission(() => settings.AllowAiAgentControl);
