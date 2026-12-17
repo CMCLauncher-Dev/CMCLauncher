@@ -85,6 +85,22 @@ internal static class LauncherLinkTests
             links.Current.Action == LauncherLinkAction.Focus,
             "The lightweight entry point can focus the existing launcher without opening a second window");
 
+        const string install = "cmclauncher://plugin/install/nbt-editor-winui";
+        const string otherInstall = "cmclauncher://plugin/install/other";
+        check(secondary.TryForward(install) && !primary.Enqueue(otherInstall)
+            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && links.Current == plugin && !secondary.TryForward(install),
+            "Queued and active installation prompts reject additional requests across plugin IDs");
+        check(primary.Enqueue(launch)
+            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && links.Current == instance && !primary.Enqueue(otherInstall),
+            "Installation cooldown preserves normal links and blocks immediate retries");
+        await Task.Delay(3100);
+        check(primary.Enqueue(otherInstall)
+            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && links.Current.Target == "other",
+            "Plugin links work again after the cooldown");
+
         var settings = new Settings();
         primary.SetAiAgentPermission(() => settings.AllowAiAgentControl);
         check(!secondary.TryForward(LauncherLinkClient.McpPermissionCheck),

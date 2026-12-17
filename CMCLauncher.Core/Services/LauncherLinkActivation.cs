@@ -31,6 +31,12 @@ public sealed class LauncherLinkActivation : IDisposable
     private readonly CancellationTokenSource lifetime = new();
     /// <summary>有界链接通道，供 UI 消费 / Bounded link channel for the UI to consume.</summary>
     private readonly Channel<LauncherLink> links = Channel.CreateBounded<LauncherLink>(16);
+    // URI 不提供可信的网站来源，同一配置下所有插件 ID 共用冷却时间。
+    // Protocol activations have no trusted web origin. Share the cooldown across plugin IDs.
+    private readonly object installGate = new();
+    private const int InstallCooldownMs = 3000;
+    private bool installPending;
+    private long nextInstallAt;
     /// <summary>命名管道名称 / Named pipe name.</summary>
     private readonly string pipeName;
     /// <summary>AI 代理控制权限检查函数 / AI agent control permission check function.</summary>
@@ -93,14 +99,52 @@ public sealed class LauncherLinkActivation : IDisposable
     /// 解析并入队一条链接 URL。
     /// Parses and enqueues a link URL.
     /// </summary>
-    public bool Enqueue(string url) =>
-        LauncherLink.TryParse(url, out var link) && links.Writer.TryWrite(link!);
+    public bool Enqueue(string url)
+    {
+        if (!LauncherLink.TryParse(url, out var link))
+            return false;
+        if (link!.Action != LauncherLinkAction.InstallPlugin)
+            return links.Writer.TryWrite(link);
+
+        lock (installGate)
+        {
+            if (installPending || Environment.TickCount64 < nextInstallAt)
+                return false;
+            installPending = links.Writer.TryWrite(link);
+            return installPending;
+        }
+    }
 
     /// <summary>
     /// 异步枚举所有入队的链接。
     /// Asynchronously enumerates all enqueued links.
     /// </summary>
-    public IAsyncEnumerable<LauncherLink> ReadAllAsync() => links.Reader.ReadAllAsync(lifetime.Token);
+    public IAsyncEnumerable<LauncherLink> ReadAllAsync() => ReadLinksAsync(lifetime.Token);
+
+    private async IAsyncEnumerable<LauncherLink> ReadLinksAsync(
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+    {
+        await foreach (var link in links.Reader.ReadAllAsync(token).ConfigureAwait(false))
+        {
+            // 等待界面处理完确认框再开始冷却，避免安装请求在后台积压。
+            // Start the cooldown after the consumer finishes the prompt, even on early disposal.
+            try
+            {
+                yield return link;
+            }
+            finally
+            {
+                if (link.Action == LauncherLinkAction.InstallPlugin)
+                {
+                    lock (installGate)
+                    {
+                        nextInstallAt = Environment.TickCount64 + InstallCooldownMs;
+                        installPending = false;
+                    }
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// 将 URL 转发给主实例（仅非主实例可调用）。
