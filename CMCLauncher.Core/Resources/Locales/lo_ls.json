@@ -2,6 +2,7 @@
     "code":  "lo_ls",
     "displayName":  "LOLSpeak",
     "strings":  {
+      "Create a desktop shortcut for CMCLauncher": "Create a desktop shortcut for CMCLauncher",
       "Shadow depth (%)": "ຄວາມເຂັ້ມຂອງເງົາ (%)",
       "Memory optimization complete": "ປັບປຸງໜ່ວຍຄວາມຈຳສຳເລັດ",
       "Available memory increased by {0:N0} MiB. Available now: {1:N0} MiB.": "ໜ່ວຍຄວາມຈຳທີ່ໃຊ້ໄດ້ເພີ່ມຂຶ້ນ {0:N0} MiB. ຕອນນີ້ໃຊ້ໄດ້ {1:N0} MiB.",

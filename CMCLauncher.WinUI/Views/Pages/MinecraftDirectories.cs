@@ -54,6 +54,8 @@ public sealed partial class MainWindow
                 path.Text = Path.Combine(parent, ".minecraft");
         };
         body.Children.Add(browse);
+        var shortcut = new CheckBox { Content = Ui("Create a desktop shortcut for CMCLauncher") };
+        body.Children.Add(shortcut);
         var error = Text("", 12);
         error.Foreground = Brush("ValidationError");
         error.Visibility = Visibility.Collapsed;
@@ -125,6 +127,17 @@ public sealed partial class MainWindow
         }
         if (result != ContentDialogResult.Primary)
             return;
+        if (shortcut.IsChecked == true)
+        {
+            try
+            {
+                DesktopShortcut.Create();
+            }
+            catch (Exception ex)
+            {
+                await Error(ex);
+            }
+        }
         var migration = new ContentDialog
         {
             XamlRoot = Content.XamlRoot,

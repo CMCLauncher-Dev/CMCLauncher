@@ -957,7 +957,12 @@ public sealed partial class MainWindow
             }
         );
         var custom = Input("", "Minecraft directory");
-        if (!await Dialog("Choose where to create .minecraft", Stack(choice, custom), true))
+        var body = Stack(choice, custom);
+#if WINDOWS81
+        var shortcut = new CheckBox { Content = Ui("Create a desktop shortcut for CMCLauncher") };
+        body.Children.Add(shortcut);
+#endif
+        if (!await Dialog("Choose where to create .minecraft", body, true))
             return;
         var path = choice.SelectedIndex switch
         {
@@ -977,6 +982,19 @@ public sealed partial class MainWindow
         await manager.Select(path);
         session.Store.Config.Settings.MinecraftDirectorySetupPending = false;
         await session.Save();
+#if WINDOWS81
+        if (shortcut.IsChecked == true)
+        {
+            try
+            {
+                DesktopShortcut.Create();
+            }
+            catch (Exception ex)
+            {
+                await Error(ex);
+            }
+        }
+#endif
         if (
             await Confirm(
                 "Import existing instances",
