@@ -2,6 +2,7 @@
   "code": "ja_jp",
   "displayName": "日本語",
   "strings": {
+    "Create a desktop shortcut for CMCLauncher": "デスクトップに CMCLauncher のショートカットを作成する",
     "Banner designer": "旗のデザイナー",
     "Design and preview Minecraft banners.": "Minecraft の旗をデザインしてプレビューします。",
     "Banner base color": "旗の地色",

@@ -2,6 +2,7 @@
   "code": "zh_tw",
   "displayName": "繁體中文",
   "strings": {
+    "Create a desktop shortcut for CMCLauncher": "為 CMCLauncher 建立桌面捷徑",
     "Start modification": "開始修改",
     "Preparing instance changes…": "準備修改例項…",
     "Running loader installer…": "正在執行載入器安裝器…",

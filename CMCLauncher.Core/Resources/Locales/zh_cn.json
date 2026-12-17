@@ -2,6 +2,7 @@
   "code": "zh_cn",
   "displayName": "简体中文",
   "strings": {
+    "Create a desktop shortcut for CMCLauncher": "为 CMCLauncher 创建桌面快捷方式",
     "Start modification": "开始修改",
     "Preparing instance changes…": "准备修改实例…",
     "Running loader installer…": "正在运行加载器安装器…",
