@@ -126,7 +126,7 @@ public sealed partial class MainWindow
                 () =>
                 {
                     page = "accounts";
-                    expandedNavigation = "settings";
+                    expandedGroups.Add("settings");
                     Render();
                     return Task.CompletedTask;
                 },

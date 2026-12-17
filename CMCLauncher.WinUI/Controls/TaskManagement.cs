@@ -65,7 +65,7 @@ public sealed partial class MainWindow
     Grid? launchCardProgressRow;
     TextBlock? launchCardPercent;
     double launchProgressValue;
-    string launchStage = "正在准备启动…";
+    string launchStage = "Preparing to launch…";
 
     void RefreshLaunchCard(string? stage = null)
     {
@@ -181,7 +181,7 @@ public sealed partial class MainWindow
             {
                 task?.Cancel();
                 cancel.IsEnabled = false;
-                work.Stage = "正在取消…";
+                work.Stage = "Cancelling…";
                 RefreshTaskMetrics();
             };
             var footer = new Grid { ColumnSpacing = 12 };
@@ -346,7 +346,7 @@ public sealed partial class MainWindow
         var work = new WorkItem
         {
             Name = name ?? PageTitle.Text,
-            Stage = (isLaunch || backgroundKey == null && launching) ? "准备启动" : "Processing…",
+            Stage = (isLaunch || backgroundKey == null && launching) ? "Preparing to launch…" : "Processing…",
             Launch = (isLaunch || backgroundKey == null && launching),
         };
         if (backgroundKey == null)
@@ -378,13 +378,13 @@ public sealed partial class MainWindow
             work.State = "已完成";
             work.Stage = work.State;
             work.Progress = 100;
-            AddLog(work.Name + "：操作完成");
+            AddLog(UiFormat("{0}: completed", Ui(work.Name)));
         }
         catch (OperationCanceledException)
         {
             work.State = "已取消";
             work.Stage = work.State;
-            AddLog(work.Name + "：已取消");
+            AddLog(UiFormat("{0}: canceled", Ui(work.Name)));
             throw;
         }
         catch (Exception ex)

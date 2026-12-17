@@ -431,7 +431,7 @@ public sealed partial class MainWindow
                 (_, _) =>
                 {
                     page = "accounts";
-                    expandedNavigation = "settings";
+                    expandedGroups.Add("settings");
                     Render();
                 }
             );
@@ -541,8 +541,8 @@ public sealed partial class MainWindow
                 Height = 26,
                 Padding = new Thickness(0),
             };
-            ToolTipService.SetToolTip(launchCardCancel, "取消启动");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(launchCardCancel, "取消启动");
+            ToolTipService.SetToolTip(launchCardCancel, Ui("Cancel launch"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(launchCardCancel, Ui("Cancel launch"));
             launchCardCancel.Click += (_, _) =>
             {
                 if (selected != null && backgroundWork.TryGetValue(LaunchKey(selected), out var work))
@@ -565,7 +565,7 @@ public sealed partial class MainWindow
                     if (current == null)
                     {
                         page = "downloads";
-                        expandedNavigation = "downloads";
+                        expandedGroups.Add("downloads");
                         Render();
                     }
                     else
@@ -784,7 +784,6 @@ public sealed partial class MainWindow
         if (AnyGameLaunching)
             return Task.CompletedTask;
         page = "instances";
-        expandedNavigation = "instances";
         instanceFilter = "全部实例";
         instanceQuery = "";
         Render();
@@ -795,7 +794,6 @@ public sealed partial class MainWindow
     {
         page = "version-settings";
         kind = "overview";
-        expandedNavigation = "home";
         Render();
         return Task.CompletedTask;
     }

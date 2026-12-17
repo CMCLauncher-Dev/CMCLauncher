@@ -398,7 +398,6 @@ public sealed partial class MainWindow
         else
         {
             page = "home";
-            expandedNavigation = "home";
         }
         Render();
     }

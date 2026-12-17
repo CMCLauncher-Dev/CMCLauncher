@@ -77,6 +77,16 @@ static class LocalizationCatalogTests
                     == "12 件のバージョンを読み込みました",
             "Japanese templates preserve reordered and numeric placeholders"
         );
+        Check(
+            catalog.Translate("zh_cn", "Verifying account…") == "正在验证账号…"
+                && catalog.Translate("ja_jp", "Game assets") == "ゲームアセット"
+                && catalog.Translate("fr_fr", "Game libraries") == "Bibliothèques du jeu"
+                && catalog.Format("zh_cn", "Selected Java {0}: {1}", 21, "JDK path")
+                    == "已选择 Java 21：JDK path"
+                && catalog.Format("zh_tw", "The game exited during startup (code {0}). Check the game log.", -1)
+                    .Contains("結束代碼為 -1"),
+            "Launch stages and diagnostics use the selected language and retain runtime values"
+        );
         var english = Path.Combine(root, "en_us.json");
         await File.WriteAllTextAsync(
             english,

@@ -538,12 +538,21 @@ public sealed partial class MainWindow
         {
             settings.LauncherLanguage = "zh_cn";
             settings.ColorPreset = "native";
+            await Navigate("settings");
+            var toggles = pageContent.GetVisualDescendants().OfType<ToggleSwitch>().ToArray();
+            var memory = toggles.Single(t => t.Content?.ToString() == Ui("Automatic memory allocation"));
+            if (memory.OnContent?.ToString() != "自动分配" || memory.OffContent?.ToString() != "手动设置"
+                || toggles.Any(t => t.OnContent?.ToString() == "On" || t.OffContent?.ToString() == "Off"))
+                throw new IOException("Settings switches lost their localized state labels.");
+            checks.Add("PASS localized switch labels and automatic/manual memory states");
             await Navigate("appearance");
             var controls = pageContent.GetVisualDescendants().ToArray();
             var presets = controls.OfType<ComboBox>().Single(c => c.SelectedItem is ThemePreset);
             var items = presets.Items.OfType<ThemePreset>().ToDictionary(p => p.Id);
             if (pageTitle.Text != "个性化" || Ui(items["cream"].DisplayName) != "奶油白"
-                || controls.OfType<ToggleSwitch>().Any(toggle => toggle.OffContent?.ToString() == "Off"))
+                || controls.OfType<ToggleSwitch>().Any(toggle =>
+                    toggle.OnContent?.ToString() != Ui("context.settingspage.on")
+                    || toggle.OffContent?.ToString() != Ui("Off")))
                 throw new IOException("The Chinese appearance page has untranslated controls.");
             presets.SelectedItem = items["cream"];
             if (settings.ColorPreset != "cream" || !Classes.Contains("custom-appearance"))
@@ -945,6 +954,7 @@ public sealed partial class MainWindow
 
     async Task VerifyNavigationLocales(List<string> checks)
     {
+        expandedGroups.Clear();
         BuildNavigation();
         if (
             navigationGroups.Count != 3
@@ -965,8 +975,12 @@ public sealed partial class MainWindow
         if (IsLoaded && !navigationTweens.ContainsKey(navigationGroups["settings"].View))
             throw new IOException("Submenu expansion is missing its transition.");
         await Task.Delay(250);
-        if (route != "mod" || navigationGroups["downloads"].IsExpanded)
-            throw new IOException("Expanding a group navigated or left multiple groups open.");
+        if (route != "mod" || !navigationGroups["downloads"].IsExpanded || !navigationGroups["settings"].IsExpanded)
+            throw new IOException("Opening settings changed the route or closed downloads.");
+        navigationButtons["root:settings"]
+            .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (!navigationGroups["downloads"].IsExpanded || navigationGroups["settings"].IsExpanded)
+            throw new IOException("Closing settings should leave downloads open.");
         await Navigate("logs");
         if (navigationVisuals.Values.Any(v => v.Selected))
             throw new IOException("Runtime logs selected a sidebar page.");
@@ -979,8 +993,7 @@ public sealed partial class MainWindow
         for (var attempt = 0; attempt < 80 && navigationTweens.Count != 0; attempt++)
             await Task.Delay(25);
         if (
-            !navigationGroups["more"].View.IsVisible
-            || navigationGroups.Where(p => p.Key != "more").Any(p => p.Value.View.IsVisible)
+            navigationGroups.Values.Any(group => !group.View.IsVisible)
             || navigationVisuals.Values.Count(v => v.Selected && v.Indicator.Opacity == 1) != 2
             || navigationVisuals.Values.Any(v => !v.Selected && v.Indicator.Opacity != 0)
         )

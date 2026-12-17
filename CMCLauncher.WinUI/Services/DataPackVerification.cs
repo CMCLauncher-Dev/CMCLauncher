@@ -260,10 +260,21 @@ public sealed partial class MainWindow
         sidebarCollapsed = false;
         SyncSidebarCollapse(false);
         ApplyPersonalization();
+        double LogoX()
+        {
+            CustomTitleBar.UpdateLayout();
+            return TitleIcon.TransformToVisual(CustomTitleBar).TransformPoint(default).X;
+        }
+        var expandedX = LogoX();
+        ApplySidebarVisuals(true);
+        SetSidebarColumnWidth(SidebarScaledWidth((SidebarExpandedWidth + SidebarCollapsedWidth) / 2));
+        var midpointX = LogoX();
         sidebarCollapsed = true;
         SyncSidebarCollapse(false);
         ApplyPersonalization();
         ((FrameworkElement)Content).UpdateLayout();
+        Check(Math.Abs(midpointX - expandedX) < 0.5 && Math.Abs(LogoX() - expandedX) < 0.5,
+            "Title logo stays fixed during sidebar collapse");
         Check(TaskManagerButton.Padding.Left == 0 && TaskManagerButton.Padding.Right == 0 &&
             TaskManagerIcon.ActualWidth >= TaskManagerIcon.FontSize &&
             SidebarToggle.Padding.Left == 0 && SidebarToggle.Padding.Right == 0,
@@ -279,7 +290,7 @@ public sealed partial class MainWindow
         await VerifySurfaceOpacity(Check);
         await VerifyModManagement(Check, directory);
         page = "toolbox";
-        expandedNavigation = "more";
+        expandedGroups.Add("more");
         await RenderAsync();
         await VerifyToolboxFilters(Check, LauncherPlatform.Current.SupportsMemoryOptimization, directory);
         await VerifySeedMapUi(Check, directory);
@@ -293,7 +304,7 @@ public sealed partial class MainWindow
                 .Core.Minecraft.DataPacks.DataPackEntryEditor.StarterEntries()
                 .ToList();
             page = "datapack-generator";
-            expandedNavigation = "more";
+            expandedGroups.Add("more");
             await RenderAsync();
             T Find<T>(string tag)
                 where T : FrameworkElement =>
@@ -381,7 +392,7 @@ public sealed partial class MainWindow
     async Task VerifySeedMapUi(Action<bool, string> check, string directory)
     {
         page = "seed-map";
-        expandedNavigation = "more";
+        expandedGroups.Add("more");
         await RenderAsync();
         T Find<T>(string tag) where T : FrameworkElement =>
             Descendants(PageBody).OfType<T>().Single(control => Equals(control.Tag, tag));

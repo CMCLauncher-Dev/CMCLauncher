@@ -117,7 +117,7 @@ public sealed partial class MainWindow
             if (compatible.Count == 0)
             {
                 page = "downloads";
-                expandedNavigation = "downloads";
+                expandedGroups.Add("downloads");
                 await RenderAsync();
                 return null;
             }

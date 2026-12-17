@@ -506,6 +506,8 @@ public sealed partial class MainWindow
         );
         var showScrollBars = new ToggleSwitch
         {
+            OnContent = Ui("context.settingspage.on"),
+            OffContent = Ui("Off"),
             Header = Ui("Show scrollbars"),
             IsOn = settings.ShowScrollBars,
             Tag = "show-scrollbars",
@@ -562,6 +564,8 @@ public sealed partial class MainWindow
         };
         var showSidebarToggle = new ToggleSwitch
         {
+            OnContent = Ui("context.settingspage.on"),
+            OffContent = Ui("Off"),
             Header = Ui("Show sidebar collapse button"),
             IsOn = settings.ShowSidebarToggle,
             Tag = "show-sidebar-toggle",
@@ -575,6 +579,8 @@ public sealed partial class MainWindow
         };
         var micaEffect = new ToggleSwitch
         {
+            OnContent = Ui("context.settingspage.on"),
+            OffContent = Ui("Off"),
             Header = Ui("Liquid glass effect"),
             IsOn = settings.MicaEffect,
             Tag = "mica-effect",
@@ -590,6 +596,8 @@ public sealed partial class MainWindow
         };
         var showGlassCardBorders = new ToggleSwitch
         {
+            OnContent = Ui("context.settingspage.on"),
+            OffContent = Ui("Off"),
             Header = Ui("Show card borders"),
             IsOn = settings.ShowGlassCardBorders,
             Tag = "show-glass-card-borders",
@@ -690,6 +698,8 @@ public sealed partial class MainWindow
         // 背景模糊独立于卡片不透明度：单独控制窗口背后的系统模糊材质。
         var blurBackground = new ToggleSwitch
         {
+            OnContent = Ui("context.settingspage.on"),
+            OffContent = Ui("Off"),
             Header = Ui("Blur background"),
             IsOn = settings.GlassBackgroundBlur,
             Tag = "glass-background-blur",

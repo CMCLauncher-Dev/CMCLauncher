@@ -784,6 +784,8 @@ public sealed class SettingsPage : CMCPage
         {
             var optimizeMemory = new ToggleSwitch
             {
+                OnContent = Ui("context.settingspage.on"),
+                OffContent = Ui("Off"),
                 Header = Ui("Optimize memory before launching"),
                 IsOn = settings.OptimizeMemoryBeforeLaunch,
             };

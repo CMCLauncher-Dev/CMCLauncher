@@ -84,9 +84,9 @@ public sealed partial class MainWindow
                         store.Config.Accounts.FirstOrDefault(a =>
                             a.Key == store.Config.SelectedAccount
                         )
-                        ?? throw new Exception("请先添加账号");
+                        ?? throw new Exception(Ui("Add an account first."));
                     MicrosoftAuth.EnsureAccountAllowed(store.Config.Accounts, account);
-                    ReportLaunch(0, "正在验证账号…");
+                    ReportLaunch(0, "Verifying account…");
                     if (account.Type == "yggdrasil")
                     {
                         // Refresh the ownership account before sending any third-party token.
@@ -121,7 +121,8 @@ public sealed partial class MainWindow
                         account,
                         CredentialVault.Read(account),
                         ct,
-                        progress
+                        progress,
+                        localization
                     );
                     var visibilityOnLaunch = store.Config.Settings.LauncherVisibility;
                     var acknowledgeExit = visibilityOnLaunch is "close" or "hide_close"
@@ -190,7 +191,7 @@ public sealed partial class MainWindow
                     {
                         instance.LastPlayed = DateTime.Now;
                         await store.Save();
-                        ReportLaunch(99, "等待游戏窗口出现…");
+                        ReportLaunch(99, "Waiting for the game window…");
                         while (true)
                         {
                             ct.ThrowIfCancellationRequested();
@@ -199,13 +200,13 @@ public sealed partial class MainWindow
                             launchedGame.Refresh();
                             if (launchedGame.HasExited)
                                 throw new Exception(
-                                    $"游戏在窗口出现前退出，退出码 {launchedGame.ExitCode}。请查看运行日志。"
+                                    UiFormat("The game exited before its window appeared (code {0}). Check the game log.", launchedGame.ExitCode)
                                 );
                             if (launchedGame.MainWindowHandle != IntPtr.Zero)
                                 break;
                             await Task.Delay(250, ct);
                         }
-                        ReportLaunch(100, "游戏窗口已出现");
+                        ReportLaunch(100, "Game window detected");
                         launchDebugWindow?.SetProgress(100, Ui("Game is running"));
                         if (!string.IsNullOrWhiteSpace(store.Config.Settings.GameWindowTitle))
                             SetWindowText(
@@ -217,7 +218,7 @@ public sealed partial class MainWindow
                             throw new OperationCanceledException();
                         if (launchedGame.HasExited)
                             throw new Exception(
-                                $"游戏在启动期间退出，退出码 {launchedGame.ExitCode}。请查看运行日志。"
+                                UiFormat("The game exited during startup (code {0}). Check the game log.", launchedGame.ExitCode)
                             );
                     }
                     catch (OperationCanceledException)
@@ -231,9 +232,9 @@ public sealed partial class MainWindow
                         monitoringDone.TrySetResult();
                     }
                 },
-                "启动游戏 · " + instance.Name, backgroundKey: key, isLaunch: true
+                Ui("Launch game · ") + instance.Name, backgroundKey: key, isLaunch: true
             );
-            Report("游戏正在运行");
+            Report("Game is running");
             ApplyLaunchVisibility();
         }
         catch (OperationCanceledException)

@@ -121,7 +121,7 @@ public sealed partial class MainWindow
             var open = Action(title, (_, _) =>
             {
                 page = route;
-                expandedNavigation = "more";
+                expandedGroups.Add("more");
                 Render();
             });
             open.Tag = "toolbox-open:" + route;

@@ -51,7 +51,7 @@ public sealed partial class MainWindow
     async Task<UiExportBatchResult> CaptureUiBatch(string destination, IReadOnlyList<string> routes, CancellationToken token)
     {
         var origin = route;
-        var originalGroup = expandedNavigation;
+        var originalGroups = expandedGroups.ToArray();
         var originalOffset = uiExportScroll.Offset;
         var expected = route;
         var revision = generation;
@@ -123,7 +123,8 @@ public sealed partial class MainWindow
             if (OwnsPage())
             {
                 await Navigate(origin);
-                expandedNavigation = originalGroup;
+                expandedGroups.Clear();
+                expandedGroups.UnionWith(originalGroups);
                 SyncNavigation(false);
                 await Dispatcher.UIThread.InvokeAsync(() => uiExportScroll.Offset = originalOffset, DispatcherPriority.Loaded);
             }

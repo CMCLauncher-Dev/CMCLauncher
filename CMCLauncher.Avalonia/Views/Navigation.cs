@@ -56,7 +56,7 @@ public sealed partial class MainWindow
     > navigationTweens = new();
     readonly DispatcherTimer navigationTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     bool navigationTimerReady;
-    string expandedNavigation = "home";
+    readonly HashSet<string> expandedGroups = new();
     string? previousRoot,
         previousPage;
 
@@ -257,9 +257,8 @@ public sealed partial class MainWindow
                 "root:home",
                 () =>
                 {
-                    if (route == "home" && expandedNavigation == "home")
+                    if (route == "home")
                         return Task.CompletedTask;
-                    expandedNavigation = "home";
                     return Navigate("home");
                 }
             )
@@ -271,9 +270,8 @@ public sealed partial class MainWindow
                 "root:instances",
                 () =>
                 {
-                    if (route == "instances" && expandedNavigation == "instances")
+                    if (route == "instances")
                         return Task.CompletedTask;
-                    expandedNavigation = "instances";
                     return Navigate("instances");
                 }
             )
@@ -292,7 +290,8 @@ public sealed partial class MainWindow
                         ShowCollapsedNavigationMenu(root, group);
                         return Task.CompletedTask;
                     }
-                    expandedNavigation = expandedNavigation == group.Key ? "" : group.Key;
+                    if (!expandedGroups.Add(group.Key))
+                        expandedGroups.Remove(group.Key);
                     SyncNavigation();
                     return Task.CompletedTask;
                 }
@@ -324,7 +323,7 @@ public sealed partial class MainWindow
                         entry.Glyph,
                         entry.AvaloniaRoute,
                         () =>
-                            route == entry.AvaloniaRoute && expandedNavigation == group.Key
+                            route == entry.AvaloniaRoute && expandedGroups.Contains(group.Key)
                                 ? Task.CompletedTask
                                 : Navigate(entry.AvaloniaRoute),
                         true
@@ -630,9 +629,9 @@ public sealed partial class MainWindow
             _ => navigationParents.GetValueOrDefault(selected, selected == "logs" ? "" : "more"),
         };
         if (expandForRoute && navigationGroups.ContainsKey(group))
-            expandedNavigation = group;
+            expandedGroups.Add(group);
         foreach (var (key, submenu) in navigationGroups)
-            SetGroupExpanded(submenu, !session.Store.Config.Settings.SidebarCollapsed && expandedNavigation == key, animate && IsLoaded);
+            SetGroupExpanded(submenu, !session.Store.Config.Settings.SidebarCollapsed && expandedGroups.Contains(key), animate && IsLoaded);
         var rootKey = "root:" + group;
         var keys = navigationButtons.Keys.ToList();
         foreach (var (key, visual) in navigationVisuals)
@@ -681,7 +680,7 @@ public sealed partial class MainWindow
                     .LastOrDefault(p => p.Tag?.ToString() == "chevron")
                     is { } chevron
             )
-                chevron.Text = expandedNavigation == key.Replace("root:", "") ? "\uE70E" : "\uE70D";
+                chevron.Text = expandedGroups.Contains(key.Replace("root:", "")) ? "\uE70E" : "\uE70D";
         }
         previousRoot = route == "logs" ? null : rootKey;
         previousPage = route == "logs" ? null : selected;

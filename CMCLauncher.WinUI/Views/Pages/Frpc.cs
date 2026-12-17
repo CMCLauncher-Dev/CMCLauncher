@@ -168,7 +168,7 @@ public sealed partial class MainWindow
                 (_, _) =>
                 {
                     page = "settings";
-                    expandedNavigation = "settings";
+                    expandedGroups.Add("settings");
                     Render();
                 }
             )

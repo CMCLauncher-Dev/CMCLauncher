@@ -117,12 +117,6 @@ public sealed partial class MainWindow : Window
         get => page;
         set => page = value;
     }
-    /// <summary>Top-level navigation group currently expanded in the sidebar.</summary>
-    internal string ExpandedNavigation
-    {
-        get => expandedNavigation;
-        set => expandedNavigation = value;
-    }
     /// <summary>Version counter of the last Render() call; used by pages to
     /// discard results that arrived after a navigation change.</summary>
     internal int RenderVersion => renderVersion;

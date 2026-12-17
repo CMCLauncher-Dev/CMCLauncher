@@ -149,7 +149,7 @@ public sealed partial class MainWindow
         );
         page = "download-blueprint";
         blueprintSource = "cms";
-        expandedNavigation = "downloads";
+        expandedGroups.Add("downloads");
         var rendering = RenderAsync();
         for (var attempt = 0; attempt < 200 && !cmsNoticeOpened; attempt++)
             await Task.Delay(30);

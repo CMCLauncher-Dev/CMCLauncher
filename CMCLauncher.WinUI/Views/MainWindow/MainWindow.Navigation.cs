@@ -100,9 +100,9 @@ public sealed partial class MainWindow
     /// <summary>Maps group keys to their animated submenu wrappers.</summary>
     /// <summary>分组键到动画子菜单包装器的映射。</summary>
     readonly Dictionary<string, AnimatedSubmenu> animatedSubmenus = new();
-    /// <summary>The key of the currently expanded navigation group.</summary>
-    /// <summary>当前展开的导航分组键。</summary>
-    internal string expandedNavigation = "home";
+    /// <summary>Sidebar groups expanded independently by the user.</summary>
+    /// <summary>当前展开的各个导航分组。</summary>
+    readonly HashSet<string> expandedGroups = new();
 
     /// <summary>Sidebar width in the expanded state (px).</summary>
     /// <summary>侧栏展开状态的宽度（px）。</summary>
@@ -155,9 +155,8 @@ public sealed partial class MainWindow
                 "root:home",
                 () =>
                 {
-                    if (page == "home" && expandedNavigation == "home")
+                    if (page == "home")
                         return;
-                    expandedNavigation = "home";
                     page = "home";
                     Render();
                 }
@@ -170,9 +169,8 @@ public sealed partial class MainWindow
                 "root:instances",
                 () =>
                 {
-                    if (page == "instances" && expandedNavigation == "instances")
+                    if (page == "instances")
                         return;
-                    expandedNavigation = "instances";
                     page = "instances";
                     Render();
                 }
@@ -245,7 +243,8 @@ public sealed partial class MainWindow
                     }
                     return;
                 }
-                expandedNavigation = expandedNavigation == key ? "" : key;
+                if (!expandedGroups.Add(key))
+                    expandedGroups.Remove(key);
                 SyncNavigation();
             }
         );
@@ -274,14 +273,14 @@ public sealed partial class MainWindow
                 CloseCollapsedSubmenu();
                 if (
                     page == child.Page
-                    && expandedNavigation == key
+                    && expandedGroups.Contains(key)
                     && (page != "version-settings" || kind == "overview")
                 )
                     return;
                 page = child.Page;
                 if (page == "version-settings")
                     kind = "overview";
-                expandedNavigation = key;
+                expandedGroups.Add(key);
                 Render();
             }
             var item = new MenuFlyoutItem
@@ -430,7 +429,7 @@ public sealed partial class MainWindow
         }
         foreach (var (key, submenu) in navigationSubmenus)
         {
-            var visible = expandedNavigation == key && !sidebarCollapsed;
+            var visible = expandedGroups.Contains(key) && !sidebarCollapsed;
             animatedSubmenus[key]
                 .SetExpanded(visible, pageFrameReady && systemUi.AnimationsEnabled);
         }
@@ -508,7 +507,7 @@ public sealed partial class MainWindow
                 && root.Content is Grid grid
                 && grid.Children.OfType<FontIcon>().LastOrDefault() is { } chevron
             )
-                chevron.Glyph = expandedNavigation == group ? "\uE70E" : "\uE70D";
+                chevron.Glyph = expandedGroups.Contains(group) ? "\uE70E" : "\uE70D";
     }
 
     /// <summary>Applies the sidebar scale factor to a base width.</summary>
@@ -532,6 +531,13 @@ public sealed partial class MainWindow
         {
             layout.ColumnDefinitions[0].Width = new GridLength(scaledWidth);
             CustomTitleBar.ColumnDefinitions[0].Width = new GridLength(scaledWidth);
+
+            // Anchor the logo to the collapsed icon column throughout the width animation.
+            // 动画期间始终以折叠后的图标列为基准，避免 Logo 随标题栏宽度移动。
+            var iconCenter = (SidebarScaledWidth(SidebarCollapsedWidth)
+                + Sidebar.Padding.Left + Sidebar.BorderThickness.Left
+                - Sidebar.Padding.Right - Sidebar.BorderThickness.Right) / 2;
+            TitleBrandContent.Margin = new Thickness(iconCenter - TitleIcon.Width / 2, 0, 0, 0);
         }
     }
 
@@ -632,7 +638,7 @@ public sealed partial class MainWindow
     {
         var animate = pageFrameReady && systemUi.AnimationsEnabled;
         foreach (var (key, submenu) in navigationSubmenus)
-            animatedSubmenus[key].SetExpanded(!collapsed && expandedNavigation == key, animate);
+            animatedSubmenus[key].SetExpanded(!collapsed && expandedGroups.Contains(key), animate);
         foreach (var button in navigationButtons.Values)
         {
             if (button.Content is not Grid row)
@@ -683,16 +689,6 @@ public sealed partial class MainWindow
         else
             NavigationScroll.ClearValue(Control.HorizontalContentAlignmentProperty);
         TitleLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        TitleBrandContent.HorizontalAlignment = collapsed
-            ? HorizontalAlignment.Center
-            : HorizontalAlignment.Stretch;
-        TitleBrandContent.Margin = collapsed
-            ? new Thickness(
-                Sidebar.Padding.Left + Sidebar.BorderThickness.Left,
-                0,
-                Sidebar.Padding.Right + Sidebar.BorderThickness.Right,
-                0)
-            : new Thickness(18, 0, 0, 0);
         ApplyToggleButtonCollapse(collapsed);
         ApplyTaskManagerCollapse(collapsed);
         SyncProfileButtonLabel();
@@ -822,7 +818,7 @@ public sealed partial class MainWindow
     void Settings_Click(object sender, RoutedEventArgs e)
     {
         page = "settings";
-        expandedNavigation = "settings";
+        expandedGroups.Add("settings");
         Render();
     }
 

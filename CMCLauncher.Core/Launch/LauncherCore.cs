@@ -1874,20 +1874,27 @@ public sealed partial class LauncherCore : IDisposable
         Account account,
         JsonNode credentials,
         CancellationToken ct,
-        IProgress<(double Value, string Stage)>? progress = null
+        IProgress<(double Value, string Stage)>? progress = null,
+        LocalizationCatalog? locales = null
     )
     {
-        progress?.Report((5, "读取游戏版本"));
+        var language = store.Config.Settings.LauncherLanguage;
+        string Localize(string key) => locales?.Translate(language, key) ?? key;
+
+        progress?.Report((5, "Reading game version"));
         if (account.Type == "yggdrasil")
             MicrosoftAuth.EnsureAccountAllowed(store.Config.Accounts, account);
         var version = await VersionFor(instance, ct);
-        progress?.Report((10, "检查 Java 环境"));
+        progress?.Report((10, "Checking Java runtime"));
         var requiredJava = JavaManager.RequiredMajor(
             instance.GameVersion,
             version["javaVersion"].Int("majorVersion")
         );
         var java = await MatchInstanceJava(instance, requiredJava, ct);
-        Status?.Invoke($"自动匹配 Java {requiredJava}：{java}");
+        Status?.Invoke(
+            locales?.Format(language, "Selected Java {0}: {1}", requiredJava, java)
+                ?? $"Selected Java {requiredJava}: {java}"
+        );
         // CVE-2026-114938 (Java4Shell)：识别受影响运行时，稍后自动注入官方缓解参数。
         // 识别失败（进程无法运行等）不应阻断游戏启动。
         JavaInstallation? javaInfo = null;
@@ -1909,7 +1916,7 @@ public sealed partial class LauncherCore : IDisposable
             instance.ImportRoot != null ? instance.VersionId! : instance.GameVersion
         );
         var jar = Store.SafePath(storage, $"versions/{jarId}/{jarId}.jar");
-        progress?.Report((15, "校验与下载游戏客户端"));
+        progress?.Report((15, "Verifying and downloading the game client"));
         if (version["downloads"]?["client"] is JsonNode client)
             await Download(
                 client.S("url"),
@@ -1919,8 +1926,8 @@ public sealed partial class LauncherCore : IDisposable
                 ct: ct
             );
         else if (!File.Exists(jar))
-            throw new Exception("本地版本缺少客户端 JAR");
-        progress?.Report((20, "校验与下载游戏依赖"));
+            throw new Exception(Localize("The client JAR is missing."));
+        progress?.Report((20, "Verifying and downloading game libraries"));
         var classpath = await PrepareLibraries(
             version,
             storage,
@@ -1928,12 +1935,13 @@ public sealed partial class LauncherCore : IDisposable
             ct,
             (done, total) =>
             {
-                Status?.Invoke($"游戏依赖 {done}/{total}");
-                progress?.Report((20 + 30.0 * done / total, $"游戏依赖 {done}/{total}"));
+                var stage = $"{Localize("Game libraries")} {done}/{total}";
+                Status?.Invoke(stage);
+                progress?.Report((20 + 30.0 * done / total, stage));
             }
         );
         classpath.Add(jar);
-        progress?.Report((50, "读取游戏资源索引"));
+        progress?.Report((50, "Reading asset index"));
         JsonNode? index = null;
         if (version["assetIndex"] is JsonNode asset)
         {
@@ -1969,13 +1977,9 @@ public sealed partial class LauncherCore : IDisposable
                     var completed = Interlocked.Increment(ref finished);
                     if (completed % 25 == 0 || completed == objects.Length)
                     {
-                        Status?.Invoke($"游戏资源 {completed}/{objects.Length}");
-                        progress?.Report(
-                            (
-                                50 + 40.0 * completed / objects.Length,
-                                $"游戏资源 {completed}/{objects.Length}"
-                            )
-                        );
+                        var stage = $"{Localize("Game assets")} {completed}/{objects.Length}";
+                        Status?.Invoke(stage);
+                        progress?.Report((50 + 40.0 * completed / objects.Length, stage));
                     }
                 },
                 ct
@@ -1985,7 +1989,7 @@ public sealed partial class LauncherCore : IDisposable
             await Task.Run(() => batch.CheckDirectories(ct), ct);
             await cache.Save(ct);
         }
-        progress?.Report((90, "配置游戏语言与启动参数"));
+        progress?.Report((90, "Configuring language and launch arguments"));
         if (version["logging"]?["client"]?["file"] is JsonNode logFile)
             await Download(
                 logFile.S("url"),
@@ -2142,9 +2146,9 @@ public sealed partial class LauncherCore : IDisposable
         {
             optionsSnapshot = await Task.Run(() => OptionsBackups.BeforeLaunch(optionsInstance, ct), ct);
             ct.ThrowIfCancellationRequested();
-            progress?.Report((98, "创建游戏进程"));
+            progress?.Report((98, "Starting game process"));
             if (!process.Start())
-                throw new Exception("游戏进程启动失败");
+                throw new Exception(Localize("Failed to start the game process."));
             nativeDirectory.Started();
             if (optionsSnapshot != null)
             {
