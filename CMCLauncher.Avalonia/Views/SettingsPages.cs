@@ -117,7 +117,6 @@ public sealed partial class MainWindow
             OnContent = Ui("Automatic [context 467]"),
             OffContent = Ui("Manual"),
         };
-        LocalizeToggle(autoMemory);
         var memoryPanel = Stack(T("Memory / MiB"), memoryLegend, memoryTrack, memory);
         var memoryAnimation = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         var animationClock = new System.Diagnostics.Stopwatch();
@@ -243,7 +242,6 @@ public sealed partial class MainWindow
             OnContent = Ui("context.settingspage.on"),
             OffContent = Ui("Off"),
         };
-        LocalizeToggle(ssl);
         var jvm = Input(settings.CustomJvmArgs, "-Dexample=1 -XX:+UseG1GC");
         var gameLanguage = Choice(
             new[] { "auto", "zh_cn", "zh_tw", "en_us", "ja_jp", "preserve" },
@@ -261,7 +259,6 @@ public sealed partial class MainWindow
             OnContent = Ui("context.settingspage.on"),
             OffContent = Ui("Off"),
         };
-        LocalizeToggle(gpu);
         var maximize = Choice(
             new[] { "Windowed", "Maximized" },
             settings.StartMaximized ? "Maximized" : "Windowed"
@@ -280,7 +277,6 @@ public sealed partial class MainWindow
             OnContent = Ui("context.settingspage.on"),
             OffContent = Ui("Off"),
         };
-        LocalizeToggle(introduction);
         var modTranslate = new ToggleSwitch
         {
             Content = Ui("Translate installed mods"),
@@ -288,7 +284,6 @@ public sealed partial class MainWindow
             OnContent = Ui("context.settingspage.on"),
             OffContent = Ui("Off"),
         };
-        LocalizeToggle(modTranslate);
         string NetworkSettings() =>
             JsonSerializer.Serialize(
                 new
@@ -567,6 +562,7 @@ public sealed partial class MainWindow
             Content = Ui("Allow AI agent control"),
             IsChecked = settings.AllowAiAgentControl,
         };
+        LocalizeToggle(aiAgentControl);
         var mcpStatus = new SelectableTextBlock
         {
             Text = McpStatus(),
@@ -1632,7 +1628,6 @@ public sealed partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
             Tag = "debug-logging",
         };
-        LocalizeToggle(debug);
         ToolTip.SetTip(debug, Ui("DEBUG mode"));
         global::Avalonia.Automation.AutomationProperties.SetName(debug, Ui("DEBUG mode"));
         debug.IsCheckedChanged += async (_, _) =>

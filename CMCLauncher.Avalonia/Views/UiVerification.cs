@@ -538,12 +538,21 @@ public sealed partial class MainWindow
         {
             settings.LauncherLanguage = "zh_cn";
             settings.ColorPreset = "native";
+            await Navigate("settings");
+            var toggles = pageContent.GetVisualDescendants().OfType<ToggleSwitch>().ToArray();
+            var memory = toggles.Single(t => t.Content?.ToString() == Ui("Automatic memory allocation"));
+            if (memory.OnContent?.ToString() != "自动分配" || memory.OffContent?.ToString() != "手动设置"
+                || toggles.Any(t => t.OnContent?.ToString() == "On" || t.OffContent?.ToString() == "Off"))
+                throw new IOException("Settings switches lost their localized state labels.");
+            checks.Add("PASS localized switch labels and automatic/manual memory states");
             await Navigate("appearance");
             var controls = pageContent.GetVisualDescendants().ToArray();
             var presets = controls.OfType<ComboBox>().Single(c => c.SelectedItem is ThemePreset);
             var items = presets.Items.OfType<ThemePreset>().ToDictionary(p => p.Id);
             if (pageTitle.Text != "个性化" || Ui(items["cream"].DisplayName) != "奶油白"
-                || controls.OfType<ToggleSwitch>().Any(toggle => toggle.OffContent?.ToString() == "Off"))
+                || controls.OfType<ToggleSwitch>().Any(toggle =>
+                    toggle.OnContent?.ToString() != Ui("context.settingspage.on")
+                    || toggle.OffContent?.ToString() != Ui("Off")))
                 throw new IOException("The Chinese appearance page has untranslated controls.");
             presets.SelectedItem = items["cream"];
             if (settings.ColorPreset != "cream" || !Classes.Contains("custom-appearance"))

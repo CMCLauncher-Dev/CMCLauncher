@@ -839,7 +839,7 @@ public sealed partial class MainWindow : Window
 
     void LocalizeToggle(ToggleSwitch toggle)
     {
-        toggle.OnContent = Ui("Enabled");
+        toggle.OnContent = Ui("context.settingspage.on");
         toggle.OffContent = Ui("Off");
     }
 

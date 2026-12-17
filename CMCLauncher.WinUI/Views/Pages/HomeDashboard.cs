@@ -541,8 +541,8 @@ public sealed partial class MainWindow
                 Height = 26,
                 Padding = new Thickness(0),
             };
-            ToolTipService.SetToolTip(launchCardCancel, "取消启动");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(launchCardCancel, "取消启动");
+            ToolTipService.SetToolTip(launchCardCancel, Ui("Cancel launch"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(launchCardCancel, Ui("Cancel launch"));
             launchCardCancel.Click += (_, _) =>
             {
                 if (selected != null && backgroundWork.TryGetValue(LaunchKey(selected), out var work))

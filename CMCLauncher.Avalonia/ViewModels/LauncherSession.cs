@@ -708,7 +708,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
         {
             // 作为后台任务运行（不阻塞 UI，用户可继续浏览其他页面）
             // Runs as a background task (does not block the UI; the user can continue browsing other pages).
-            await Run("Launch game" + " · " + instance.Name, ct =>
+            await Run(Ui("Launch game · ") + instance.Name, ct =>
             {
                 var item = backgroundWork[key].Item;
                 Changed(nameof(Launching));
@@ -810,6 +810,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
             ?? throw new IOException(Ui("Select an instance and account."));
         // 验证账号是否允许使用（如 Microsoft 账号数量限制）
         // Validates whether the account is allowed (e.g. Microsoft account count limits).
+        progress.Report((0, "Verifying account…"));
         MicrosoftAuth.EnsureAccountAllowed(Store.Config.Accounts, identity);
         var auth = new MicrosoftAuth(Core);
         // 根据账号类型刷新访问令牌
@@ -847,7 +848,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
         var launchStarted = DateTimeOffset.UtcNow;
         // 启动游戏进程（核心引擎负责下载缺失文件、构建启动命令、启动 JVM）
         // Launches the game process (the core engine handles downloading missing files, building the launch command, and starting the JVM).
-        var launched = await Core.Launch(instance, identity, CredentialVault.Read(identity), ct, progress);
+        var launched = await Core.Launch(instance, identity, CredentialVault.Read(identity), ct, progress, Locales);
         // 将游戏进程加入运行列表
         // Adds the game process to the running list.
         var running = RunningGames.Add(instance, Store.GameDirectory(instance), launched);
