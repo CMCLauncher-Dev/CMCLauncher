@@ -82,7 +82,6 @@ public sealed partial class MainWindow
         pageTitle.Text = Ui("版本设置") + " · " + instance.Name;
         pageContent.Content = Stack(tabs, content);
         route = "instance-settings";
-        expandedNavigation = "home";
         SyncNavigation();
     }
 }

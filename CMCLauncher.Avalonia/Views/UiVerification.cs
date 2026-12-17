@@ -945,6 +945,7 @@ public sealed partial class MainWindow
 
     async Task VerifyNavigationLocales(List<string> checks)
     {
+        expandedGroups.Clear();
         BuildNavigation();
         if (
             navigationGroups.Count != 3
@@ -965,8 +966,12 @@ public sealed partial class MainWindow
         if (IsLoaded && !navigationTweens.ContainsKey(navigationGroups["settings"].View))
             throw new IOException("Submenu expansion is missing its transition.");
         await Task.Delay(250);
-        if (route != "mod" || navigationGroups["downloads"].IsExpanded)
-            throw new IOException("Expanding a group navigated or left multiple groups open.");
+        if (route != "mod" || !navigationGroups["downloads"].IsExpanded || !navigationGroups["settings"].IsExpanded)
+            throw new IOException("Opening settings changed the route or closed downloads.");
+        navigationButtons["root:settings"]
+            .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (!navigationGroups["downloads"].IsExpanded || navigationGroups["settings"].IsExpanded)
+            throw new IOException("Closing settings should leave downloads open.");
         await Navigate("logs");
         if (navigationVisuals.Values.Any(v => v.Selected))
             throw new IOException("Runtime logs selected a sidebar page.");
@@ -979,8 +984,7 @@ public sealed partial class MainWindow
         for (var attempt = 0; attempt < 80 && navigationTweens.Count != 0; attempt++)
             await Task.Delay(25);
         if (
-            !navigationGroups["more"].View.IsVisible
-            || navigationGroups.Where(p => p.Key != "more").Any(p => p.Value.View.IsVisible)
+            navigationGroups.Values.Any(group => !group.View.IsVisible)
             || navigationVisuals.Values.Count(v => v.Selected && v.Indicator.Opacity == 1) != 2
             || navigationVisuals.Values.Any(v => !v.Selected && v.Indicator.Opacity != 0)
         )

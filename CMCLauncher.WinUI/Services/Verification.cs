@@ -557,7 +557,7 @@ public sealed partial class MainWindow
                     .Any(t => t.Text == "社区资源" && t.Opacity == 1),
             "community resource label is visible above resource categories"
         );
-        expandedNavigation = "downloads";
+        expandedGroups.Add("downloads");
         SyncNavigation();
         ((FrameworkElement)Content).UpdateLayout();
         Check(
@@ -569,9 +569,11 @@ public sealed partial class MainWindow
             !systemUi.AnimationsEnabled || animatedSubmenus["downloads"].IsAnimating,
             "download submenu animates open when Windows animations are enabled"
         );
-        expandedNavigation = "";
+        expandedGroups.Add("settings");
         SyncNavigation();
-        expandedNavigation = "downloads";
+        expandedGroups.Remove("downloads");
+        SyncNavigation();
+        expandedGroups.Add("downloads");
         SyncNavigation();
         await Task.Delay(300);
         Check(
@@ -579,7 +581,7 @@ public sealed partial class MainWindow
                 && !animatedSubmenus["downloads"].IsAnimating,
             "submenu finishes at the latest state after rapid toggle reversal"
         );
-        expandedNavigation = "";
+        expandedGroups.Remove("downloads");
         SyncNavigation();
         Check(
             !systemUi.AnimationsEnabled || animatedSubmenus["downloads"].IsAnimating,
@@ -588,7 +590,8 @@ public sealed partial class MainWindow
         await Task.Delay(300);
         Check(
             navigationSubmenus["downloads"].Visibility == Visibility.Collapsed
-                && animatedSubmenus["downloads"].View.Visibility == Visibility.Collapsed,
+                && animatedSubmenus["downloads"].View.Visibility == Visibility.Collapsed
+                && navigationSubmenus["settings"].Visibility == Visibility.Visible,
             "collapsed submenu releases sidebar space after animation"
         );
         var oldHomeBrush = navigationButtons["root:home"].Background;
@@ -954,7 +957,6 @@ public sealed partial class MainWindow
         await WaitForPageNavigation();
         Check(
             page == "version-settings"
-                && expandedNavigation == "home"
                 && PageBackButton.Visibility == Visibility.Visible,
             "version settings uses a header back arrow"
         );
@@ -2169,7 +2171,7 @@ public sealed partial class MainWindow
         manualMemory.Value = 3072;
         Check(manualMemory.IsEnabled, "manual memory enabled when automatic allocation is off");
         page = "personalization";
-        expandedNavigation = "settings";
+        expandedGroups.Add("settings");
         await RenderAsync();
         await Task.Delay(100);
         Check(
@@ -2686,7 +2688,7 @@ public sealed partial class MainWindow
             "Java4Shell (CVE-2026-114938) affected release detection is correct"
         );
         page = "java";
-        expandedNavigation = "settings";
+        expandedGroups.Add("settings");
         await RenderAsync();
         Check(
             navigationButtons.ContainsKey("page:java")

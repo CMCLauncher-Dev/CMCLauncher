@@ -279,7 +279,7 @@ public sealed partial class MainWindow
         await VerifySurfaceOpacity(Check);
         await VerifyModManagement(Check, directory);
         page = "toolbox";
-        expandedNavigation = "more";
+        expandedGroups.Add("more");
         await RenderAsync();
         await VerifyToolboxFilters(Check, LauncherPlatform.Current.SupportsMemoryOptimization, directory);
         await VerifySeedMapUi(Check, directory);
@@ -293,7 +293,7 @@ public sealed partial class MainWindow
                 .Core.Minecraft.DataPacks.DataPackEntryEditor.StarterEntries()
                 .ToList();
             page = "datapack-generator";
-            expandedNavigation = "more";
+            expandedGroups.Add("more");
             await RenderAsync();
             T Find<T>(string tag)
                 where T : FrameworkElement =>
@@ -381,7 +381,7 @@ public sealed partial class MainWindow
     async Task VerifySeedMapUi(Action<bool, string> check, string directory)
     {
         page = "seed-map";
-        expandedNavigation = "more";
+        expandedGroups.Add("more");
         await RenderAsync();
         T Find<T>(string tag) where T : FrameworkElement =>
             Descendants(PageBody).OfType<T>().Single(control => Equals(control.Tag, tag));

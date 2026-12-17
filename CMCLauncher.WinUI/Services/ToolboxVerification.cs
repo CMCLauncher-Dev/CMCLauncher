@@ -70,7 +70,7 @@ public sealed partial class MainWindow
     async Task VerifyToolboxUi(Action<bool, string> check, string directory)
     {
         page = "toolbox";
-        expandedNavigation = "more";
+        expandedGroups.Add("more");
         await RenderAsync();
         var canOptimize = LauncherPlatform.Current.SupportsMemoryOptimization;
         string[] tools =

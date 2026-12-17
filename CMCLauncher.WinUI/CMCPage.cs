@@ -102,11 +102,6 @@ public abstract class CMCPage
         get => Window.CurrentPage;
         set { Window.CurrentPage = value; }
     }
-    protected string ExpandedNavigation
-    {
-        get => Window.ExpandedNavigation;
-        set => Window.ExpandedNavigation = value;
-    }
 
     // 每个页面实现自己的 UI 构建逻辑
     public abstract void Build();
