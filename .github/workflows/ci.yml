@@ -329,15 +329,19 @@ jobs:
           - distro: ubuntu-22.04
             image: ubuntu:22.04
             family: deb
+            test_framework_dependent: true
           - distro: ubuntu-24.04
             image: ubuntu:24.04
             family: deb
+            test_framework_dependent: true
           - distro: debian-12
             image: debian:12
             family: deb
+            test_framework_dependent: true
           - distro: fedora-44
             image: fedora:44
             family: rpm
+            test_framework_dependent: true
           - distro: fedora-45
             image: fedora:45
             family: rpm
@@ -346,9 +350,11 @@ jobs:
           - distro: rocky-9
             image: rockylinux:9
             family: rpm
+            test_framework_dependent: true
           - distro: archlinux
             image: archlinux:base
             family: pkg.tar.zst
+            test_framework_dependent: true
     steps:
       - name: Install test prerequisites
         shell: bash
@@ -390,7 +396,7 @@ jobs:
         shell: bash
         env:
           PACKAGE_FAMILY: ${{ matrix.family }}
-          TEST_FRAMEWORK_DEPENDENT: ${{ matrix.test_framework_dependent == null || matrix.test_framework_dependent }}
+          TEST_FRAMEWORK_DEPENDENT: ${{ matrix.test_framework_dependent }}
           DEBIAN_FRONTEND: noninteractive
         run: |
           Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
@@ -433,7 +439,7 @@ jobs:
             fi
           done
       - name: Verify removal preserves user data
-        if: ${{ matrix.test_framework_dependent == null || matrix.test_framework_dependent }}
+        if: ${{ matrix.test_framework_dependent }}
         shell: bash
         env:
           PACKAGE_FAMILY: ${{ matrix.family }}
