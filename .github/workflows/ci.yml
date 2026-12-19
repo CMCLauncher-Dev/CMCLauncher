@@ -77,6 +77,7 @@ jobs:
           }
           if ($IsWindows) { $versionArguments += '-p:Windows81=true' }
           dotnet publish CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o .artifacts/avalonia-publish -p:CurseForgeConfigurationFile="$env:RUNNER_TEMP/curseforge-api.json" "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
+          dotnet publish CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o .artifacts/avalonia-publish-framework-dependent -p:CurseForgeConfigurationFile="$env:RUNNER_TEMP/curseforge-api.json" "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
       - name: Verify macOS runtime activation
         if: runner.os == 'macOS'
         run: .artifacts/avalonia-publish/CMCLauncher.Avalonia --verify-platform-runtime '${{ matrix.rid }}'
@@ -133,11 +134,24 @@ jobs:
           $package = ".artifacts/CMCLauncher-Avalonia-$rid.$extension"
           python scripts/package-desktop.py --publish .artifacts/avalonia-publish --output $package --rid $rid
           if ($LASTEXITCODE) { throw 'Packaging failed' }
+          $frameworkPackage = ".artifacts/CMCLauncher-Avalonia-$rid-framework-dependent.$extension"
+          python scripts/package-desktop.py --publish .artifacts/avalonia-publish-framework-dependent --output $frameworkPackage --rid $rid
+          if ($LASTEXITCODE) { throw 'Framework-dependent packaging failed' }
           "path=$package" >> $env:GITHUB_OUTPUT
+          "framework-path=$frameworkPackage" >> $env:GITHUB_OUTPUT
       - name: Upload desktop application
         uses: actions/upload-artifact@v7
         with:
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}
           path: ${{ steps.desktop-package.outputs.path }}
+          include-hidden-files: true
+          archive: false
+          if-no-files-found: error
+      - name: Upload framework-dependent desktop application
+        uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent
+          path: ${{ steps.desktop-package.outputs.framework-path }}
           include-hidden-files: true
           archive: false
           if-no-files-found: error
@@ -146,11 +160,25 @@ jobs:
         env:
           CURSEFORGE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CURSEFORGE_API_KEY || '' }}
         run: python scripts/package-desktop.py --publish .artifacts/avalonia-publish --output .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-app.tar.gz --rid '${{ matrix.rid }}' --app-bundle
+      - name: Package framework-dependent macOS application bundle
+        if: runner.os == 'macOS'
+        env:
+          CURSEFORGE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CURSEFORGE_API_KEY || '' }}
+        run: python scripts/package-desktop.py --publish .artifacts/avalonia-publish-framework-dependent --output .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app.tar.gz --rid '${{ matrix.rid }}' --app-bundle
       - name: Upload macOS application bundle
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v7
         with:
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}-app
           path: .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-app.tar.gz
+          archive: false
+          if-no-files-found: error
+      - name: Upload framework-dependent macOS application bundle
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app
+          path: .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app.tar.gz
           archive: false
           if-no-files-found: error
       - name: Upload UI verification
@@ -175,8 +203,13 @@ jobs:
         run: python -B scripts/test-package-linux.py
       - uses: actions/download-artifact@v8
         with:
-          name: CMCLauncher-Avalonia-linux-x64.tar.gz
+          name: CMCLauncher-Avalonia-linux-x64
           path: .artifacts/linux-input
+          skip-decompress: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: CMCLauncher-Avalonia-linux-x64-framework-dependent
+          path: .artifacts/linux-framework-input
           skip-decompress: true
       - name: Install packaging tools
         run: |
@@ -185,6 +218,8 @@ jobs:
         run: |
           mkdir -p .artifacts/linux-publish
           tar -xzf .artifacts/linux-input/CMCLauncher-Avalonia-linux-x64.tar.gz -C .artifacts/linux-publish
+          mkdir -p .artifacts/linux-publish-framework-dependent
+          tar -xzf .artifacts/linux-framework-input/CMCLauncher-Avalonia-linux-x64-framework-dependent.tar.gz -C .artifacts/linux-publish-framework-dependent
           desktop-file-validate packaging/linux/cmclauncher.desktop
       - name: Build Linux distributions
         shell: pwsh
@@ -197,6 +232,8 @@ jobs:
           }
           python scripts/package-linux.py --publish .artifacts/linux-publish --output .artifacts/linux-packages --version $version
           if ($LASTEXITCODE) { throw 'Linux distribution packaging failed' }
+          python scripts/package-linux.py --publish .artifacts/linux-publish-framework-dependent --output .artifacts/linux-packages --version $version --framework-dependent
+          if ($LASTEXITCODE) { throw 'Framework-dependent Linux distribution packaging failed' }
       - name: Verify AppImage without FUSE
         run: |
           chmod +x .artifacts/linux-packages/*.AppImage
@@ -230,6 +267,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           path: .artifacts/linux-packages/CMCLauncher-Avalonia-linux-x64.pkg.tar.zst
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-linux-x64-framework-dependent-packages
+          path: .artifacts/linux-packages/*-framework-dependent.*
+          include-hidden-files: true
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -387,7 +431,7 @@ jobs:
 
   # 原生测试通过后再构建发行包，避免把已知失败的核心代码打包。
   build:
-    name: ${{ matrix.format == 'zip' && 'Build Windows release' || 'Build single-file release' }}
+    name: ${{ matrix.format == 'zip' && 'Build Windows release' || matrix.format == 'zip-framework-dependent' && 'Build framework-dependent Windows release' || 'Build single-file release' }}
     runs-on: windows-latest
     needs: [test, core-test]
     timeout-minutes: 30
@@ -399,10 +443,17 @@ jobs:
             publish-dir: dist/cmc-launcher
             scan-archive: dist/CMCLauncher-win-x64.zip
             artifact: dist/CMCLauncher-win-x64.zip
+            artifact-name: CMCLauncher-win-x64.zip
+          - format: zip-framework-dependent
+            publish-dir: dist/cmc-launcher-framework-dependent
+            scan-archive: dist/CMCLauncher-win-x64-framework-dependent.zip
+            artifact: dist/CMCLauncher-win-x64-framework-dependent.zip
+            artifact-name: CMCLauncher-win-x64-framework-dependent.zip
           - format: singlefile
             publish-dir: dist/cmc-launcher-single
             scan-archive: dist/CMCLauncher-win-x64-singlefile-scan.zip
             artifact: dist/CMCLauncher-win-x64.exe
+            artifact-name: CMCLauncher-win-x64.exe
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -441,13 +492,20 @@ jobs:
           $versionArguments = @()
           if ($env:CMC_RELEASE_VERSION) { $versionArguments = @("-p:Version=$env:CMC_RELEASE_VERSION", "-p:InformationalVersion=$env:CMC_RELEASE_VERSION", "-p:LauncherIsRelease=true") }
           dotnet publish CMCLauncher.WinUI/CMCLauncher.WinUI.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true "-p:CurseForgeConfigurationFile=$env:RUNNER_TEMP/curseforge-api.json" -o dist/cmc-launcher "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
+      - name: Publish framework-dependent WinUI app
+        if: matrix.format == 'zip-framework-dependent'
+        shell: pwsh
+        run: |
+          $versionArguments = @()
+          if ($env:CMC_RELEASE_VERSION) { $versionArguments = @("-p:Version=$env:CMC_RELEASE_VERSION", "-p:InformationalVersion=$env:CMC_RELEASE_VERSION", "-p:LauncherIsRelease=true") }
+          dotnet publish CMCLauncher.WinUI/CMCLauncher.WinUI.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained false "-p:CurseForgeConfigurationFile=$env:RUNNER_TEMP/curseforge-api.json" -o dist/cmc-launcher-framework-dependent "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
       - name: Verify WinUI pages
-        if: matrix.format == 'zip'
+        if: matrix.format == 'zip' || matrix.format == 'zip-framework-dependent'
         shell: pwsh
         env:
           CI: 'true'
         run: |
-          $executable = Resolve-Path dist/cmc-launcher/CMCLauncher.exe
+          $executable = Resolve-Path '${{ matrix.publish-dir }}/CMCLauncher.exe'
           $artifactDirectory = Join-Path $PWD '.artifacts/winui-ui'
           for ($attempt = 1; $attempt -le 3; $attempt++) {
             $directory = Join-Path $artifactDirectory "attempt-$attempt"
@@ -503,6 +561,7 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
+          name: ${{ matrix.artifact-name }}
           path: ${{ matrix.artifact }}
           # Upload the validated ZIP/EXE directly without another archive wrapper.
           archive: false
@@ -542,6 +601,12 @@ jobs:
           name: CMCLauncher-win-x64.exe
           path: release-files
           skip-decompress: true
+      - name: Download framework-dependent WinUI artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: CMCLauncher-win-x64-framework-dependent.zip
+          path: release-files
+          skip-decompress: true
       - name: Download Avalonia artifacts
         uses: actions/download-artifact@v8
         with:
@@ -566,6 +631,8 @@ jobs:
           $suffix = if ($prerelease) { "-$channel$revision" } else { '' }
           $archivePath = "release-files/CMCLauncher-$version$suffix-win-x64.zip"
           Move-Item -LiteralPath release-files/CMCLauncher-win-x64.zip -Destination $archivePath
+          $frameworkArchivePath = "release-files/CMCLauncher-$version$suffix-win-x64-framework-dependent.zip"
+          Move-Item -LiteralPath release-files/CMCLauncher-win-x64-framework-dependent.zip -Destination $frameworkArchivePath
           $executablePath = "release-files/CMCLauncher-$version$suffix-win-x64.exe"
           Move-Item -LiteralPath release-files/CMCLauncher-win-x64.exe -Destination $executablePath
           foreach ($package in Get-ChildItem -LiteralPath release-files -File -Filter 'CMCLauncher-Avalonia-*') {
@@ -573,6 +640,7 @@ jobs:
             Move-Item -LiteralPath $package.FullName -Destination (Join-Path $package.DirectoryName $name)
           }
           "path=$archivePath" >> $env:GITHUB_OUTPUT
+          "framework-path=$frameworkArchivePath" >> $env:GITHUB_OUTPUT
           "executable=$executablePath" >> $env:GITHUB_OUTPUT
           "prerelease=$($prerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Create GitHub Release
@@ -583,6 +651,7 @@ jobs:
           prerelease: ${{ steps.archive.outputs.prerelease == 'true' }}
           files: |
             ${{ steps.archive.outputs.path }}
+            ${{ steps.archive.outputs.framework-path }}
             ${{ steps.archive.outputs.executable }}
             release-files/CMCLauncher-Avalonia-*
       - name: Set up Python for release mirror
