@@ -213,12 +213,12 @@ jobs:
         run: python -B scripts/test-package-linux.py
       - uses: actions/download-artifact@v8
         with:
-          name: CMCLauncher-Avalonia-linux-x64
+          name: CMCLauncher-Avalonia-linux-x64.tar.gz
           path: .artifacts/linux-input
           skip-decompress: true
       - uses: actions/download-artifact@v8
         with:
-          name: CMCLauncher-Avalonia-linux-x64-framework-dependent
+          name: CMCLauncher-Avalonia-linux-x64-framework-dependent.tar.gz
           path: .artifacts/linux-framework-input
           skip-decompress: true
       - name: Install packaging tools
@@ -579,7 +579,12 @@ jobs:
         shell: pwsh
         env:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
-        run: ./scripts/verify-curseforge-secrets.ps1 -ArchivePath '${{ matrix.scan-archive }}'
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CURSEFORGE_API_KEY)) {
+            Write-Warning 'CURSEFORGE_API_KEY is not configured; credential exposure check is not applicable.'
+          } else {
+            ./scripts/verify-curseforge-secrets.ps1 -ArchivePath '${{ matrix.scan-archive }}'
+          }
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
