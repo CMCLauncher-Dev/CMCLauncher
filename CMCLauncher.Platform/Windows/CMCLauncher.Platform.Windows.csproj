@@ -8,7 +8,6 @@
     <Nullable>enable</Nullable>
     <AssemblyName>CMCLauncher.Platform.Windows</AssemblyName>
     <RootNamespace>CMCLauncher</RootNamespace>
-    <Version>1.0.5</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../CMCLauncher.Core/CMCLauncher.Core.csproj" />
