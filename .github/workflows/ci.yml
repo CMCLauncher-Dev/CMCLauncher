@@ -63,8 +63,18 @@ jobs:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
           MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
         run: |
-          ./scripts/configure-curseforge.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'curseforge-api.json')
-          ./scripts/configure-microsoft-client.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'microsoft-client.json')
+          if ([string]::IsNullOrWhiteSpace($env:CURSEFORGE_API_KEY)) {
+            if ($env:GITHUB_REF.StartsWith('refs/tags/')) { throw 'CURSEFORGE_API_KEY is required for tagged releases.' }
+            Write-Warning 'CURSEFORGE_API_KEY is not configured; CurseForge will be unavailable in this build.'
+          } else {
+            ./scripts/configure-curseforge.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'curseforge-api.json')
+          }
+          if ([string]::IsNullOrWhiteSpace($env:MICROSOFT_CLIENT_ID)) {
+            if ($env:GITHUB_REF.StartsWith('refs/tags/')) { throw 'MICROSOFT_CLIENT_ID is required for tagged releases.' }
+            Write-Warning 'MICROSOFT_CLIENT_ID is not configured; Microsoft sign-in will be unavailable in this build.'
+          } else {
+            ./scripts/configure-microsoft-client.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'microsoft-client.json')
+          }
       - name: Publish desktop application
         shell: pwsh
         run: |
@@ -478,13 +488,25 @@ jobs:
         shell: pwsh
         env:
           MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
-        run: ./scripts/configure-microsoft-client.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'microsoft-client.json')
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MICROSOFT_CLIENT_ID)) {
+            if ($env:GITHUB_REF.StartsWith('refs/tags/')) { throw 'MICROSOFT_CLIENT_ID is required for tagged releases.' }
+            Write-Warning 'MICROSOFT_CLIENT_ID is not configured; Microsoft sign-in will be unavailable in this build.'
+          } else {
+            ./scripts/configure-microsoft-client.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'microsoft-client.json')
+          }
       - name: Configure CurseForge API key
         if: github.event_name != 'pull_request'
         shell: pwsh
         env:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
-        run: ./scripts/configure-curseforge.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'curseforge-api.json')
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CURSEFORGE_API_KEY)) {
+            if ($env:GITHUB_REF.StartsWith('refs/tags/')) { throw 'CURSEFORGE_API_KEY is required for tagged releases.' }
+            Write-Warning 'CURSEFORGE_API_KEY is not configured; CurseForge will be unavailable in this build.'
+          } else {
+            ./scripts/configure-curseforge.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'curseforge-api.json')
+          }
       - name: Publish self-contained WinUI app
         if: matrix.format == 'zip'
         shell: pwsh
