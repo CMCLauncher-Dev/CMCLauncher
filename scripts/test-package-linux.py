@@ -100,7 +100,7 @@ class LinuxPackageTests(unittest.TestCase):
             rpm = (root / "rpmbuild/SPECS/cmclauncher.spec").read_text()
             self.assertIn("dotnet-runtime-8.0", rpm)
             arch = (root / "arch-root/.PKGINFO").read_text()
-            self.assertIn("depend = dotnet-runtime", arch)
+            self.assertIn("depend = dotnet-runtime-8.0", arch)
             self.assertTrue((output / "CMCLauncher-Avalonia-linux-x64-framework-dependent.deb").is_file())
             self.assertTrue((output / "CMCLauncher-Avalonia-linux-x64-framework-dependent.rpm").is_file())
             self.assertTrue((output / "CMCLauncher-Avalonia-linux-x64-framework-dependent.pkg.tar.zst").is_file())

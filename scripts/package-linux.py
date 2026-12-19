@@ -131,7 +131,7 @@ def arch(publish, work, output, version, framework_dependent=False):
         "libx11", "libxrandr", "libxi", "libxcursor", "libxrender", "libice", "libsm",
     )
     if framework_dependent:
-        dependencies += ("dotnet-runtime",)
+        dependencies += ("dotnet-runtime-8.0",)
     suffix = "-framework-dependent" if framework_dependent else ""
     write(root / ".PKGINFO", f"""pkgname = cmclauncher
 pkgbase = cmclauncher
