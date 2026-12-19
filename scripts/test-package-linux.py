@@ -29,6 +29,10 @@ class LinuxPackageTests(unittest.TestCase):
                     rpm = top / "RPMS/x86_64/fixture.rpm"
                     rpm.parent.mkdir(parents=True)
                     rpm.write_bytes(b"fixture")
+                elif args[0] == "dpkg-deb" and "--build" in args:
+                    Path(args[-1]).write_bytes(b"fixture")
+                elif args[0] == "bsdtar" and "-cf" in args:
+                    Path(args[args.index("-cf") + 1]).write_bytes(b"fixture")
 
             with patch.object(packaging, "run", side_effect=command):
                 packaging.deb(publish, root, output, "1.2.3-beta.2")
@@ -65,6 +69,41 @@ class LinuxPackageTests(unittest.TestCase):
                 icon = tree / f"usr/share/icons/hicolor/256x256/apps/{desktop.stem}.png"
                 self.assertEqual(struct.unpack(">II", icon.read_bytes()[16:24]), (256, 256))
             self.assertTrue((output / "CMCLauncher-Avalonia-linux-x64.rpm").is_file())
+
+    def test_framework_dependent_package_names_and_dependencies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish, output = root / "publish", root / "output"
+            publish.mkdir()
+            output.mkdir()
+            (publish / packaging.APP).write_bytes(b"\x7fELFfixture")
+            (publish / "CMCLauncher.Avalonia.dll").write_bytes(b"fixture")
+
+            def command(*args, **kwargs):
+                if args[0] == "rpmbuild":
+                    top = Path(next(str(arg)[8:] for arg in args if str(arg).startswith("_topdir ")))
+                    rpm = top / "RPMS/x86_64/fixture.rpm"
+                    rpm.parent.mkdir(parents=True)
+                    rpm.write_bytes(b"fixture")
+                elif args[0] == "dpkg-deb" and "--build" in args:
+                    Path(args[-1]).write_bytes(b"fixture")
+                elif args[0] == "bsdtar" and "-cf" in args:
+                    Path(args[args.index("-cf") + 1]).write_bytes(b"fixture")
+
+            with patch.object(packaging, "run", side_effect=command):
+                packaging.deb(publish, root, output, "1.2.3", True)
+                packaging.rpm(publish, root, output, "1.2.3", True)
+                packaging.arch(publish, root, output, "1.2.3", True)
+
+            control = (root / "deb/DEBIAN/control").read_text()
+            self.assertIn("dotnet-runtime-8.0", control)
+            rpm = (root / "rpmbuild/SPECS/cmclauncher.spec").read_text()
+            self.assertIn("dotnet-runtime-8.0", rpm)
+            arch = (root / "arch-root/.PKGINFO").read_text()
+            self.assertIn("depend = dotnet-runtime-8.0", arch)
+            self.assertTrue((output / "CMCLauncher-Avalonia-linux-x64-framework-dependent.deb").is_file())
+            self.assertTrue((output / "CMCLauncher-Avalonia-linux-x64-framework-dependent.rpm").is_file())
+            self.assertTrue((output / "CMCLauncher-Avalonia-linux-x64-framework-dependent.pkg.tar.zst").is_file())
 
 
 if __name__ == "__main__":
