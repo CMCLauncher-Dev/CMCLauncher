@@ -152,7 +152,7 @@ jobs:
       - name: Upload desktop application
         uses: actions/upload-artifact@v7
         with:
-          name: CMCLauncher-Avalonia-${{ matrix.rid }}
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
           path: ${{ steps.desktop-package.outputs.path }}
           include-hidden-files: true
           archive: false
@@ -160,7 +160,7 @@ jobs:
       - name: Upload framework-dependent desktop application
         uses: actions/upload-artifact@v7
         with:
-          name: CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
           path: ${{ steps.desktop-package.outputs.framework-path }}
           include-hidden-files: true
           archive: false
@@ -281,8 +281,29 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: CMCLauncher-Avalonia-linux-x64-framework-dependent-packages
-          path: .artifacts/linux-packages/*-framework-dependent.*
+          name: CMCLauncher-Avalonia-linux-x64-framework-dependent.deb
+          path: .artifacts/linux-packages/CMCLauncher-Avalonia-linux-x64-framework-dependent.deb
+          include-hidden-files: true
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-linux-x64-framework-dependent.rpm
+          path: .artifacts/linux-packages/CMCLauncher-Avalonia-linux-x64-framework-dependent.rpm
+          include-hidden-files: true
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-linux-x64-framework-dependent.AppImage
+          path: .artifacts/linux-packages/CMCLauncher-Avalonia-linux-x64-framework-dependent.AppImage
+          include-hidden-files: true
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-linux-x64-framework-dependent.pkg.tar.zst
+          path: .artifacts/linux-packages/CMCLauncher-Avalonia-linux-x64-framework-dependent.pkg.tar.zst
           include-hidden-files: true
           archive: false
           if-no-files-found: error
