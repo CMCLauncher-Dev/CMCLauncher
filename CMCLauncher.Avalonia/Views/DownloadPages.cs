@@ -28,7 +28,7 @@ public sealed partial class MainWindow
         var search = Input(gameVersionQuery, "Find a version, e.g. 1.21");
         var categories = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+            ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*"),
             ColumnSpacing = 6,
         };
         var versions = new ListBox
