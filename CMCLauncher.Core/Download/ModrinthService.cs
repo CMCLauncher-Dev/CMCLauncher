@@ -1130,8 +1130,23 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         return instance;
     }
 
+    internal const string PackRuntimeMarker = ".cmc-pack-runtime";
+
     async Task PreparePackRuntime(Instance instance, CancellationToken ct)
     {
+        // The installer chooses the Forge profile ID. Preserve all pre-existing versions.
+        var versions = Store.SafePath(store.StorageDirectory(instance), "versions");
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(versions))
+            existing.UnionWith(Directory.EnumerateDirectories(versions));
+
+        void MarkDependency(string id)
+        {
+            var directory = Store.SafePath(versions, id);
+            if (!existing.Contains(directory) && File.Exists(Store.SafePath(directory, id + ".json")))
+                File.WriteAllText(Store.SafePath(directory, PackRuntimeMarker), id);
+        }
+
         var baseGame = new Instance
         {
             Name = instance.Name + "-base",
@@ -1147,6 +1162,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         {
             Status?.Invoke($"下载整合包原版游戏文件 · Minecraft {instance.GameVersion}");
             await core.DownloadGame(baseGame, ct);
+            MarkDependency(instance.GameVersion);
         }
         finally
         {
@@ -1161,6 +1177,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
                     ? instance.GameVersion + "-" + instance.LoaderVersion
                     : instance.LoaderVersion!;
             await core.InstallLoader(instance, build, ct);
+            MarkDependency(instance.VersionId!);
         }
         else
             await core.VersionFor(instance, ct);
