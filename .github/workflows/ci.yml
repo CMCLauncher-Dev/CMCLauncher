@@ -234,7 +234,9 @@ jobs:
       - name: Build Linux distributions
         shell: pwsh
         run: |
-          $version = ([xml](Get-Content CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $props = [xml](Get-Content Directory.Build.props -Raw)
+          $version = @($props.Project.PropertyGroup.Version | Where-Object { $_ })[0]
+          if ([string]::IsNullOrWhiteSpace($version)) { throw 'Directory.Build.props is missing <Version>' }
           if ($env:GITHUB_REF.StartsWith('refs/tags/')) {
             if ($env:GITHUB_REF_NAME -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:(?:[.-]|(?<=beta))\d+)?))?$') { throw 'Unsupported release tag' }
             $version = $Matches['version']
