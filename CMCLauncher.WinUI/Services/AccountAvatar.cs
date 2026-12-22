@@ -38,7 +38,7 @@ public sealed partial class MainWindow
     }
 
     // 优先使用一天内的缓存，网络失败时仍可回退到旧皮肤。
-    Task<byte[]?> FetchSkin(string uuid)
+    internal Task<byte[]?> FetchSkin(string uuid)
     {
         avatarSkins ??= new MinecraftSkins(
             core,

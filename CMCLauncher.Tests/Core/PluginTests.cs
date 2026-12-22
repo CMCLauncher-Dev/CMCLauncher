@@ -40,6 +40,10 @@ internal static class PluginTests
         var handler = new RegistryHandler();
         using var http = new HttpClient(handler);
         var index = PluginRegistry.LegacyIndex;
+        var portable = new PluginStore(root, http, environment, index, Path.Combine(root, "runtime"));
+        Check(portable.InstallationRoot == Path.Combine(root, "runtime", "plugins") &&
+            portable.DataDirectory("fixture") == Path.Combine(root, "PluginData", "fixture"),
+            "Plugin installation follows the executable while user data follows the profile");
         var store = new PluginStore(root, http, environment, index);
         var plugins = new PluginSummary("fixture", "Fixture", "Tests", "Integration fixture",
             "utilities", "assets/icon.svg", "plugins/fixture.json", false);
@@ -241,6 +245,10 @@ internal static class PluginTests
             "Direct plugin preview requires its channel and pins the DLL to the index commit");
         await direct.InstallAsync(directDetail, directRelease, null, ct);
         var directPath = Path.Combine(root, "direct", "plugins", "FixturePlugin");
+        var upgraded = new PluginStore(Path.Combine(root, "direct"), http, environment,
+            programDirectory: Path.Combine(root, "app"));
+        Check(upgraded.InstallDirectory(upgraded.Installed.Single()) == directPath,
+            "Previously indexed plugins remain available after separating the program and profile directories");
         Check(direct.InstallDirectory(direct.Installed.Single()) == directPath &&
             Directory.GetFiles(directPath).Select(Path.GetFileName).ToHashSet().SetEquals([entry.Assembly, "config.json", "info.json"]) &&
             File.Exists(Path.Combine(root, "direct", "plugins", "index.json")),

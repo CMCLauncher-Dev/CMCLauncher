@@ -65,9 +65,9 @@ namespace CMCLauncher.WinUI;
 public sealed partial class MainWindow : Window
 {
     /// <summary>Persistent settings/data store (instances, accounts, settings).</summary>
-    readonly Store store;
+    internal readonly Store store;
     /// <summary>Core launcher engine: version catalog, downloads, game launch.</summary>
-    readonly LauncherCore core;
+    internal readonly LauncherCore core;
     /// <summary>Modrinth API client (search, project details, downloads).</summary>
     readonly ModrinthService modrinth;
     /// <summary>CurseForge API client (search, project details, downloads).</summary>
@@ -78,7 +78,7 @@ public sealed partial class MainWindow : Window
     readonly MicrosoftAuth auth;
 
     /// <summary>Identifier of the currently displayed page (e.g. "home", "download-mod").</summary>
-    string page = "home",
+    internal string page = "home",
         /// <summary>Kind of resource being browsed on the current download page.</summary>
         kind = "resourcepack";
 
@@ -97,7 +97,7 @@ public sealed partial class MainWindow : Window
     string? world;
     /// <summary>Monotonically increasing counter bumped on every Render() call;
     /// pages compare it to detect stale async results.</summary>
-    int renderVersion;
+    internal int renderVersion;
 
     // ---- Internal properties exposed to CMCPage subclasses ----
 
@@ -507,11 +507,9 @@ public sealed partial class MainWindow : Window
         core = new LauncherCore(store);
         InitializeTerracotta();
         importedMetadataLoad = LoadImportedMetadata();
-        InitializeFrpc(
-            args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui")
+        FrpcConfigurationRoot = args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui")
                 ? Path.Combine(Path.GetFullPath(args[1]), "program", "frpc", "configs")
-                : null
-        );
+                : null;
         modrinth = new ModrinthService(core, store);
         curseforge = new(core, store, modrinth);
         community = new(modrinth, curseforge);
@@ -519,7 +517,6 @@ public sealed partial class MainWindow : Window
 
         // Assign the delegated fetchers so page implementations can call them
         // without holding direct references to the services.
-        fetchPfpSkin = FindPfpSkin;
         fetchVersions = ct => core.VersionCatalog(ct);
         fetchDownloadLoaderBuilds = core.LoaderBuilds;
         fetchProject = community.ProjectDetails;
@@ -584,6 +581,7 @@ public sealed partial class MainWindow : Window
         RuntimeLog.Write("INFO", "应用启动 · 程序目录=" + AppContext.BaseDirectory);
 
         // --- Cleanup on window close ---
+        Closed += async (_, _) => await ReleaseTools();
         Closed += (_, _) =>
         {
             debugWindow?.CloseSafe();

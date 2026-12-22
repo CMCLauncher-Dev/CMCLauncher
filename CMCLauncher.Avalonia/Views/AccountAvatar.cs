@@ -21,7 +21,7 @@ public sealed partial class MainWindow
 {
     // 皮肤服务实例（懒加载），用于下载并缓存 Minecraft 玩家皮肤。
     // Lazily-loaded skin service used to download and cache Minecraft player skins.
-    MinecraftSkins? avatarSkins;
+    internal MinecraftSkins? avatarSkins;
 
     // 创建账户头像控件：默认显示占位图标，若为 Microsoft 账户则异步加载
     // 玩家皮肤并渲染为 128x128 头像（禁用插值以保持像素风格）。

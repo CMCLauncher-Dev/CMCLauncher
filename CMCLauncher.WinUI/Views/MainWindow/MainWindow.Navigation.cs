@@ -83,7 +83,7 @@ public sealed partial class MainWindow
     StackPanel? pendingPageBody;
     /// <summary>Maps navigation keys to their buttons.</summary>
     /// <summary>导航键到按钮的映射。</summary>
-    readonly Dictionary<string, Button> navigationButtons = new();
+    internal readonly Dictionary<string, Button> navigationButtons = new();
     /// <summary>Maps navigation keys to their selection indicator borders.</summary>
     /// <summary>导航键到选中指示器边框的映射。</summary>
     readonly Dictionary<string, Border> navigationIndicators = new();
@@ -102,7 +102,7 @@ public sealed partial class MainWindow
     readonly Dictionary<string, AnimatedSubmenu> animatedSubmenus = new();
     /// <summary>Sidebar groups expanded independently by the user.</summary>
     /// <summary>当前展开的各个导航分组。</summary>
-    readonly HashSet<string> expandedGroups = new();
+    internal readonly HashSet<string> expandedGroups = new();
 
     /// <summary>Sidebar width in the expanded state (px).</summary>
     /// <summary>侧栏展开状态的宽度（px）。</summary>
@@ -176,7 +176,7 @@ public sealed partial class MainWindow
                 }
             )
         );
-        foreach (var group in LauncherNavigation.VisibleGroups(store.Config.Settings.DeveloperMode))
+        foreach (var group in LauncherNavigation.VisibleGroups(store.Config.Settings.DeveloperMode && HasTool("developer-ui")))
             AddNavGroup(
                 group.Title,
                 group.Glyph,
@@ -861,7 +861,7 @@ public sealed partial class MainWindow
     // Each render uses a fresh body container so stale async requests
     // cannot attach their results to the new page.
     // 每次渲染使用新的正文容器，旧异步请求不能把结果挂到新页面上。
-    async Task RenderAsync(bool preserveDirectoryDrawer = false, string? crashLog = null,
+    internal async Task RenderAsync(bool preserveDirectoryDrawer = false, string? crashLog = null,
         string? requestedGameVersion = null)
     {
         RuntimeLog.Debug(
@@ -883,6 +883,9 @@ public sealed partial class MainWindow
         pluginNavigation = new CancellationTokenSource();
         var pluginToken = pluginNavigation.Token;
         await LeavePluginPageAsync();
+        page = ResolveToolRoute(page);
+        if (page == "settings" && HasTool("frpc"))
+            await LoadTool("frpc", pluginToken);
         await importedMetadataLoad;
         if (generation != renderVersion)
             return;
@@ -950,7 +953,7 @@ public sealed partial class MainWindow
                     break;
                 case "developer-ui":
                     if (store.Config.Settings.DeveloperMode)
-                        DeveloperUiPage();
+                        await OpenTool("developer-ui");
                     else
                         MorePage();
                     break;
@@ -959,19 +962,19 @@ public sealed partial class MainWindow
                     MorePage();
                     break;
                 case "datapack-generator":
-                    DataPackGeneratorPage();
+                    await OpenTool("datapack-generator");
                     break;
                 case "instance-transfer":
-                    InstanceTransferPage();
+                    await OpenTool("instance-transfer");
                     break;
                 case "seed-map":
-                    SeedMapPage();
+                    await OpenTool("seed-map");
                     break;
                 case "banner-designer":
-                    BannerDesignerPage();
+                    await OpenTool("banner-designer");
                     break;
                 case "command-generator":
-                    CommandGeneratorPage();
+                    await OpenTool("command-generator");
                     break;
                 case "terracotta":
                     TerracottaPage();
@@ -983,10 +986,10 @@ public sealed partial class MainWindow
                     StatsPage();
                     break;
                 case "frpc":
-                    FrpcPage();
+                    await OpenTool("frpc");
                     break;
                 case "minecraft-pfp":
-                    await MinecraftPfpPage();
+                    await OpenTool("pfp");
                     break;
                 case "instances":
                     Instances();

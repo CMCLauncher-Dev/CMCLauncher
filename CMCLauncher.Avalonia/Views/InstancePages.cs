@@ -780,7 +780,7 @@ public sealed partial class MainWindow
         return button;
     }
 
-    Task Trash(string path) => LauncherPlatform.Current.MoveToTrash(path);
+    internal Task Trash(string path) => LauncherPlatform.Current.MoveToTrash(path);
 
     async Task<string?> ChooseMinecraftDestination(string title, string? source = null, bool keepSource = false)
     {

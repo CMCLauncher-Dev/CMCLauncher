@@ -439,7 +439,7 @@ public sealed partial class MainWindow
         Render();
     }
 
-    void OpenFolder(string path)
+    internal void OpenFolder(string path)
     {
         Directory.CreateDirectory(path);
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });

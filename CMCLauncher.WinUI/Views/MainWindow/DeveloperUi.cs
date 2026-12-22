@@ -28,25 +28,6 @@ public sealed partial class MainWindow
     void InitializeUiExport() =>
         ModpackDropRoot.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnUiExportKey), true);
 
-    void DeveloperUiPage()
-    {
-        Header(UiAssetExport.ToolLabel, "Export editable UI assets");
-        var instructions = Text(Ui(UiAssetExport.Instructions));
-        instructions.TextWrapping = TextWrapping.Wrap;
-        var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(instructions);
-        var button = new Button { Content = Ui("Export current view") };
-        button.Click += async (_, _) => await ExportUi();
-        panel.Children.Add(button);
-        var batch = new Button { Content = Ui(UiAssetBatch.Label), Tag = "export-all-pages" };
-        batch.Click += async (_, _) => await ExportAllUiPages();
-        panel.Children.Add(batch);
-        var hint = Text(Ui(UiAssetBatch.Hint));
-        hint.TextWrapping = TextWrapping.Wrap;
-        panel.Children.Add(hint);
-        PageBody.Children.Add(Card(panel));
-    }
-
     async void OnUiExportKey(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.Escape && uiBatchCancellation is { } batch)
@@ -57,7 +38,7 @@ public sealed partial class MainWindow
         }
         if (e.Key != VirtualKey.E || !Down(VirtualKey.Control) || !Down(VirtualKey.Shift)
             || Down(VirtualKey.Menu) || Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)
-            || !store.Config.Settings.DeveloperMode || exportingUi)
+            || !store.Config.Settings.DeveloperMode || !HasTool("developer-ui") || exportingUi)
             return;
         e.Handled = true;
         await ExportUi();
@@ -66,7 +47,7 @@ public sealed partial class MainWindow
             (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
     }
 
-    async Task ExportUi()
+    internal async Task ExportUi()
     {
         if (exportingUi || dialogOpen || !store.Config.Settings.DeveloperMode)
             return;

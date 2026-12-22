@@ -233,7 +233,7 @@ public sealed partial class MainWindow
         var developerToggle = AppearanceElements(PageBody).OfType<ToggleSwitch>()
             .Single(toggle => Equals(toggle.Tag, "developer-mode"));
         developerToggle.IsOn = true;
-        Check(navigationButtons.ContainsKey("page:developer-ui"),
+        Check(navigationButtons.ContainsKey("page:developer-ui") == HasTool("developer-ui"),
             "enabling developer mode immediately adds the More menu entry");
         developerToggle.IsOn = false;
         Check(!navigationButtons.ContainsKey("page:developer-ui"),
@@ -241,30 +241,33 @@ public sealed partial class MainWindow
         developerToggle.IsOn = true;
         page = "more";
         await RenderAsync();
-        Check(HasDeveloperEntry(), "developer UI is visible with developer mode enabled");
-        page = "developer-ui";
-        await RenderAsync();
-        await WaitForPageNavigation();
-        await WaitForUiExportLayout();
-        var uiSources = DescribeUi();
-        var uiOutput = await WriteUiExport(directory, uiSources, null, false);
-        Check(Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.svg").Any()
-            && Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.png").Any()
-            && File.Exists(Path.Combine(uiOutput, "blank.png")) && File.Exists(Path.Combine(uiOutput, "reference.png")),
-            "developer UI exports independent vector and raster assets from the live visual tree");
-        var textLayer = uiSources.Last(source => source.Vector != null && source.Layer.Text != null);
-        var singleLayer = await WriteUiExport(directory, uiSources, new HashSet<int> { textLayer.Layer.Id }, false);
-        Check(Directory.EnumerateFiles(Path.Combine(singleLayer, "assets")).Single().EndsWith(".svg", StringComparison.Ordinal),
-            "developer UI selected layer export excludes unrelated controls");
-        var referenceOnly = await WriteUiExport(directory, uiSources, null, true);
-        Check(File.Exists(Path.Combine(referenceOnly, "reference.png")) && !Directory.Exists(Path.Combine(referenceOnly, "assets")),
-            "developer UI reference mode writes the reference without splitting the visual tree");
-        var batch = await CaptureUiBatch(directory, ["developer-ui", "settings"], CancellationToken.None);
-        using (var batchIndex = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(batch.Directory, "batch.json"))))
+        if (HasTool("developer-ui"))
         {
-            var exported = batchIndex.RootElement.GetProperty("pages");
-            Check(batch.Completed == 2 && page == "developer-ui" && exported[1].GetProperty("views").GetArrayLength() >= 2,
-                "batch UI export covers scrolling pages and restores the original route");
+            Check(HasDeveloperEntry(), "developer UI is visible with developer mode enabled");
+            page = "developer-ui";
+            await RenderAsync();
+            await WaitForPageNavigation();
+            await WaitForUiExportLayout();
+            var uiSources = DescribeUi();
+            var uiOutput = await WriteUiExport(directory, uiSources, null, false);
+            Check(Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.svg").Any()
+                && Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.png").Any()
+                && File.Exists(Path.Combine(uiOutput, "blank.png")) && File.Exists(Path.Combine(uiOutput, "reference.png")),
+                "developer UI exports independent vector and raster assets from the live visual tree");
+            var textLayer = uiSources.Last(source => source.Vector != null && source.Layer.Text != null);
+            var singleLayer = await WriteUiExport(directory, uiSources, new HashSet<int> { textLayer.Layer.Id }, false);
+            Check(Directory.EnumerateFiles(Path.Combine(singleLayer, "assets")).Single().EndsWith(".svg", StringComparison.Ordinal),
+                "developer UI selected layer export excludes unrelated controls");
+            var referenceOnly = await WriteUiExport(directory, uiSources, null, true);
+            Check(File.Exists(Path.Combine(referenceOnly, "reference.png")) && !Directory.Exists(Path.Combine(referenceOnly, "assets")),
+                "developer UI reference mode writes the reference without splitting the visual tree");
+            var batch = await CaptureUiBatch(directory, ["developer-ui", "settings"], CancellationToken.None);
+            using (var batchIndex = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(batch.Directory, "batch.json"))))
+            {
+                var exported = batchIndex.RootElement.GetProperty("pages");
+                Check(batch.Completed == 2 && page == "developer-ui" && exported[1].GetProperty("views").GetArrayLength() >= 2,
+                    "batch UI export covers scrolling pages and restores the original route");
+            }
         }
         store.Config.Settings.DeveloperMode = false;
         RebuildNavigation();
@@ -475,13 +478,13 @@ public sealed partial class MainWindow
         page = "home";
         await RenderAsync();
 
-        await VerifyBannerDesigner(Check);
+        if (HasTool("banner-designer")) await ((IToolVerification)await LoadTool("banner-designer")).Verify(Check, directory);
         await VerifyInstanceDebugMode(Check);
         await VerifyCrashExit(Check, directory);
         await VerifyFeedbackAndSchematics(Check, directory);
-        await VerifyFrpcPage(Check, directory);
+        if (HasTool("frpc")) await ((IToolVerification)await LoadTool("frpc")).Verify(Check, directory);
         await VerifyToolboxUi(Check, directory);
-        await VerifyMinecraftPfp(Check, directory);
+        if (HasTool("pfp")) await VerifyMinecraftPfp(Check, directory);
         await VerifyProxySettings(Check, directory);
         await VerifyJsonLocalization(Check);
         await VerifyJsonThemes(Check);
@@ -3252,7 +3255,7 @@ public sealed partial class MainWindow
     Button FindNamedCancelButton() =>
         Descendants(Content).OfType<Button>().First(b => b.Content?.ToString() == "取消");
 
-    static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    internal static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {
@@ -3330,7 +3333,7 @@ public sealed partial class MainWindow
         await Capture(Path.Combine(directory, "personalization-dark.png"));
     }
 
-    async Task Capture(string path, FrameworkElement? element = null)
+    internal async Task Capture(string path, FrameworkElement? element = null)
     {
         var bitmap = new RenderTargetBitmap();
         await bitmap.RenderAsync(element ?? (FrameworkElement)Content);

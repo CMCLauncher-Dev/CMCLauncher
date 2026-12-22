@@ -66,7 +66,7 @@ public sealed class PluginHostContext(
         confirm(title, message, cancellationToken);
 
     /// <inheritdoc />
-    public string ApiVersion => PluginEnvironment.ApiVersion;
+    public string ApiVersion => plugin.Manifest.ApiVersion;
     /// <inheritdoc />
     public string OperatingSystem => store.Environment.Platform;
     /// <inheritdoc />
@@ -319,7 +319,8 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
         !store.SafeMode && plugin.Enabled && !plugin.RemoveOnRestart && !Blocked(plugin) && plugin.Error is null &&
         (!plugin.Manifest.Preview || plugin.DirectoryName is not null) &&
         store.Environment.Supports(plugin.Manifest.ApiVersion, plugin.Manifest.MinLauncherVersion, plugin.Manifest.MaxLauncherVersion) &&
-        plugin.Manifest.EntryPoints.Any(entry => store.Environment.Matches(entry.UiFramework, entry.Platforms, entry.Architectures));
+        plugin.Manifest.EntryPoints.Any(entry => store.Environment.Matches(entry.UiFramework, entry.Platforms, entry.Architectures) &&
+            (plugin.Manifest.ApiVersion != "0.2" || File.Exists(Path.Combine(store.InstallDirectory(plugin), entry.Assembly))));
 
     public bool CanOpenPendingVersion(InstalledPlugin installed) =>
         NeedsRestart(installed.Manifest.Id) && ActiveVersion(installed) is { } active && CanRun(active);
@@ -418,7 +419,7 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
     public async Task<PluginRuntime<TControl>.PageLease> OpenAsync(string id, CancellationToken token)
     {
         await InitializeAsync(token);
-        if (!HasCatalog)
+        if (!HasCatalog && !store.Installed.Any(p => p.Manifest.Id == id && p.Manifest.ApiVersion == "0.2"))
         {
             try { await RefreshAsync(token); }
             catch (IOException error) { Status = error.Message; }

@@ -27,21 +27,6 @@ public sealed partial class MainWindow
         AddHandler(KeyDownEvent, OnUiExportKey, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
-    Control DeveloperUiPage()
-    {
-        var instructions = T(Ui(UiAssetExport.Instructions));
-        instructions.TextWrapping = TextWrapping.Wrap;
-        var export = new Button { Content = Ui("Export current view") };
-        export.Click += async (_, _) => await ExportUi();
-        var batch = new Button { Content = Ui(UiAssetBatch.Label), Tag = "export-all-pages" };
-        batch.Click += async (_, _) => await ExportAllUiPages();
-        var hint = T(Ui(UiAssetBatch.Hint));
-        hint.TextWrapping = TextWrapping.Wrap;
-        var card = Card(Stack(instructions, Stack(export, batch), hint));
-        card.VerticalAlignment = VerticalAlignment.Top;
-        return card;
-    }
-
     async void OnUiExportKey(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && uiBatchCancellation is { } batch)
@@ -51,13 +36,13 @@ public sealed partial class MainWindow
             return;
         }
         if (e.Key != Key.E || e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)
-            || !session.Store.Config.Settings.DeveloperMode || exportingUi)
+            || !session.Store.Config.Settings.DeveloperMode || !HasTool("developer-ui") || exportingUi)
             return;
         e.Handled = true;
         await ExportUi();
     }
 
-    async Task ExportUi()
+    internal async Task ExportUi()
     {
         if (exportingUi || !session.Store.Config.Settings.DeveloperMode)
             return;

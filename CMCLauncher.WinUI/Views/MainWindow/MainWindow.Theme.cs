@@ -64,7 +64,7 @@ public sealed partial class MainWindow
         });
 
     // 设置变更和系统主题通知都会走这里，颜色预设与浅/深模式分别处理。
-    void ApplyTheme(bool refreshWallpaper = true)
+    internal void ApplyTheme(bool refreshWallpaper = true)
     {
         LocalizeStaticChrome();
         var systemBackground = systemUi.GetColorValue(UIColorType.Background);
@@ -83,7 +83,7 @@ public sealed partial class MainWindow
         RefreshToastPalette();
         RefreshVersionDeletePalette();
         if (page == "frpc")
-            RefreshFrpcPalette();
+            ActiveFrpc?.RefreshFrpcPalette();
         var micaEnabled = GlassActive;
         // 底部仍由 TransparentBackdrop + WS_EX_LAYERED 保持纯透明，透出桌面内容。
         Color Backdrop(Color c)

@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     private Action? refreshPluginCards;
 
     private PluginMarket<Microsoft.UI.Xaml.Controls.Control> Market => pluginMarket ??= new(
-        new PluginStore(store.Root, LauncherUpdates.CreateClient(store.Config.Settings), PluginEnvironment.Current("winui")),
+        new PluginStore(store.Root, LauncherUpdates.CreateClient(store.Config.Settings), PluginEnvironment.Current("winui"), programDirectory: Program.PluginBaseDirectory),
         plugin => new PluginHostContext(plugin, Market.Store,
             () => store.Config.Settings.LauncherLanguage ?? "en_us",
             () => lightTheme ? "light" : "dark", ReturnToToolbox, Report, ConfirmPluginAsync,
@@ -327,6 +327,7 @@ public sealed partial class MainWindow
             Market.Operation = null;
             DrawMarket();
             refreshPluginCards?.Invoke();
+            if (store.Config.Settings.DeveloperMode) RebuildNavigation();
         }
     }
 
@@ -405,10 +406,15 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    if (plugin.Enabled && !Market.Blocked(plugin) && !Market.Store.SafeMode)
+                    if (plugin.Enabled && !Market.Blocked(plugin) && !Market.Store.SafeMode && plugin.Manifest.Id != PluginId("memory"))
                         actions.Children.Add(MarketButton(plugin.Error is null ? "Open" : "Retry", () => OpenPluginRoute(plugin.Manifest.Id)));
                     actions.Children.Add(MarketButton(plugin.Enabled ? "Disable" : "Enable",
-                        () => RunMarketAsync(token => Market.SetEnabledAsync(plugin, !plugin.Enabled, token))));
+                        () => RunMarketAsync(async token =>
+                        {
+                            await Market.SetEnabledAsync(plugin, !plugin.Enabled, token);
+                            if (plugin.Enabled && ToolId(plugin.Manifest.Id) is { } id)
+                                await ReleaseTool(id);
+                        })));
                     actions.Children.Add(PluginRemoveButton(plugin));
                 }
                 if (Market.Catalog.Any(p => p.Id == plugin.Manifest.Id))
@@ -530,7 +536,11 @@ public sealed partial class MainWindow
         RunMarketAsync(async token =>
         {
             if (await ConfirmPluginAsync(Ui("Uninstall"), Market.NameFor(plugin, MarketLocale), token))
+            {
                 await Market.RemoveAsync(plugin, token);
+                if (ToolId(plugin.Manifest.Id) is { } id)
+                    await ReleaseTool(id);
+            }
         }));
 
     private Button PluginInstallButton(PluginDetails detail, PluginRelease release, string label) =>
@@ -622,6 +632,7 @@ public sealed partial class MainWindow
         {
             await Market.InitializeAsync(CancellationToken.None);
             refreshPluginCards?.Invoke();
+            if (store.Config.Settings.DeveloperMode) RebuildNavigation();
         }
         catch (Exception error)
         {

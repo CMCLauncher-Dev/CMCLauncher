@@ -371,15 +371,18 @@ public sealed partial class MainWindow
             // 关闭 DEBUG 后，frpc 输出仍应进入视图与磁盘日志，且凭据被脱敏
             debug.IsOn = false;
             await Task.Delay(250);
-            RecordFrpcOutput("frpc runtime log fixture auth.token=hidden-frpc-secret");
-            await Task.Delay(250);
-            check(
-                logView!.Text.Contains("[FRPC]")
-                    && logView.Text.Contains("frpc runtime log fixture")
-                    && RuntimeLog.ReadTail().Contains("frpc runtime log fixture")
-                    && !logView.Text.Contains("hidden-frpc-secret"),
-                "frpc output reaches the runtime view and disk log with DEBUG disabled and credentials redacted"
-            );
+            if (HasTool("frpc"))
+            {
+                ((IFrpcPlugin)await LoadTool("frpc")).RecordFrpcOutput("frpc runtime log fixture auth.token=hidden-frpc-secret");
+                await Task.Delay(250);
+                check(
+                    logView!.Text.Contains("[FRPC]")
+                        && logView.Text.Contains("frpc runtime log fixture")
+                        && RuntimeLog.ReadTail().Contains("frpc runtime log fixture")
+                        && !logView.Text.Contains("hidden-frpc-secret"),
+                    "frpc output reaches the runtime view and disk log with DEBUG disabled and credentials redacted"
+                );
+            }
             var toolbar = Descendants(PageBody)
                 .OfType<StackPanel>()
                 .Single(p => p.Tag?.ToString() == "logs-toolbar");

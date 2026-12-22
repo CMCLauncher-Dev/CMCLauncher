@@ -691,7 +691,7 @@ public sealed partial class MainWindow
     {
         return Stack(
             T("Manage third-party applications", 18, true),
-            FrpcClientSettings(),
+            HasTool("frpc") && ActiveFrpc is { } frpc ? frpc.SettingsPanel() : new Border { IsVisible = false },
             TerracottaSettingsCard()
         );
     }

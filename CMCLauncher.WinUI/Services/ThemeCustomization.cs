@@ -222,7 +222,7 @@ public sealed partial class MainWindow
     };
 
     /// <summary>将 "#RRGGBB" 格式的 hex 字符串解析为 <see cref="Color"/>（不透明）。</summary>
-    Color RawColor(string hex) =>
+    internal Color RawColor(string hex) =>
         ColorHelper.FromArgb(
             255,
             Convert.ToByte(hex[1..3], 16),

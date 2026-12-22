@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <ToolUI Condition="'$(MSBuildProjectName)' == 'CMCLauncher.WinUI'">WinUI</ToolUI>
+    <ToolUI Condition="'$(MSBuildProjectName)' == 'CMCLauncher.Avalonia'">Avalonia</ToolUI>
+    <DefineConstants Condition="'$(ToolUI)' == 'WinUI'">$(DefineConstants);TOOL_WINUI</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ToolUI)' != ''">
+    <Compile Include="$(MSBuildThisFileDirectory)ToolLoader.cs" />
+    <ToolId Include="banner-designer;command-generator;datapack-generator;developer-ui;frpc;instance-transfer;memory;pfp;seed-map" />
+    <InternalsVisibleTo Include="@(ToolId->'CMC.Tool.$(ToolUI).%(Identity)')" />
+  </ItemGroup>
+</Project>

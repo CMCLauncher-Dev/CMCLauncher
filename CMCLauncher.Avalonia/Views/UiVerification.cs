@@ -114,7 +114,7 @@ public sealed partial class MainWindow
             var developerToggle = pageContent.GetVisualDescendants().OfType<ToggleSwitch>()
                 .Single(toggle => Equals(toggle.Tag, "developer-mode"));
             developerToggle.IsChecked = true;
-            if (!navigationButtons.ContainsKey("developer-ui") || navigationParents["developer-ui"] != "more")
+            if (navigationButtons.ContainsKey("developer-ui") != HasTool("developer-ui"))
                 throw new IOException("Enabling developer mode should immediately add the More menu entry.");
             developerToggle.IsChecked = false;
             if (navigationButtons.ContainsKey("developer-ui"))
@@ -122,24 +122,27 @@ public sealed partial class MainWindow
             developerToggle.IsChecked = true;
             await Navigate("toolbox");
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            if (!HasDeveloperEntry())
-                throw new IOException("Developer UI entry is missing when developer mode is enabled.");
-            await Navigate("developer-ui");
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            var uiSources = DescribeUi();
-            var uiOutput = await WriteUiExport(VerificationDirectory!, uiSources, null, false);
-            if (!Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.svg").Any()
-                || !Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.png").Any())
-                throw new IOException("Developer UI did not produce independent vector and raster assets.");
-            checks.Add("PASS developer mode refreshes the More menu and exports the live visual tree");
-            var batch = await CaptureUiBatch(VerificationDirectory!, ["developer-ui", "settings"], CancellationToken.None);
-            using (var batchIndex = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(batch.Directory, "batch.json"))))
+            if (HasTool("developer-ui"))
             {
-                var exported = batchIndex.RootElement.GetProperty("pages");
-                if (batch.Completed != 2 || route != "developer-ui" || exported[1].GetProperty("views").GetArrayLength() < 2)
-                    throw new IOException("Batch export should capture both routes and scroll settings, then restore the developer page.");
+                if (!HasDeveloperEntry())
+                    throw new IOException("Developer UI entry is missing when developer mode is enabled.");
+                await Navigate("developer-ui");
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                var uiSources = DescribeUi();
+                var uiOutput = await WriteUiExport(VerificationDirectory!, uiSources, null, false);
+                if (!Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.svg").Any()
+                    || !Directory.EnumerateFiles(Path.Combine(uiOutput, "assets"), "*.png").Any())
+                    throw new IOException("Developer UI did not produce independent vector and raster assets.");
+                checks.Add("PASS developer mode refreshes the More menu and exports the live visual tree");
+                var batch = await CaptureUiBatch(VerificationDirectory!, ["developer-ui", "settings"], CancellationToken.None);
+                using (var batchIndex = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(batch.Directory, "batch.json"))))
+                {
+                    var exported = batchIndex.RootElement.GetProperty("pages");
+                    if (batch.Completed != 2 || route != "developer-ui" || exported[1].GetProperty("views").GetArrayLength() < 2)
+                        throw new IOException("Batch export should capture both routes and scroll settings, then restore the developer page.");
+                }
+                checks.Add("PASS batch UI export covers scrolling pages and restores the original route");
             }
-            checks.Add("PASS batch UI export covers scrolling pages and restores the original route");
             session.Store.Config.Settings.DeveloperMode = false;
             BuildNavigation();
             await Navigate("toolbox");
@@ -167,16 +170,19 @@ public sealed partial class MainWindow
             Market.Query = "";
             Market.Tab = 0;
             checks.Add("PASS plugin market search row, drawer toggle, tabs and retained query");
-            await Navigate("instance-transfer");
-            if (pageBack.Child is not Button transferBack
-                || transferBack.Content is not TextBlock { Text: "\uE72B" }
-                || transferBack.Parent is not Border { Parent: Grid header }
-                || Grid.GetColumn(header.Children[1]) != 1)
-                throw new IOException("Instance transfer needs an arrow beside its page title.");
-            transferBack.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            if (route != "toolbox" || pageBack.Child != null)
-                throw new IOException("Instance transfer back should return to the toolbox and clear the arrow.");
-            checks.Add("PASS instance transfer header back arrow returns to the toolbox");
+            if (HasTool("instance-transfer"))
+            {
+                await Navigate("instance-transfer");
+                if (pageBack.Child is not Button transferBack
+                    || transferBack.Content is not TextBlock { Text: "\uE72B" }
+                    || transferBack.Parent is not Border { Parent: Grid header }
+                    || Grid.GetColumn(header.Children[1]) != 1)
+                    throw new IOException("Instance transfer needs an arrow beside its page title.");
+                transferBack.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                if (route != "toolbox" || pageBack.Child != null)
+                    throw new IOException("Instance transfer back should return to the toolbox and clear the arrow.");
+                checks.Add("PASS instance transfer header back arrow returns to the toolbox");
+            }
             var instance = new Instance
             {
                 Id = "ui-fixture",
@@ -246,6 +252,8 @@ public sealed partial class MainWindow
                 }
             )
             {
+                if (page is "datapack-generator" or "frpc" or "pfp" && !HasTool(page))
+                    continue;
                 var errors = session.Logs.Count(line => line.Contains("ERROR"));
                 await Navigate(page);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
@@ -497,9 +505,9 @@ public sealed partial class MainWindow
             checks.Add("PASS modpack export");
             await VerifyTaskShell(checks);
             await VerifyStatsParity(checks);
-            await VerifyFrpcParity(checks);
-            await VerifyPfpParity(checks);
-            await VerifyDataPackParity(checks);
+            if (HasTool("frpc")) await VerifyFrpcParity(checks);
+            if (HasTool("pfp")) await VerifyPfpParity(checks);
+            if (HasTool("datapack-generator")) await VerifyDataPackParity(checks);
             await VerifyCommunityFilterParity(checks);
 
             foreach (var theme in new[] { "light", "dark" })

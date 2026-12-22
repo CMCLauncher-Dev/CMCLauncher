@@ -22,7 +22,8 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
         protected override Assembly? Load(AssemblyName name)
         {
             var simple = name.Name!;
-            if (simple == typeof(IPlugin).Assembly.GetName().Name || simple == typeof(TControl).Assembly.GetName().Name ||
+            if (simple == typeof(PluginStore).Assembly.GetName().Name || simple == Assembly.GetEntryAssembly()?.GetName().Name ||
+                simple == typeof(IPlugin).Assembly.GetName().Name || simple == typeof(TControl).Assembly.GetName().Name ||
                 simple == "Avalonia" || simple.StartsWith("Avalonia.", StringComparison.Ordinal) ||
                 simple is "WinRT.Runtime" or "Microsoft.WinUI" || simple.StartsWith("Microsoft.Windows", StringComparison.Ordinal))
                 return Default.LoadFromAssemblyName(name);
@@ -84,6 +85,15 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
                 assembly = scope.LoadFromAssemblyPath(path);
             var type = assembly.GetType(entry.Type, throwOnError: true)!;
             lease.Instance = Activator.CreateInstance(type);
+            if (manifest.ApiVersion == "0.2")
+            {
+                if (lease.Instance is not ILauncherToolFactory tool)
+                    throw new InvalidDataException("Expected a desktop tool factory");
+                lease.Plugin = tool;
+                await tool.InitializeAsync(host, token);
+                await tool.EnableAsync(token);
+                return lease;
+            }
             if (lease.Instance is not IPluginPageFactory<TControl> factory)
                 throw new InvalidDataException("Entry point does not implement the host Plugin API");
             lease.Plugin = factory;
@@ -116,6 +126,7 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
         }
         internal object? Instance;
         internal IPlugin? Plugin;
+        public ILauncherToolFactory? ToolFactory => Plugin as ILauncherToolFactory;
         public TControl? Control { get; internal set; }
 
         internal PageLease(AssemblyLoadContext scope, IPluginHost host)

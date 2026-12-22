@@ -117,7 +117,7 @@ public sealed partial class MainWindow
     }
 
     // 遍历页面持有的内容，包括抽屉 Pane；无需进入每个原生控件的内部模板。
-    static IEnumerable<DependencyObject> AppearanceElements(DependencyObject node)
+    internal static IEnumerable<DependencyObject> AppearanceElements(DependencyObject node)
     {
         yield return node;
         IEnumerable<DependencyObject> children = node switch

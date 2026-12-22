@@ -256,7 +256,7 @@ public sealed partial class MainWindow
         return ConfirmPop(anchor, title, text, confirmText);
     }
 
-    void RecyclePath(string path)
+    internal void RecyclePath(string path)
     {
         if (Directory.Exists(path))
             Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(

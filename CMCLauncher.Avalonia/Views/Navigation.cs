@@ -276,7 +276,7 @@ public sealed partial class MainWindow
                 }
             )
         );
-        foreach (var group in LauncherNavigation.VisibleGroups(session.Store.Config.Settings.DeveloperMode))
+        foreach (var group in LauncherNavigation.VisibleGroups(session.Store.Config.Settings.DeveloperMode && HasTool("developer-ui")))
         {
             Button root = null!;
             root = NavigationButton(

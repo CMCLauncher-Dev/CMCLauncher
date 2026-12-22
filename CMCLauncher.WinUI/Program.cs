@@ -21,6 +21,11 @@ namespace CMCLauncher.WinUI;
 internal static class Program
 {
     // The single-EXE host keeps editable files beside the distributed executable.
+    internal static string PluginBaseDirectory =>
+        Environment.GetEnvironmentVariable("CMCLAUNCHER_UPDATE_EXECUTABLE") is { Length: > 0 } executable
+            ? Path.GetDirectoryName(Path.GetFullPath(executable)) ?? AppContext.BaseDirectory
+            : AppContext.BaseDirectory;
+
     internal static string UserDirectory =>
         Environment.GetEnvironmentVariable("CMCLAUNCHER_PROGRAM_DIRECTORY")
             is { Length: > 0 } directory

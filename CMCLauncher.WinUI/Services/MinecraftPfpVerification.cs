@@ -61,7 +61,7 @@ public sealed partial class MainWindow
             skin[p + 2] = 95;
             skin[p + 3] = 255;
         }
-        await MinecraftPfpPage(skin);
+        await OpenTool("pfp", skin);
         var image = Descendants(PageBody)
             .OfType<Image>()
             .Single(i => i.Tag?.ToString() == "pfp-preview");

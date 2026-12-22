@@ -121,8 +121,7 @@ internal static class Program
                 extraction.ReleaseMutex();
             }
 
-            // 根目录保持干净：仅保留启动器主文件和一个 cmcl 文件夹，
-            // 所有可编辑资源与运行时文件都集中到该文件夹内。
+            // Plugins live beside the outer executable, independent of the extracted runtime.
             var rootDirectory =
                 Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
             var userDirectory = PortableDataDirectory.Resolve(

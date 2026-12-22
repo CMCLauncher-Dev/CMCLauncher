@@ -35,20 +35,7 @@ public sealed partial class MainWindow
         var empty = T("No tools match your search.", 13);
         var entries = new List<(Border Card, int Category, string Keywords)>();
         var cards = new Grid { ColumnSpacing = 12, RowSpacing = 12 };
-        foreach (var (title, description, target, glyph) in new[]
-        {
-            ("frpc", "Manage port forwarding connections.", "frpc", "\uE968"),
-            ("Terracotta", "Create or join a Minecraft LAN room.", "terracotta", "\uE716"),
-            ("MinecraftPFP", "Create a profile picture from a Minecraft skin and export it as PNG.", "pfp", "\uE91B"),
-            ("Data pack generator", "Create recipes, loot tables, advancements and functions.", "datapack-generator", "\uE7B8"),
-            ("Instance transfer", "Transfer Minecraft instances between devices.", "instance-transfer", "\uE8AB"),
-            ("Seed map", "Explore biomes and predicted structures in Java Edition.", "seed-map", "\uE80F"),
-            ("Banner designer", "Design and preview Minecraft banners.", "banner-designer", "\uE7C1"),
-            ("Command generator", "Build Minecraft Java Edition commands with a live preview.", "command-generator", "\uE756"),
-        })
-            AddTool(title, description, target, glyph);
-        if (session.Store.Config.Settings.DeveloperMode)
-            AddTool(UiAssetExport.ToolLabel, "Export editable UI assets", "developer-ui", "\uE943");
+        AddTool("Terracotta", "Create or join a Minecraft LAN room.", "terracotta", "\uE716");
 
         var pluginCards = new List<Border>();
         Border AddTool(string title, string description, string target, string glyph)
@@ -123,6 +110,7 @@ public sealed partial class MainWindow
         };
         search.TextChanged += (_, _) => ArrangeCards(availableWidth);
         category.SelectionChanged += (_, _) => ArrangeCards(availableWidth);
+        Border? memoryCard = null;
         refreshPluginCards = () =>
         {
             foreach (var card in pluginCards)
@@ -131,9 +119,20 @@ public sealed partial class MainWindow
                 entries.RemoveAll(entry => ReferenceEquals(entry.Card, card));
             }
             pluginCards.Clear();
+            if (memoryCard != null)
+                memoryCard.IsVisible = HasTool("memory");
             foreach (var plugin in Market.Tools)
             {
                 var manifest = plugin.Manifest;
+                if (manifest.ApiVersion == "0.2")
+                {
+                    var id = ToolId(manifest.Id);
+                    if (id is null or "memory" || id == "developer-ui" && !session.Store.Config.Settings.DeveloperMode)
+                        continue;
+                    pluginCards.Add(AddTool(Market.NameFor(plugin, MarketLocale), Market.DescriptionFor(plugin, MarketLocale),
+                        ToolRoute(id), "\uE74C"));
+                    continue;
+                }
                 pluginCards.Add(AddTool(Market.NameFor(plugin, MarketLocale), Market.DescriptionFor(plugin, MarketLocale), "plugin:" + manifest.Id, "\uE74C"));
             }
             ArrangeCards(availableWidth);
@@ -141,7 +140,7 @@ public sealed partial class MainWindow
         refreshPluginCards();
         var body = Stack(toolbar, cards, empty);
 
-        if (!LauncherPlatform.Current.SupportsMemoryOptimization)
+        if (!LauncherPlatform.Current.SupportsMemoryOptimization || Market.Store.SafeMode)
             return body;
 
         var utilities = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
@@ -149,7 +148,7 @@ public sealed partial class MainWindow
         heading.VerticalAlignment = VerticalAlignment.Center;
         utilities.Children.Add(heading);
 
-        var optimize = Btn("Memory optimization", OptimizeMemoryNow);
+        var optimize = Btn("Memory optimization", () => OpenTool("memory", CancellationToken.None));
         optimize.Tag = "toolbox-optimize-memory";
         optimize.VerticalAlignment = VerticalAlignment.Center;
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -162,30 +161,12 @@ public sealed partial class MainWindow
         utilities.Children.Add(optimize);
 
         var utilitiesCard = Card(utilities);
+        memoryCard = utilitiesCard;
+        memoryCard.IsVisible = HasTool("memory");
         utilitiesCard.Padding = new Thickness(16, 8, 12, 8);
         utilitiesCard.CornerRadius = new CornerRadius(8);
         body.Children.Insert(0, utilitiesCard);
         return body;
-    }
-
-    async Task OptimizeMemoryNow()
-    {
-        MemoryOptimizationResult result = default;
-        var completed = await session.Run("Optimizing memory", async ct =>
-        {
-            ShowToast(Ui("Optimizing memory"));
-            result = await Task.Run(() => LauncherPlatform.Current.OptimizeMemory(ct), ct);
-            ct.ThrowIfCancellationRequested();
-        }, showSuccessToast: false, backgroundKey: "memory-optimization");
-        if (!completed)
-            return;
-
-        session.Log("INFO", $"Memory optimization completed: {result.CompletedOperations} · {result.AvailableBeforeMb} → {result.AvailableAfterMb} MiB");
-        var language = session.Store.Config.Settings.LauncherLanguage;
-        var message = result.AvailableGainMb is long gain && result.AvailableAfterMb is long available
-            ? session.Locales.Format(language, "Available memory increased by {0:N0} MiB. Available now: {1:N0} MiB.", gain, available)
-            : session.Locales.Format(language, "Memory optimization finished. System operations completed: {0}.", result.SystemOperationsCompleted);
-        ShowToast(Ui("Memory optimization complete") + " · " + message);
     }
 
     bool terracottaBusy,

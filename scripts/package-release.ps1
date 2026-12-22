@@ -16,7 +16,7 @@ $publishRootUri = [System.Uri]::new($publishRoot.TrimEnd('\') + '\')
 function Test-PublishFile([string]$Relative)
 {
     # locales/、themes/ 外层是用户文件，发行包只带 Default/ 中的自带文件。
-    return $Relative -notmatch '^(logs|frpc|cmcl|state|instances|tools|\.minecraft|crash-reports|cache)(/|$)' -and
+    return $Relative -notmatch '^(logs|plugins|PluginData|frpc|cmcl|state|instances|tools|\.minecraft|crash-reports|cache)(/|$)' -and
         $Relative -notmatch '^(locales|themes)/[^/]+\.json$' -and
         $Relative -notmatch '(^|/)(clientid\.local\.json|curseforge\.local\.json|settings\.json|credentials?\.json|secrets?\.json)$' -and
         $Relative -notmatch '\.(pfx|p12|key|log)$' -and

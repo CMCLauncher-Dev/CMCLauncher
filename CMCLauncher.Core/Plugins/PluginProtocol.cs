@@ -257,7 +257,7 @@ public record PluginEnvironment(string Framework, string Platform, string Archit
     public bool Supports(string api, string minimum, string? maximum)
     {
         var current = new SemVersion(LauncherVersion);
-        return api == ApiVersion && current.CompareTo(new(minimum)) >= 0
+        return (api == ApiVersion || api == "0.2") && current.CompareTo(new(minimum)) >= 0
             && (maximum is null || current.CompareTo(new(maximum)) <= 0);
     }
 

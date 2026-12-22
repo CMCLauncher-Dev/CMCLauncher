@@ -1577,13 +1577,15 @@ public sealed partial class LauncherCore : IDisposable
         await WriteIsolatedProfile(instance, version);
     }
 
+    public const string TransferredRuntimeFolder = ".cmc-transfer-runtime";
+
     string TransferRuntimeDirectory(Instance instance) =>
-        Store.SafePath(store.GameDirectory(instance), InstanceTransfer.RuntimeFolder);
+        Store.SafePath(store.GameDirectory(instance), TransferredRuntimeFolder);
 
     string GameRuntimeDirectory(Instance instance) =>
         instance.HasTransferredRuntime ? TransferRuntimeDirectory(instance) : store.StorageDirectory(instance);
 
-    internal async Task<(JsonNode Profile, string Root, string[] Files)> PrepareTransferRuntime(
+    public async Task<(JsonNode Profile, string Root, string[] Files)> PrepareTransferRuntime(
         Instance instance, CancellationToken ct)
     {
         var version = (await VersionFor(instance, ct)).DeepClone();

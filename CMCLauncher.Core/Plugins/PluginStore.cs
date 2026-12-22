@@ -31,6 +31,7 @@ public sealed class PluginStore
     private const long MaxExpanded = 512L * 1024 * 1024;
     private readonly HttpClient http;
     private readonly string root;
+    private readonly string profileRoot;
     private readonly string legacyRoot;
     private readonly string data;
     private readonly string statePath;
@@ -38,18 +39,21 @@ public sealed class PluginStore
     private InstalledPlugin[] installed = Array.Empty<InstalledPlugin>();
     private sealed record LocalIndex(int SchemaVersion, InstalledPlugin[] Plugins);
 
-    public PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry = null)
+    public PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry = null, string? programDirectory = null)
     {
         this.http = http;
         Environment = environment;
-        root = Path.Combine(launcherRoot, "plugins");
+        root = Path.Combine(programDirectory ?? launcherRoot, "plugins");
+        profileRoot = Path.Combine(launcherRoot, "plugins");
         legacyRoot = Path.Combine(launcherRoot, "Plugins");
         data = Path.Combine(launcherRoot, "PluginData");
         statePath = Path.Combine(root, "index.json");
         Registry = new(http, Path.Combine(root, "registry-cache"), registry);
         try
         {
-            var existingState = File.Exists(statePath) ? statePath : Path.Combine(legacyRoot, "installed.json");
+            var profileIndex = Path.Combine(profileRoot, "index.json");
+            var existingState = File.Exists(statePath) ? statePath :
+                File.Exists(profileIndex) ? profileIndex : Path.Combine(legacyRoot, "installed.json");
             if (File.Exists(existingState))
             {
                 using var index = JsonDocument.Parse(File.ReadAllText(existingState));
@@ -77,18 +81,35 @@ public sealed class PluginStore
     public PluginEnvironment Environment { get; }
     public PluginRegistry Registry { get; }
     public IReadOnlyList<InstalledPlugin> Installed => installed;
+    public string InstallationRoot => root;
     public bool SafeMode => System.Environment.GetCommandLineArgs().Contains("--disable-plugins", StringComparer.Ordinal)
         || System.Environment.GetEnvironmentVariable("CMCLAUNCHER_DISABLE_PLUGINS") == "1";
     public string DataDirectory(string id) => Path.Combine(data, PluginFiles.Id(id));
     public string InstallDirectory(InstalledPlugin plugin)
     {
         if (plugin.DirectoryName is not { } name)
-            return Path.Combine(legacyRoot, PluginFiles.Id(plugin.Manifest.Id), PluginFiles.Id(plugin.Folder));
+        {
+            var id = PluginFiles.Id(plugin.Manifest.Id);
+            var folder = PluginFiles.Id(plugin.Folder);
+            var path = Path.Combine(root, id, folder);
+            var legacy = Path.Combine(legacyRoot, id, folder);
+            return !Directory.Exists(path) && Directory.Exists(legacy) ? legacy : path;
+        }
         if (PluginFiles.Relative(name).Contains('/') || name.StartsWith('.') ||
             name.Equals("registry-cache", StringComparison.OrdinalIgnoreCase) ||
             name.Equals("index.json", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid plugin installation directory");
-        return plugin.Archived ? Path.Combine(root, ".rollback", PluginFiles.Id(plugin.Folder)) : Path.Combine(root, name);
+        var relative = plugin.Archived ? Path.Combine(".rollback", PluginFiles.Id(plugin.Folder)) : name;
+        var destination = Path.Combine(root, relative);
+        // A previously indexed DLL may still be in the old profile. New installs always use root.
+        if (profileRoot != root && !Directory.Exists(destination) &&
+            installed.Any(item => item.Folder == plugin.Folder || item.Previous?.Folder == plugin.Folder))
+        {
+            var old = Path.Combine(profileRoot, relative);
+            if (Directory.Exists(old))
+                return old;
+        }
+        return destination;
     }
 
     private const string ConfigurationFileName = "config.json";

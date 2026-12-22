@@ -18,7 +18,7 @@ public sealed partial class MainWindow
 {
     CancellationTokenSource? task;
     readonly List<Button> taskButtons = new();
-    readonly Dictionary<string, (WorkItem Work, CancellationTokenSource Cancellation)> backgroundWork = new();
+    internal readonly Dictionary<string, (WorkItem Work, CancellationTokenSource Cancellation)> backgroundWork = new();
 
     // 抽屉跨页面保留，卡片单独登记，避免页面重建后失去主题刷新。
     readonly List<Border> taskCards = new();
@@ -430,7 +430,7 @@ public sealed partial class MainWindow
                 backgroundWork.Remove(backgroundKey);
             if (activeWork == null && backgroundWork.Count == 0)
                 taskViewTimer.Stop();
-            UpdateFrpcStatus();
+            ActiveFrpc?.UpdateFrpcStatus();
             RefreshTaskMetrics();
             if (TaskDrawer.IsPaneOpen)
                 Tasks();

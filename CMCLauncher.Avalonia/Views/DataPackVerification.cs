@@ -22,8 +22,8 @@ public sealed partial class MainWindow
             await VerifyWindowModePersistence(checks);
             session.Store.Config.Settings.LauncherLanguage = "zh_cn";
             await VerifyOptionsBackupCard(checks);
-            await VerifySeedMapParity(checks);
-            foreach (var theme in new[] { "light", "dark" })
+            if (HasTool("seed-map")) await VerifySeedMapParity(checks);
+            foreach (var theme in HasTool("datapack-generator") ? new[] { "light", "dark" } : Array.Empty<string>())
             {
                 session.Store.Config.Settings.Theme = theme;
                 ApplyTheme();
@@ -115,10 +115,7 @@ public sealed partial class MainWindow
 
     async Task VerifyDataPackParity(List<string> checks)
     {
-        dataPackBasicDraft = new("", "", Namespace: "my_pack");
-        dataPackEntryDraft = CMCLauncher
-            .Core.Minecraft.DataPacks.DataPackEntryEditor.StarterEntries()
-            .ToList();
+        await ReleaseTool("datapack-generator");
         await Navigate("datapack-generator");
         T Find<T>(string tag)
             where T : Control =>

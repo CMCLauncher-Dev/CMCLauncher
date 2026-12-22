@@ -107,3 +107,9 @@ public interface IPluginHost
     // Shows a confirmation dialog to the user and returns whether the user confirmed.
     ValueTask<bool> ConfirmAsync(string title, string message, CancellationToken cancellationToken);
 }
+
+/// <summary>API 0.2 desktop tool. The window owns the tool for its session.</summary>
+public interface ILauncherToolFactory : IPlugin
+{
+    object CreateTool(object window);
+}

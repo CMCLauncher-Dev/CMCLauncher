@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <DefineConstants Condition="'$(ToolSources)' != ''">$(DefineConstants);TOOL_TESTS</DefineConstants>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -7,6 +8,8 @@
     <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(ToolSources)/**/*.cs" Condition="'$(ToolSources)' != ''" />
+    <Compile Remove="DataPack*Tests.cs;InstanceTransferTests.cs" Condition="'$(ToolSources)' == ''" />
     <ProjectReference Include="../../CMCLauncher.Core/CMCLauncher.Core.csproj" />
     <ProjectReference Include="../PluginFixture/CMCLauncher.PluginFixture.csproj" />
     <Compile

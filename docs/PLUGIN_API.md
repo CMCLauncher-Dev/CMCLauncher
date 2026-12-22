@@ -2,6 +2,14 @@
 
 插件在启动器进程内运行，拥有启动器进程的权限。加载上下文隔离程序集依赖。SHA256 校验下载完整性。市场默认使用官方 HTTPS Registry。启动器安全模式可通过 `--disable-plugins` 或环境变量 `CMCLAUNCHER_DISABLE_PLUGINS=1` 启用。
 
+## 工具箱插件
+
+启动器默认只提供陶瓦联机。其余九种工具的源码、元数据和 DLL 由 [CMCLauncher-Plugins](https://github.com/CMCLauncher-Dev/CMCLauncher-Plugins/tree/main/tools) 单独发布。首次启动和升级不会自动安装工具。请从插件市场选择当前桌面端对应的版本，在“已安装”页启用、停用或卸载。开发者工具需要同时打开开发者模式，内存优化只在支持的平台显示。
+
+桌面工具使用 API 0.2 的 `ILauncherToolFactory`，通过 `CreateTool` 创建窗口级实例。ID 采用 `tool-<工具名>-winui` 或 `tool-<工具名>-avalonia`。工具使用对应宿主的内部控件接口，需要与宿主一起验证兼容性。普通页面插件继续使用 API 0.1。两种插件共用安装记录、下载校验、回滚与安全模式。
+
+Windows 单文件版和便携版均从外层可执行文件同级的 `plugins` 目录加载市场安装的工具。旧版数据目录中有安装记录的插件仍可使用。工具的核心回归测试可通过 `-p:ToolSources=<插件仓库绝对路径>/tools/Shared` 启用。
+
 ## 构建插件
 
 单独构建 `CMCLauncher.Plugin.Abstractions/CMCLauncher.Plugin.Abstractions.csproj`，插件项目引用生成的 API 程序集。入口类须公开、可无参构造，并实现 `IPluginPageFactory<TControl>`。Avalonia 入口使用 `Avalonia.Controls.Control`，WinUI 入口使用 `Microsoft.UI.Xaml.Controls.Control`。各平台入口独立构建，公共接口程序集可供两个项目共同引用。
@@ -30,7 +38,7 @@ API 0.1 采用精确版本匹配。未来 API 变更应在宿主中显式声明�
 
 市场支持直发元数据的 `localizations` 和 `logo`。本地化名称和描述按当前语言分别匹配，缺少的字段回退到默认文案。标志支持字体字形与 32×32 PNG，PNG 从同一 Git 提交读取。
 
-直发插件保存到启动器数据目录下的 `plugins/<仓库插件目录>/`，目录包含 `info.json` 和入口 DLL。安装状态保存于 `plugins/index.json`。下载和回滚的临时文件位于独立的隐藏子目录。用户数据继续保存于 `PluginData/<id>/`。
+直发插件保存到启动器可执行文件所在目录下的 `plugins/<仓库插件目录>/`，目录包含 `info.json` 和入口 DLL。安装状态保存于 `plugins/index.json`。下载和回滚的临时文件位于独立的隐藏子目录。用户数据继续保存于 `PluginData/<id>/`。
 
 ## 旧版 Registry 和 ZIP
 
