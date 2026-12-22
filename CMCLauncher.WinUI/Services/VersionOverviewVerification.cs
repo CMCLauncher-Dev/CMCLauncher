@@ -30,7 +30,8 @@ public sealed partial class MainWindow
     /// - 740px 和 1280px 宽度下均显示身份、目录、管理、截图四张卡片
     /// - 卡片宽度不超出视口
     /// - 概览卡片提供"编辑名称""编辑描述""编辑图标"三个独立操作
-    /// - 管理卡片仅保留"删除版本"操作
+    /// - 本地原版实例提供编辑、增量更新、导出和删除操作
+    /// - Local vanilla instances offer edit, incremental update, export and delete actions.
     /// - 编辑名称不影响描述，编辑描述不影响名称
     /// - 图标编辑器不包含无关文本输入，取消后保留原有数据
     /// </summary>
@@ -115,15 +116,22 @@ public sealed partial class MainWindow
                         ),
                     "overview provides three separate editing actions: " + width
                 );
-                // 获取管理卡片，验证仅包含"删除版本"按钮且文本块不超过 2 个
+                // 仅检查操作栏的直接子按钮，避免把开关和下拉框模板中的控件计入操作。
+                // Inspect only direct action buttons so switch and combo box templates cannot affect the result.
                 var management = PageBody
                     .Children.OfType<Border>()
                     .Single(card => card.Tag?.ToString() == "instance-management");
+                var actions = Descendants(management).OfType<FlowPanel>().Single();
+                var labels = actions.Children.OfType<Button>().Select(button => button.Content?.ToString()).ToArray();
                 check(
-                    Descendants(management).OfType<Button>().Single().Content?.ToString()
-                        == Ui("Delete version")
-                        && Descendants(management).OfType<TextBlock>().Count() <= 2,
-                    "version management keeps only the delete action: " + width
+                    labels.SequenceEqual(new[]
+                    {
+                        Ui("Edit instance"),
+                        Ui("Incremental modpack update"),
+                        Ui("Export modpack"),
+                        Ui("Delete version"),
+                    }),
+                    $"version management actions at {width}px: {string.Join(", ", labels)}"
                 );
                 // 截图保存当前宽度下的版本概览布局
                 await Capture(
