@@ -257,6 +257,8 @@ public record PluginEnvironment(string Framework, string Platform, string Archit
     public bool Supports(string api, string minimum, string? maximum)
     {
         var current = new SemVersion(LauncherVersion);
+        // 同时支持页面插件 API 0.1 和桌面工具 API 0.2，两者都受启动器版本范围限制。
+        // Support page API 0.1 and desktop tool API 0.2 within the declared launcher version range.
         return (api == ApiVersion || api == "0.2") && current.CompareTo(new(minimum)) >= 0
             && (maximum is null || current.CompareTo(new(maximum)) <= 0);
     }

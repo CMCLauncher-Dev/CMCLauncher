@@ -121,7 +121,8 @@ internal static class Program
                 extraction.ReleaseMutex();
             }
 
-            // Plugins live beside the outer executable, independent of the extracted runtime.
+            // 以外层可执行文件所在目录为插件安装基准，避免把插件写入运行时解压缓存。
+            // Resolve plugins relative to the outer executable to keep them outside the extracted runtime cache.
             var rootDirectory =
                 Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
             var userDirectory = PortableDataDirectory.Resolve(

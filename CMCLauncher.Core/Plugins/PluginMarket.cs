@@ -419,6 +419,8 @@ public sealed class PluginMarket<TControl>(PluginStore store, Func<InstalledPlug
     public async Task<PluginRuntime<TControl>.PageLease> OpenAsync(string id, CancellationToken token)
     {
         await InitializeAsync(token);
+        // 本地工具打开时可直接使用安装记录，无需因缺少目录快照而再次请求市场。
+        // Installed tools can open from local records without an extra market request when a catalog snapshot is unavailable.
         if (!HasCatalog && !store.Installed.Any(p => p.Manifest.Id == id && p.Manifest.ApiVersion == "0.2"))
         {
             try { await RefreshAsync(token); }

@@ -20,7 +20,8 @@ namespace CMCLauncher.WinUI;
 // 程序入口 — 负责 MUI 语言资源部署、COM 初始化、窗口启动
 internal static class Program
 {
-    // The single-EXE host keeps editable files beside the distributed executable.
+    // 单文件版从外层 EXE 路径确定插件目录，便携版使用应用程序基目录。
+    // For single-file builds, locate plugins beside the outer EXE. Portable builds use the application base directory.
     internal static string PluginBaseDirectory =>
         Environment.GetEnvironmentVariable("CMCLAUNCHER_UPDATE_EXECUTABLE") is { Length: > 0 } executable
             ? Path.GetDirectoryName(Path.GetFullPath(executable)) ?? AppContext.BaseDirectory

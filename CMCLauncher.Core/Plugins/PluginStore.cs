@@ -43,6 +43,8 @@ public sealed class PluginStore
     {
         this.http = http;
         Environment = environment;
+        // 插件安装到程序目录，用户数据继续保存在原配置目录中。
+        // Install plugins under the program directory and keep user data in the existing profile.
         root = Path.Combine(programDirectory ?? launcherRoot, "plugins");
         profileRoot = Path.Combine(launcherRoot, "plugins");
         legacyRoot = Path.Combine(launcherRoot, "Plugins");
@@ -51,6 +53,8 @@ public sealed class PluginStore
         Registry = new(http, Path.Combine(root, "registry-cache"), registry);
         try
         {
+            // 优先读取程序目录中的索引，再依次查找旧配置目录中的两种索引格式。
+            // Prefer the program directory index, then look for the two older index formats in the profile.
             var profileIndex = Path.Combine(profileRoot, "index.json");
             var existingState = File.Exists(statePath) ? statePath :
                 File.Exists(profileIndex) ? profileIndex : Path.Combine(legacyRoot, "installed.json");
@@ -81,6 +85,10 @@ public sealed class PluginStore
     public PluginEnvironment Environment { get; }
     public PluginRegistry Registry { get; }
     public IReadOnlyList<InstalledPlugin> Installed => installed;
+    /// <summary>
+    /// 新插件的安装根目录。
+    /// Root directory for new plugin installations.
+    /// </summary>
     public string InstallationRoot => root;
     public bool SafeMode => System.Environment.GetCommandLineArgs().Contains("--disable-plugins", StringComparer.Ordinal)
         || System.Environment.GetEnvironmentVariable("CMCLAUNCHER_DISABLE_PLUGINS") == "1";
@@ -101,7 +109,8 @@ public sealed class PluginStore
             throw new InvalidDataException("Invalid plugin installation directory");
         var relative = plugin.Archived ? Path.Combine(".rollback", PluginFiles.Id(plugin.Folder)) : name;
         var destination = Path.Combine(root, relative);
-        // A previously indexed DLL may still be in the old profile. New installs always use root.
+        // 只有已登记的版本和回滚版本可以沿用旧目录，新安装的插件始终写入程序目录。
+        // Only indexed versions and their rollback copies may use the old profile. New installations always use the program directory.
         if (profileRoot != root && !Directory.Exists(destination) &&
             installed.Any(item => item.Folder == plugin.Folder || item.Previous?.Folder == plugin.Folder))
         {

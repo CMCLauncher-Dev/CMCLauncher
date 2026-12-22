@@ -186,6 +186,8 @@ public sealed partial class MainWindow
             foreach (var plugin in Market.Tools)
             {
                 var manifest = plugin.Manifest;
+                // 桌面工具使用各自的导航路由。内存优化有独立按钮，开发者工具只在开发者模式下显示。
+                // Desktop tools use their own routes. Memory optimization has a separate button, and developer tools require developer mode.
                 if (manifest.ApiVersion == "0.2")
                 {
                     var id = ToolId(manifest.Id);

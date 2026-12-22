@@ -412,6 +412,8 @@ public sealed partial class MainWindow
                         () => RunMarketAsync(async token =>
                         {
                             await Market.SetEnabledAsync(plugin, !plugin.Enabled, token);
+                            // 安装记录更新成功后再释放已停用的工具，避免操作失败时丢失当前实例。
+                            // Release a disabled tool only after the installation record is updated so a failed change preserves the instance.
                             if (plugin.Enabled && ToolId(plugin.Manifest.Id) is { } id)
                                 await ReleaseTool(id);
                         })));

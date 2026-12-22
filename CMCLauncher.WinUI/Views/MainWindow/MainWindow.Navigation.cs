@@ -884,6 +884,8 @@ public sealed partial class MainWindow
         var pluginToken = pluginNavigation.Token;
         await LeavePluginPageAsync();
         page = ResolveToolRoute(page);
+        // 设置页同步构建客户端面板，因此需要先等待 frpc 工具加载完成。
+        // Load frpc before the settings page builds its client panel synchronously.
         if (page == "settings" && HasTool("frpc"))
             await LoadTool("frpc", pluginToken);
         await importedMetadataLoad;

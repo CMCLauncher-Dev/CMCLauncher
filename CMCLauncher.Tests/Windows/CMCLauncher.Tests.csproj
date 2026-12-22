@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- 指定插件仓库的共享源码目录后，才编译依赖这些源码的工具回归测试。 -->
+    <!-- Compile tool regression tests only when the shared source directory from the plugin repository is supplied. -->
     <DefineConstants Condition="'$(ToolSources)' != ''">$(DefineConstants);TOOL_TESTS</DefineConstants>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
