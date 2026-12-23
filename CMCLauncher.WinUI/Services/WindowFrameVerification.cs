@@ -99,6 +99,10 @@ public sealed partial class MainWindow
                 (window.Right - 2, centerY, 11),
                 (centerX, window.Top + 1, 12),
                 (centerX, window.Bottom - 2, 15),
+                (window.Left + 2, window.Top + 2, 13),
+                (window.Right - 3, window.Top + 2, 14),
+                (window.Left + 2, window.Bottom - 3, 16),
+                (window.Right - 3, window.Bottom - 3, 17),
             }
         )
         {
@@ -107,21 +111,22 @@ public sealed partial class MainWindow
                 FrameSendMessage(hwnd, FrameNcHitTest, 0, point) == expected,
                 "native window resize hit test " + expected
             );
+            var handle = resizeHandles.Single(h => h.Hit == expected);
+            var scale = ModpackDropRoot.XamlRoot.RasterizationScale;
+            var local = new Windows.Foundation.Point((x - window.Left) / scale, (y - window.Top) / scale);
+            check(Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(
+                local, ModpackDropRoot).Contains(handle), "XAML resize target " + expected);
+            handle.Resize(window, 16, 16);
+            FrameGetWindowRect(hwnd, out var resized);
+            check(resized.Left == window.Left + (expected is 10 or 13 or 16 ? 16 : 0)
+                && resized.Right == window.Right + (expected is 11 or 14 or 17 ? 16 : 0)
+                && resized.Top == window.Top + (expected is 12 or 13 or 14 ? 16 : 0)
+                && resized.Bottom == window.Bottom + (expected is 15 or 16 or 17 ? 16 : 0),
+                $"resize {expected}: {resized.Right - resized.Left} x {resized.Bottom - resized.Top}");
+            AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(window.Left, window.Top,
+                window.Right - window.Left, window.Bottom - window.Top));
+            ModpackDropRoot.UpdateLayout();
         }
-        // 四个角的缩放分类：左上=13、右上=14、左下=16、右下=17
-        foreach (
-            var (x, y, expected) in new[]
-            {
-                (window.Left, window.Top, 13),
-                (window.Right - 1, window.Top, 14),
-                (window.Left, window.Bottom - 1, 16),
-                (window.Right - 1, window.Bottom - 1, 17),
-            }
-        )
-            check(
-                FrameResizeHit(window, x, y, 11, 11) == expected,
-                "corner resize classification " + expected
-            );
         // 保存当前玻璃/模糊设置，验证结束后恢复
         var settings = store.Config.Settings;
         var savedGlass = settings.MicaEffect;
@@ -198,12 +203,12 @@ public sealed partial class MainWindow
                         && Math.Abs(closeEdge.X - CustomTitleBar.ActualWidth) < 0.5,
                     "32-DIP caption buttons align with the top and right edges with glass option " + glass
                 );
-                // 关闭按钮在窗口右边缘应接收指针输入（命中测试返回 1）
+                // 缩放边框以内的关闭按钮仍应接收指针输入。
                 check(
                     FrameSendMessage(hwnd, FrameNcHitTest, 0, (nint)(
-                        (long)(ushort)(window.Right - 2) | ((long)(ushort)(window.Top + 16) << 16)
+                        (long)(ushort)(window.Right - 24 * GetDpiForWindow(hwnd) / 96) | ((long)(ushort)(window.Top + 16 * GetDpiForWindow(hwnd) / 96) << 16)
                     )) == 1,
-                    "the close button receives pointer input at the window's right edge"
+                    "the close button receives pointer input at its center"
                 );
             }
             // 验证最大化/最小化/还原的持久化行为

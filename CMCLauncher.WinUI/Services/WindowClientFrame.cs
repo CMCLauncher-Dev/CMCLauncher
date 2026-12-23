@@ -90,6 +90,18 @@ public sealed partial class MainWindow
     [DllImport("user32.dll", EntryPoint = "ClientToScreen")]
     static extern bool FrameClientToScreen(nint hwnd, ref FramePoint point);
 
+    static int ResizeHitAt(nint hwnd, nint position)
+    {
+        const int GwlStyle = -16, ThickFrame = 0x00040000;
+        if (IsZoomed(hwnd) || (GetWindowLong(hwnd, GwlStyle) & ThickFrame) == 0
+            || !FrameGetWindowRect(hwnd, out var rect))
+            return 0;
+        var dpi = GetDpiForWindow(hwnd);
+        var padding = GetSystemMetricsForDpi(92, dpi);
+        return FrameResizeHit(rect, unchecked((short)position), unchecked((short)(position >> 16)),
+            GetSystemMetricsForDpi(32, dpi) + padding, GetSystemMetricsForDpi(33, dpi) + padding);
+    }
+
     // Extending the DWM glass frame does not expand the HWND client rectangle. With a
     // transparent backdrop the remaining resize border is visible as a see-through strip.
     // Fill the whole normal window while retaining the existing backdrop and its opacity.
@@ -102,6 +114,7 @@ public sealed partial class MainWindow
                 Marshal.GetLastPInvokeError(),
                 "Cannot initialize the window client frame."
             );
+        InitializeResizeHandles();
         Closed += (_, _) =>
         {
             if (fullClientCallback != null)
@@ -168,11 +181,20 @@ public sealed partial class MainWindow
             Marshal.StructureToPtr(proposed, lParam, false);
             return 0;
         }
+        if (message == 0x0020 && (lParam & 0xffff) is >= 10 and <= 17) // WM_SETCURSOR
+            return FrameDefWindowProc(hwnd, message, wParam, lParam);
+        if (message == FrameNcHitTest)
+        {
+            var resize = ResizeHitAt(hwnd, lParam);
+            if (resize != 0)
+                return resize;
+        }
+
         // WinUI handles its own drag region. A caption hit supplied by this subclass
         // also needs default Win32 processing to start the native move loop.
         if (
-            (message == FrameNcLeftButtonDown && wParam == FrameHitCaption)
-            || (message == FrameSystemCommand && (wParam & 0xFFF0) == FrameSystemMove)
+            (message == FrameNcLeftButtonDown && wParam is FrameHitCaption or >= 10 and <= 17)
+            || (message == FrameSystemCommand && (wParam & 0xFFF0) is FrameSystemMove or 0xF000)
         )
             return FrameDefWindowProc(hwnd, message, wParam, lParam);
 
@@ -184,31 +206,6 @@ public sealed partial class MainWindow
         var position = lParam.ToInt64();
         var x = unchecked((short)position);
         var y = unchecked((short)(position >> 16));
-        if (
-            !IsZoomed(hwnd)
-            && (GetWindowLong(hwnd, -16) & 0x00040000) != 0
-            && FrameGetWindowRect(hwnd, out var rect)
-        )
-        {
-            var horizontal = GetSystemMetricsForDpi(32, dpi) + GetSystemMetricsForDpi(92, dpi);
-            var vertical = GetSystemMetricsForDpi(33, dpi) + GetSystemMetricsForDpi(92, dpi);
-            var captionWidth = Math.Max(138, CaptionButtonInset.ActualWidth) * dpi / 96.0;
-            if (
-                x >= rect.Right - captionWidth && x < rect.Right
-                && y >= rect.Top + 1 && y < rect.Top + CaptionButtonInset.Height * dpi / 96.0
-            )
-                return 1;
-            var hit = FrameResizeHit(
-                rect,
-                x,
-                y,
-                horizontal,
-                vertical
-            );
-            if (hit != 0 && (result == 1 || result == FrameHitCaption))
-                return hit;
-        }
-
         // The drag region starts at the client origin. Resolve its native hit test
         // independently of the translucent XAML background and keep buttons in the client area.
         var origin = new FramePoint();

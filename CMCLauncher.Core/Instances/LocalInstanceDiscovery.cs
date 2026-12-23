@@ -64,6 +64,9 @@ public sealed partial class LauncherCore
             var id = Path.GetFileName(folder);
             if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
                 continue;
+            // Keep explicit single-version imports available for shared pack dependencies.
+            if (selection.VersionId == null && File.Exists(Path.Combine(folder, ModrinthService.PackRuntimeMarker)))
+                continue;
             if (
                 store.AllInstances.Any(i =>
                     string.Equals(

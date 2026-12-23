@@ -1946,6 +1946,11 @@ internal static class Program
                 ),
                 "temporary vanilla game profile is cleaned after modpack installation"
             );
+            var packScan = await packCore.ScanLocalInstances(packStore.StorageDirectory(packInstance));
+            Check(
+                packScan.Instances.Count == 1 && packScan.Instances.Single().VersionId == packInstance.Name,
+                "scanning a modpack installation only discovers the named pack"
+            );
             var zipService = new ModrinthService(packCore, packStore);
             var modrinthZip = Path.Combine(root, "modrinth-export.zip");
             Zip(
