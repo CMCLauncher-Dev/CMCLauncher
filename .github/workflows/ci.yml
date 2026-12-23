@@ -347,8 +347,7 @@ jobs:
           - distro: fedora-45
             image: fedora:45
             family: rpm
-            # Fedora 45 repositories do not provide the .NET 8 runtime.
-            test_framework_dependent: false
+            test_framework_dependent: true
           - distro: rocky-9
             image: rockylinux:9
             family: rpm
@@ -377,7 +376,13 @@ jobs:
           else
             . /etc/os-release
             case "$ID" in
-              fedora) microsoft_repo="fedora/$(rpm -E %fedora)" ;;
+              fedora)
+                if [ "${VERSION_ID}" = "45" ]; then
+                  microsoft_repo="rhel/9"
+                else
+                  microsoft_repo="fedora/$(rpm -E %fedora)"
+                fi
+                ;;
               rocky|rhel|centos) microsoft_repo="rhel/${VERSION_ID%%.*}" ;;
               *) echo "Unsupported RPM distribution: $ID" >&2; exit 1 ;;
             esac

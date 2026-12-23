@@ -54,6 +54,20 @@ Arch Linux x86_64 可用 `sudo pacman -U ./CMCLauncher-Avalonia-*-linux-x64.pkg.
 
 Linux 和 macOS 构建供测试使用。macOS 构建 **尚未签名或公证**。测试前请备份实例。
 
+依赖系统运行时的 Linux 包需要从已配置的软件源安装 .NET 8 Runtime。Debian 12及更新的 Debian 系发行版可先启用 Microsoft 软件源：
+
+```sh
+wget https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb
+sudo dpkg -i packages-microsoft-prod.deb
+sudo apt-get update
+```
+
+Fedora 45 可启用提供 `dotnet-runtime-8.0` 的 Microsoft RHEL 9 软件源：
+
+```sh
+sudo dnf install -y https://packages.microsoft.com/config/rhel/9/packages-microsoft-prod.rpm
+```
+
 平台要求与已知限制请参阅 [Linux 打包说明](docs/LINUX_PACKAGES.md)和 [Avalonia 前端说明](CMCLauncher.Avalonia/README.md)。
 
 想在手机上玩？[CMCLauncher PE](https://github.com/CMCLauncher-Dev/CMCLauncher-PE) 把同样的账号、版本与模组管理带到 Android 上的 Minecraft Java 版（Android 8.0+，arm64-v8a）。
