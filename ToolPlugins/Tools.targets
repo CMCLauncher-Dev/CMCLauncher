@@ -1,0 +1,16 @@
+<Project>
+  <!-- 根据桌面项目选择加载器使用的控件类型。 -->
+  <!-- Select the control types used by the loader for each desktop project. -->
+  <PropertyGroup>
+    <ToolUI Condition="'$(MSBuildProjectName)' == 'CMCLauncher.WinUI'">WinUI</ToolUI>
+    <ToolUI Condition="'$(MSBuildProjectName)' == 'CMCLauncher.Avalonia'">Avalonia</ToolUI>
+    <DefineConstants Condition="'$(ToolUI)' == 'WinUI'">$(DefineConstants);TOOL_WINUI</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ToolUI)' != ''">
+    <Compile Include="$(MSBuildThisFileDirectory)ToolLoader.cs" />
+    <!-- 下列名称仅用于授予对应插件程序集内部成员访问权限。启动器构建不包含工具 DLL。 -->
+    <!-- These names grant the corresponding plugin assemblies access to host internals. The launcher build excludes tool DLLs. -->
+    <ToolId Include="banner-designer;command-generator;datapack-generator;developer-ui;frpc;instance-transfer;memory;pfp;seed-map" />
+    <InternalsVisibleTo Include="@(ToolId->'CMC.Tool.$(ToolUI).%(Identity)')" />
+  </ItemGroup>
+</Project>

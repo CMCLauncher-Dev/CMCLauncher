@@ -3,7 +3,7 @@
 // ----------------------------------------------------------------------------
 // WinUI（Windows  App  SDK）前端的入口程序：负责应用初始化与  CMCApp  构建。
 //
-// Entry  point  program  for  the  WinUI  (Windows  App  SDK)  frontend: 
+// Entry  point  program  for  the  WinUI  (Windows  App  SDK)  frontend:
 // responsible  for  application  initialization  and  CMCApp  construction.
 // ============================================================================
 
@@ -20,7 +20,13 @@ namespace CMCLauncher.WinUI;
 // 程序入口 — 负责 MUI 语言资源部署、COM 初始化、窗口启动
 internal static class Program
 {
-    // The single-EXE host keeps editable files beside the distributed executable.
+    // 单文件版从外层 EXE 路径确定插件目录，便携版使用应用程序基目录。
+    // For single-file builds, locate plugins beside the outer EXE. Portable builds use the application base directory.
+    internal static string PluginBaseDirectory =>
+        Environment.GetEnvironmentVariable("CMCLAUNCHER_UPDATE_EXECUTABLE") is { Length: > 0 } executable
+            ? Path.GetDirectoryName(Path.GetFullPath(executable)) ?? AppContext.BaseDirectory
+            : AppContext.BaseDirectory;
+
     internal static string UserDirectory =>
         Environment.GetEnvironmentVariable("CMCLAUNCHER_PROGRAM_DIRECTORY")
             is { Length: > 0 } directory
@@ -347,6 +353,11 @@ public sealed partial class CMCApp : Application
         // Unload the verification tree and let queued XAML work drain before closing its HWND.
         await DrainVerificationQueue();
         window.Content = null;
+        await DrainVerificationQueue();
+        // 全量验证反复替换页面，在 UI 调度器仍可用时释放已卸载页面的原生引用。
+        // Release detached pages while the UI dispatcher can still process native cleanup.
+        GC.Collect();
+        await Task.Run(GC.WaitForPendingFinalizers);
         await DrainVerificationQueue();
         window.Close();
 

@@ -25,7 +25,7 @@ public sealed partial class MainWindow
         int VisibleTools() => toolGrid.Children.OfType<Border>().Count(card => card.Visibility == Visibility.Visible);
         var initialCount = VisibleTools();
         category.SelectedIndex = ToolboxFilter.Category("frpc");
-        check(VisibleTools() == 2, "toolbox category filters the visible cards");
+        check(VisibleTools() == (HasTool("frpc") ? 2 : 1), "toolbox category filters the visible cards");
         search.Text = "terracotta";
         for (var attempt = 0; attempt < 40 && VisibleTools() != 1; attempt++)
             await Task.Delay(25);
@@ -71,19 +71,28 @@ public sealed partial class MainWindow
     {
         page = "toolbox";
         expandedGroups.Add("more");
+        var previous = Environment.GetEnvironmentVariable("CMCLAUNCHER_DISABLE_PLUGINS");
+        try
+        {
+            Environment.SetEnvironmentVariable("CMCLAUNCHER_DISABLE_PLUGINS", "1");
+            await RenderAsync();
+            var entries = Descendants(PageBody).OfType<Button>()
+                .Where(button => button.Tag is string tag && tag.StartsWith("toolbox-open:", StringComparison.Ordinal));
+            check(entries.Single().Tag as string == "toolbox-open:terracotta" &&
+                !Descendants(PageBody).OfType<Button>().Any(button => Equals(button.Tag, "toolbox-optimize-memory")),
+                "safe mode leaves only Terracotta in the toolbox");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CMCLAUNCHER_DISABLE_PLUGINS", previous);
+        }
         await RenderAsync();
-        var canOptimize = LauncherPlatform.Current.SupportsMemoryOptimization;
-        string[] tools =
-        [
-            "frpc",
-            "terracotta",
-            "minecraft-pfp",
-            "datapack-generator",
-            "instance-transfer",
-            "seed-map",
-            "command-generator",
-            "banner-designer",
-        ];
+        var canOptimize = LauncherPlatform.Current.SupportsMemoryOptimization && HasTool("memory");
+        // 内存优化使用独立操作栏，开发者工具在开发者模式下显示于“更多”菜单，陶瓦联机始终内置。
+        // Memory optimization has its own row. Developer mode adds the developer tool to More. Terracotta is built in.
+        var tools = Market.Tools.Select(plugin => plugin.Manifest.ApiVersion == "0.2"
+            ? ToolRoute(ToolId(plugin.Manifest.Id)!) : "plugin:" + plugin.Manifest.Id)
+            .Where(route => route is not ("memory" or "developer-ui")).Append("terracotta").ToArray();
         check(
             themeCards.Count == tools.Length + (canOptimize ? 1 : 0),
             "toolbox presents independent tool cards"

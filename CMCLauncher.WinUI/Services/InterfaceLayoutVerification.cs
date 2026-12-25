@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：界面布局的  UI  验证部分。
@@ -26,7 +26,7 @@ public sealed partial class MainWindow
                     .Any(b => b.Content?.ToString() == Ui("Download Terracotta"))
                 && Descendants(PageBody.Children[^2])
                     .OfType<Border>()
-                    .Any(e => e.Tag?.ToString() == "frpc-download-panel")
+                    .Any(e => e.Tag?.ToString() == "frpc-download-panel") == HasTool("frpc")
                 && !Descendants(PageBody.Children[^2]).OfType<Expander>().Any(),
             "third-party client management is combined immediately before the current version"
         );

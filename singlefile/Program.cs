@@ -3,7 +3,7 @@
 // ----------------------------------------------------------------------------
 // 单文件发布入口程序：单文件（single-file）发布构建的入口。
 //
-// Single-file  publish  entry  point  program:  the  entry  point  for  the 
+// Single-file  publish  entry  point  program:  the  entry  point  for  the
 // single-file  publish  build.
 // ============================================================================
 
@@ -121,8 +121,8 @@ internal static class Program
                 extraction.ReleaseMutex();
             }
 
-            // 根目录保持干净：仅保留启动器主文件和一个 cmcl 文件夹，
-            // 所有可编辑资源与运行时文件都集中到该文件夹内。
+            // 以外层可执行文件所在目录为插件安装基准，避免把插件写入运行时解压缓存。
+            // Resolve plugins relative to the outer executable to keep them outside the extracted runtime cache.
             var rootDirectory =
                 Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
             var userDirectory = PortableDataDirectory.Resolve(

@@ -8,7 +8,7 @@ namespace CMCLauncher.Avalonia.Views;
 
 public sealed partial class MainWindow
 {
-    async Task ExportAllUiPages()
+    internal async Task ExportAllUiPages()
     {
         if (exportingUi || !session.Store.Config.Settings.DeveloperMode)
             return;

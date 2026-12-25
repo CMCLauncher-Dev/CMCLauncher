@@ -1,10 +1,10 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // Avalonia  前端的主窗口主类：承载导航、页面框架与各功能页面的组装入口。
 //
-// The  main  window  class  of  the  Avalonia  frontend:  hosts  the 
-// navigation,  page  frame,  and  the  assembly  entry  point  for  all 
+// The  main  window  class  of  the  Avalonia  frontend:  hosts  the
+// navigation,  page  frame,  and  the  assembly  entry  point  for  all
 // feature  pages.
 // ============================================================================
 
@@ -27,7 +27,7 @@ namespace CMCLauncher.Avalonia.Views;
 
 public sealed partial class MainWindow : Window
 {
-    readonly LauncherSession session;
+    internal readonly LauncherSession session;
     readonly LayoutTransformControl scaling = new();
     readonly TransitioningContentControl pageContent = new()
     {
@@ -59,9 +59,9 @@ public sealed partial class MainWindow : Window
         MaxWidth = 440,
     };
     readonly Border sidebar;
-    CancellationTokenSource? navigationRequest;
+    internal CancellationTokenSource? navigationRequest;
     long generation;
-    string route = "home";
+    internal string route = "home";
     bool closing,
         closeSaved;
 
@@ -134,7 +134,7 @@ public sealed partial class MainWindow : Window
         || session.Store.Config.Settings.Theme == "system"
             && ActualThemeVariant == ThemeVariant.Light;
 
-    string Ui(string key) => session.Ui(key);
+    internal string Ui(string key) => session.Ui(key);
 
     public MainWindow()
     {
@@ -194,6 +194,7 @@ public sealed partial class MainWindow : Window
         shell.Children.Add(wallpaper);
         shell.Children.Add(tint);
         Closed += (_, _) => SetWallpaper(null);
+        Closed += async (_, _) => await ReleaseTools();
         Grid.SetColumnSpan(aeroHighlight, 2);
         shell.Children.Add(sidebar);
         var body = new Grid
@@ -436,7 +437,7 @@ public sealed partial class MainWindow : Window
         settings.WindowHeight = (int)Height;
     }
 
-    async Task Navigate(string target, bool preserveDirectoryDrawer = false, string? crashLog = null)
+    internal async Task Navigate(string target, bool preserveDirectoryDrawer = false, string? crashLog = null)
     {
         if (target == "tasks")
         {
@@ -509,6 +510,11 @@ public sealed partial class MainWindow : Window
         CloseMarket(false);
         refreshPluginCards = null;
         await LeavePluginPageAsync();
+        target = ResolveToolRoute(target);
+        // 设置页同步构建客户端面板，因此需要先等待 frpc 工具加载完成。
+        // Load frpc before the settings page builds its client panel synchronously.
+        if (target == "settings" && HasTool("frpc"))
+            await LoadTool("frpc", token);
         if (revision != generation)
             return;
         route = target;
@@ -583,17 +589,17 @@ public sealed partial class MainWindow : Window
                 "java" => JavaPage(),
                 "accounts" => AccountsPage(),
                 "logs" => LogsPage(),
-                "datapack-generator" => DataPackGeneratorPage(),
-                "instance-transfer" => InstanceTransferPage(),
-                "seed-map" => SeedMapPage(),
-                "banner-designer" => BannerDesignerPage(),
-                "command-generator" => CommandGeneratorPage(),
+                "datapack-generator" => await OpenTool("datapack-generator", token),
+                "instance-transfer" => await OpenTool("instance-transfer", token),
+                "seed-map" => await OpenTool("seed-map", token),
+                "banner-designer" => await OpenTool("banner-designer", token),
+                "command-generator" => await OpenTool("command-generator", token),
                 "toolbox" => ToolboxPage(),
-                "developer-ui" => session.Store.Config.Settings.DeveloperMode ? DeveloperUiPage() : ToolboxPage(),
+                "developer-ui" => session.Store.Config.Settings.DeveloperMode ? await OpenTool("developer-ui", token) : ToolboxPage(),
                 _ when target.StartsWith("plugin:", StringComparison.Ordinal) => await CreatePluginPageAsync(target[7..], token, crashLog),
                 "terracotta" => TerracottaPage(),
-                "frpc" => await FrpcPage(token),
-                "pfp" => PfpPage(),
+                "frpc" => await OpenTool("frpc", token),
+                "pfp" => await OpenTool("pfp", token),
                 "stats" => StatsPage(),
                 "about" => AboutPage(),
                 _ => T("Page not found"),
@@ -732,7 +738,7 @@ public sealed partial class MainWindow : Window
 
     // 创建统一主题的文本块。selectable 允许框选并通过 Ctrl+C 复制，同时隐藏主题自带的右键菜单。
     // Creates a themed text block. selectable enables Ctrl+C copying and hides the theme's context menu.
-    TextBlock T(
+    internal TextBlock T(
         string text,
         double size = 14,
         bool bold = false,
@@ -755,7 +761,7 @@ public sealed partial class MainWindow : Window
         return block;
     }
 
-    StackPanel Stack(params Control[] controls)
+    internal StackPanel Stack(params Control[] controls)
     {
         var panel = new StackPanel { Spacing = 12 };
         foreach (var control in controls)
@@ -763,7 +769,7 @@ public sealed partial class MainWindow : Window
         return panel;
     }
 
-    WrapPanel Row(params Control[] controls)
+    internal WrapPanel Row(params Control[] controls)
     {
         var row = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var control in controls)
@@ -802,7 +808,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    Border Card(Control child) =>
+    internal Border Card(Control child) =>
         new()
         {
             Child = child,
@@ -813,7 +819,7 @@ public sealed partial class MainWindow : Window
             Background = cardSurfaceBrush,
         };
 
-    TextBox Input(string text = "", string? watermark = null, bool multiline = false) =>
+    internal TextBox Input(string text = "", string? watermark = null, bool multiline = false) =>
         new()
         {
             Text = text,
@@ -827,7 +833,7 @@ public sealed partial class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
 
-    Control Field(string name, Control input)
+    internal Control Field(string name, Control input)
     {
         var label = T(name, 13);
         label.MaxLines = 1;
@@ -843,7 +849,7 @@ public sealed partial class MainWindow : Window
         toggle.OffContent = Ui("Off");
     }
 
-    ComboBox Choice<T>(IEnumerable<T> values, T? selected = default)
+    internal ComboBox Choice<T>(IEnumerable<T> values, T? selected = default)
     {
         var combo = new ComboBox
         {
@@ -914,7 +920,7 @@ public sealed partial class MainWindow : Window
         return combo;
     }
 
-    readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+    internal readonly System.Runtime.CompilerServices.ConditionalWeakTable<
         Button,
         Func<bool>
     > buttonAvailability = new();
@@ -940,7 +946,7 @@ public sealed partial class MainWindow : Window
         pageBack.Child = button;
     }
 
-    Button Btn(string title, Func<Task> action, bool primary = false)
+    internal Button Btn(string title, Func<Task> action, bool primary = false)
     {
         var button = new Button
         {
@@ -980,16 +986,16 @@ public sealed partial class MainWindow : Window
         return button;
     }
 
-    async Task Error(Exception exception)
+    internal async Task Error(Exception exception)
     {
         session.Log("ERROR", exception.ToString());
         await Dialog("Operation incomplete", Stack(T(exception.Message)), false);
     }
 
-    async Task<bool> Confirm(string title, string message) =>
+    internal async Task<bool> Confirm(string title, string message) =>
         await Dialog(title, Stack(T(message)), true);
 
-    async Task<bool> Dialog(string title, Control content, bool confirm, bool danger = false, string? confirmLabel = null, SelectingItemsControl? requiredSelection = null)
+    internal async Task<bool> Dialog(string title, Control content, bool confirm, bool danger = false, string? confirmLabel = null, SelectingItemsControl? requiredSelection = null)
     {
         var window = new Window
         {
@@ -1076,7 +1082,7 @@ public sealed partial class MainWindow : Window
         return await window.ShowDialog<bool>(this);
     }
 
-    async Task<string?> OpenFile(params string[] patterns)
+    internal async Task<string?> OpenFile(params string[] patterns)
     {
         var files = await StorageProvider.OpenFilePickerAsync(
             new FilePickerOpenOptions
@@ -1091,7 +1097,7 @@ public sealed partial class MainWindow : Window
         return files.FirstOrDefault()?.TryGetLocalPath();
     }
 
-    async Task<string?> Folder() =>
+    internal async Task<string?> Folder() =>
         (
             await StorageProvider.OpenFolderPickerAsync(
                 new FolderPickerOpenOptions { AllowMultiple = false }
@@ -1100,7 +1106,7 @@ public sealed partial class MainWindow : Window
             .FirstOrDefault()
             ?.TryGetLocalPath();
 
-    async Task<string?> SaveFile(string name, string extension)
+    internal async Task<string?> SaveFile(string name, string extension)
     {
         var file = await StorageProvider.SaveFilePickerAsync(
             new FilePickerSaveOptions
@@ -1116,7 +1122,7 @@ public sealed partial class MainWindow : Window
         return file?.TryGetLocalPath();
     }
 
-    static void Open(string path) =>
+    internal static void Open(string path) =>
         Process.Start(
             CMCLauncher.Platform.PlatformCommand.SystemEnvironment(
                 new ProcessStartInfo(path) { UseShellExecute = true }
@@ -1125,7 +1131,7 @@ public sealed partial class MainWindow : Window
 
     long toastRevision;
 
-    async void ShowToast(string text)
+    internal async void ShowToast(string text)
     {
         var revision = ++toastRevision;
         toast.Transitions = null;

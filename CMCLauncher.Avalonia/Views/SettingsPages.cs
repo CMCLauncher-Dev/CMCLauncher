@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：设置页面部分，提供启动器的各项设置界面。
 //
-// Main  window  (partial):  the  settings  pages,  providing  the  launcher's 
+// Main  window  (partial):  the  settings  pages,  providing  the  launcher's
 // various  settings  UI.
 // ============================================================================
 
@@ -691,7 +691,7 @@ public sealed partial class MainWindow
     {
         return Stack(
             T("Manage third-party applications", 18, true),
-            FrpcClientSettings(),
+            HasTool("frpc") && ActiveFrpc is { } frpc ? frpc.SettingsPanel() : new Border { IsVisible = false },
             TerracottaSettingsCard()
         );
     }

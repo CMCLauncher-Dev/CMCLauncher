@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // Windows  测试入口程序：Windows  平台测试套件的入口与模拟  HTTP  处理器。
 //
-// Windows  test  entry  point  program:  the  entry  point  and  mock  HTTP 
+// Windows  test  entry  point  program:  the  entry  point  and  mock  HTTP
 // handler  for  the  Windows  platform  test  suite.
 // ============================================================================
 
@@ -85,6 +85,7 @@ internal static class Program
             || args.Contains("--installClient")
         )
             return LaunchAuditTests.Child(args);
+#if TOOL_TESTS
         if (args.Length == 2 && args[0] == "--verify-frpc")
         {
             try
@@ -98,6 +99,7 @@ internal static class Program
                 return 1;
             }
         }
+#endif
         if (args.Length == 2 && args[0] == "--diagnose-local-profile")
         {
             try
@@ -322,6 +324,7 @@ internal static class Program
         Pass("reserved CurseForge API authentication, consent, transport and failure boundaries");
         await SchematicManagerTests.Run(Path.Combine(root, "schematics"));
         Pass("schematic discovery, ports, imports, exports, renaming and path boundaries");
+#if TOOL_TESTS
         await FrpcManagerTests.Run(Path.Combine(root, "frpc"));
         Pass("frpc official downloads, integrity, extraction, configuration paths and redaction");
         await FrpcConfigurationTests.Run(Path.Combine(root, "frpc-configs"));
@@ -332,6 +335,7 @@ internal static class Program
         Pass(
             "frpc 403/429 official fallback, cooldown, pagination, offline cache and verified download metadata"
         );
+#endif
         var diagnosticStore = new Store(Path.Combine(root, "diagnostics"));
         using (
             var diagnosticCore = new LauncherCore(

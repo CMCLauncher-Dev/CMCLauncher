@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 插件存储：管理已安装插件记录与本地插件索引。
 //
-// Plugin  store:  manages  installed  plugin  records  and  the  local  plugin 
+// Plugin  store:  manages  installed  plugin  records  and  the  local  plugin
 // index.
 // ============================================================================
 
@@ -31,6 +31,7 @@ public sealed class PluginStore
     private const long MaxExpanded = 512L * 1024 * 1024;
     private readonly HttpClient http;
     private readonly string root;
+    private readonly string profileRoot;
     private readonly string legacyRoot;
     private readonly string data;
     private readonly string statePath;
@@ -38,18 +39,25 @@ public sealed class PluginStore
     private InstalledPlugin[] installed = Array.Empty<InstalledPlugin>();
     private sealed record LocalIndex(int SchemaVersion, InstalledPlugin[] Plugins);
 
-    public PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry = null)
+    public PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry = null, string? programDirectory = null)
     {
         this.http = http;
         Environment = environment;
-        root = Path.Combine(launcherRoot, "plugins");
+        profileRoot = Path.Combine(launcherRoot, "plugins");
+        // 在读取索引前选定目录，确保缓存、安装、回滚和卸载始终使用同一路径。
+        // Resolve the root before reading the index so caching, installation, rollback and removal agree.
+        root = ResolveInstallationRoot(programDirectory, profileRoot, environment.Platform);
         legacyRoot = Path.Combine(launcherRoot, "Plugins");
         data = Path.Combine(launcherRoot, "PluginData");
         statePath = Path.Combine(root, "index.json");
         Registry = new(http, Path.Combine(root, "registry-cache"), registry);
         try
         {
-            var existingState = File.Exists(statePath) ? statePath : Path.Combine(legacyRoot, "installed.json");
+            // 优先读取选定目录的索引，再兼容用户目录中的旧记录。
+            // Prefer the selected root's index and fall back to older records in the profile.
+            var profileIndex = Path.Combine(profileRoot, "index.json");
+            var existingState = File.Exists(statePath) ? statePath :
+                File.Exists(profileIndex) ? profileIndex : Path.Combine(legacyRoot, "installed.json");
             if (File.Exists(existingState))
             {
                 using var index = JsonDocument.Parse(File.ReadAllText(existingState));
@@ -73,22 +81,70 @@ public sealed class PluginStore
         }
     }
 
+    private static string ResolveInstallationRoot(string? programDirectory, string profileRoot, string platform)
+    {
+        // 系统安装版和 AppImage 使用每用户目录，即使当前进程有权限也不写入共享安装位置。
+        // Use per-user storage for Linux packages and AppImages even when running with elevated permissions.
+        if (programDirectory is null || (platform == "linux" && DesktopUpdateInstaller.IsPackageManaged(programDirectory)))
+            return profileRoot;
+
+        var candidate = Path.Combine(programDirectory, "plugins");
+        if (candidate == profileRoot)
+            return profileRoot;
+
+        // 用独占创建的临时文件检查实际写权限，关闭时自动删除，不覆盖已有文件。
+        // Probe effective permissions with an exclusive, delete-on-close file without replacing existing files.
+        try
+        {
+            Directory.CreateDirectory(candidate);
+            using var probe = new FileStream(Path.Combine(candidate, Path.GetRandomFileName()),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            return candidate;
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException)
+        {
+            return profileRoot;
+        }
+    }
+
     public string? ReadError { get; }
     public PluginEnvironment Environment { get; }
     public PluginRegistry Registry { get; }
     public IReadOnlyList<InstalledPlugin> Installed => installed;
+    /// <summary>
+    /// 新插件的安装根目录。
+    /// Root directory for new plugin installations.
+    /// </summary>
+    public string InstallationRoot => root;
     public bool SafeMode => System.Environment.GetCommandLineArgs().Contains("--disable-plugins", StringComparer.Ordinal)
         || System.Environment.GetEnvironmentVariable("CMCLAUNCHER_DISABLE_PLUGINS") == "1";
     public string DataDirectory(string id) => Path.Combine(data, PluginFiles.Id(id));
     public string InstallDirectory(InstalledPlugin plugin)
     {
         if (plugin.DirectoryName is not { } name)
-            return Path.Combine(legacyRoot, PluginFiles.Id(plugin.Manifest.Id), PluginFiles.Id(plugin.Folder));
+        {
+            var id = PluginFiles.Id(plugin.Manifest.Id);
+            var folder = PluginFiles.Id(plugin.Folder);
+            var path = Path.Combine(root, id, folder);
+            var legacy = Path.Combine(legacyRoot, id, folder);
+            return !Directory.Exists(path) && Directory.Exists(legacy) ? legacy : path;
+        }
         if (PluginFiles.Relative(name).Contains('/') || name.StartsWith('.') ||
             name.Equals("registry-cache", StringComparison.OrdinalIgnoreCase) ||
             name.Equals("index.json", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid plugin installation directory");
-        return plugin.Archived ? Path.Combine(root, ".rollback", PluginFiles.Id(plugin.Folder)) : Path.Combine(root, name);
+        var relative = plugin.Archived ? Path.Combine(".rollback", PluginFiles.Id(plugin.Folder)) : name;
+        var destination = Path.Combine(root, relative);
+        // 仅已登记的版本及其回滚副本可沿用旧路径，新安装使用选定目录。
+        // Only indexed versions and their rollback copies may reuse old paths. New installs use the selected root.
+        if (profileRoot != root && !Directory.Exists(destination) &&
+            installed.Any(item => item.Folder == plugin.Folder || item.Previous?.Folder == plugin.Folder))
+        {
+            var old = Path.Combine(profileRoot, relative);
+            if (Directory.Exists(old))
+                return old;
+        }
+        return destination;
     }
 
     private const string ConfigurationFileName = "config.json";

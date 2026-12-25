@@ -1,23 +1,23 @@
 // ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
-// WinUI（Windows  App 
-// SDK）前端的主应用程序窗口。职责：拥有核心服务（LauncherCore、Modrinth、CurseForge、社区聚合、Microsoft 
-// 认证）并将其状态/进度事件接入任务抽屉和日志视图；管理窗口外观（透明分层背景、DWM 
-// 圆角、自定义标题栏按钮、窗口大小/位置持久化）；承载导航侧栏、页面框架、任务抽屉和拖放模组包导入表面；支持  CI  使用的无头"验证"模式。本 
+// WinUI（Windows  App
+// SDK）前端的主应用程序窗口。职责：拥有核心服务（LauncherCore、Modrinth、CurseForge、社区聚合、Microsoft
+// 认证）并将其状态/进度事件接入任务抽屉和日志视图；管理窗口外观（透明分层背景、DWM
+// 圆角、自定义标题栏按钮、窗口大小/位置持久化）；承载导航侧栏、页面框架、任务抽屉和拖放模组包导入表面；支持  CI  使用的无头"验证"模式。本
 // partial  类持有服务接线、窗口样式、日志和窗口位置持久化；导航构建和页面渲染位于  MainWindow.Navigation.cs。
 //
-// The  main  application  window  for  the  WinUI  (Windows  App  SDK) 
-// front-end.  Responsibilities:  owns  the  core  services  (LauncherCore, 
-// Modrinth,  CurseForge,  community  aggregation,  Microsoft  auth)  and 
-// wires  their  status/progress  events  into  the  task  drawer  and  log 
-// view;  manages  window  chrome  (transparent  layered  backdrop,  DWM 
-// rounded  corners,  custom  caption  buttons,  window  size/position 
-// persistence);  hosts  the  navigation  sidebar,  page  frame,  task  drawer, 
-// and  the  drag-and-drop  modpack  import  surface;  supports  a  headless 
-// "verification"  mode  used  by  CI.  This  partial  class  holds  service 
-// wiring,  window  styling,  logging,  and  window-placement  persistence; 
-// navigation  building  and  page  rendering  live  in 
+// The  main  application  window  for  the  WinUI  (Windows  App  SDK)
+// front-end.  Responsibilities:  owns  the  core  services  (LauncherCore,
+// Modrinth,  CurseForge,  community  aggregation,  Microsoft  auth)  and
+// wires  their  status/progress  events  into  the  task  drawer  and  log
+// view;  manages  window  chrome  (transparent  layered  backdrop,  DWM
+// rounded  corners,  custom  caption  buttons,  window  size/position
+// persistence);  hosts  the  navigation  sidebar,  page  frame,  task  drawer,
+// and  the  drag-and-drop  modpack  import  surface;  supports  a  headless
+// "verification"  mode  used  by  CI.  This  partial  class  holds  service
+// wiring,  window  styling,  logging,  and  window-placement  persistence;
+// navigation  building  and  page  rendering  live  in
 // MainWindow.Navigation.cs.
 // ============================================================================
 
@@ -65,9 +65,9 @@ namespace CMCLauncher.WinUI;
 public sealed partial class MainWindow : Window
 {
     /// <summary>Persistent settings/data store (instances, accounts, settings).</summary>
-    readonly Store store;
+    internal readonly Store store;
     /// <summary>Core launcher engine: version catalog, downloads, game launch.</summary>
-    readonly LauncherCore core;
+    internal readonly LauncherCore core;
     /// <summary>Modrinth API client (search, project details, downloads).</summary>
     readonly ModrinthService modrinth;
     /// <summary>CurseForge API client (search, project details, downloads).</summary>
@@ -78,7 +78,7 @@ public sealed partial class MainWindow : Window
     readonly MicrosoftAuth auth;
 
     /// <summary>Identifier of the currently displayed page (e.g. "home", "download-mod").</summary>
-    string page = "home",
+    internal string page = "home",
         /// <summary>Kind of resource being browsed on the current download page.</summary>
         kind = "resourcepack";
 
@@ -97,7 +97,7 @@ public sealed partial class MainWindow : Window
     string? world;
     /// <summary>Monotonically increasing counter bumped on every Render() call;
     /// pages compare it to detect stale async results.</summary>
-    int renderVersion;
+    internal int renderVersion;
 
     // ---- Internal properties exposed to CMCPage subclasses ----
 
@@ -507,11 +507,9 @@ public sealed partial class MainWindow : Window
         core = new LauncherCore(store);
         InitializeTerracotta();
         importedMetadataLoad = LoadImportedMetadata();
-        InitializeFrpc(
-            args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui")
+        FrpcConfigurationRoot = args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui")
                 ? Path.Combine(Path.GetFullPath(args[1]), "program", "frpc", "configs")
-                : null
-        );
+                : null;
         modrinth = new ModrinthService(core, store);
         curseforge = new(core, store, modrinth);
         community = new(modrinth, curseforge);
@@ -519,7 +517,6 @@ public sealed partial class MainWindow : Window
 
         // Assign the delegated fetchers so page implementations can call them
         // without holding direct references to the services.
-        fetchPfpSkin = FindPfpSkin;
         fetchVersions = ct => core.VersionCatalog(ct);
         fetchDownloadLoaderBuilds = core.LoaderBuilds;
         fetchProject = community.ProjectDetails;
@@ -584,6 +581,7 @@ public sealed partial class MainWindow : Window
         RuntimeLog.Write("INFO", "应用启动 · 程序目录=" + AppContext.BaseDirectory);
 
         // --- Cleanup on window close ---
+        Closed += async (_, _) => await ReleaseTools();
         Closed += (_, _) =>
         {
             debugWindow?.CloseSafe();

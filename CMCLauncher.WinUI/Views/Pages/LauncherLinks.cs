@@ -40,7 +40,7 @@ public sealed partial class MainWindow
 
     private bool CanReplaceLocalWindow() =>
         !dialogOpen && task is null && backgroundWork.Count == 0 && !AnyGameLaunching &&
-        !runningGames.Active.Any() && !updatingModpack && !frpc.Running && !terracotta.Connected;
+        !runningGames.Active.Any() && !updatingModpack && ActiveFrpc?.Running != true && !terracotta.Connected;
 
     private async Task OpenLauncherLinkAsync(LauncherLink link)
     {

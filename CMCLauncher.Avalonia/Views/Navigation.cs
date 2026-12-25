@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：导航菜单部分，构建侧边导航菜单及其分组与视觉元素。
 //
-// Main  window  (partial):  the  navigation  menu,  building  the  sidebar 
+// Main  window  (partial):  the  navigation  menu,  building  the  sidebar
 // navigation  menu  and  its  groups  and  visual  elements.
 // ============================================================================
 
@@ -276,7 +276,7 @@ public sealed partial class MainWindow
                 }
             )
         );
-        foreach (var group in LauncherNavigation.VisibleGroups(session.Store.Config.Settings.DeveloperMode))
+        foreach (var group in LauncherNavigation.VisibleGroups(session.Store.Config.Settings.DeveloperMode && HasTool("developer-ui")))
         {
             Button root = null!;
             root = NavigationButton(

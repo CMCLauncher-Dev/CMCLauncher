@@ -17,7 +17,7 @@ try
     }
     if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "Single-file activation failed. Check $checkRoot" }
     if ((Get-Content -LiteralPath $report) -notcontains 'activation=success') { throw 'WinUI activation was not verified.' }
-    # 可编辑资源与运行时文件现集中到可执行文件同级的 cmcl 文件夹内。
+    if (Test-Path -Path (Join-Path $checkRoot 'plugins/CMC.Tool.*.dll')) { throw 'Unexpected bundled tool plugins.' }
     $cmcl = Join-Path $checkRoot 'cmcl'
     # 自带文件同步到 Default/，外层 locales/、themes/ 留给用户文件。
     $bundledLanguage = Join-Path $cmcl 'locales/Default/en_us.json'

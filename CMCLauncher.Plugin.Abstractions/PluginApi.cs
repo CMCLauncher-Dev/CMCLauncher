@@ -1,10 +1,10 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
-// 插件  API  核心接口：定义  IPlugin、IPluginPageFactory、IPluginPage  与  IPluginHost 
+// 插件  API  核心接口：定义  IPlugin、IPluginPageFactory、IPluginPage  与  IPluginHost
 // 等插件基础契约。
 //
-// Core  plugin  API  interfaces:  defines  the  basic  plugin  contracts  such 
+// Core  plugin  API  interfaces:  defines  the  basic  plugin  contracts  such
 // as  IPlugin,  IPluginPageFactory,  IPluginPage,  and  IPluginHost.
 // ============================================================================
 
@@ -106,4 +106,17 @@ public interface IPluginHost
     // 向用户弹出确认对话框，返回用户是否确认。
     // Shows a confirmation dialog to the user and returns whether the user confirmed.
     ValueTask<bool> ConfirmAsync(string title, string message, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// 桌面工具 API 0.2 工厂。宿主窗口管理工具实例的生命周期。
+/// Desktop tool factory for API 0.2. The host window manages each tool instance throughout its lifetime.
+/// </summary>
+public interface ILauncherToolFactory : IPlugin
+{
+    /// <summary>
+    /// 为给定的桌面窗口创建工具。使用 object 使公共接口无需引用具体的 UI 框架。
+    /// Create a tool for the supplied desktop window. Object parameters and results keep the shared API independent of UI frameworks.
+    /// </summary>
+    object CreateTool(object window);
 }

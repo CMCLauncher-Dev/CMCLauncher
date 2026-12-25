@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：实例页面部分，提供实例列表与实例详情界面。
 //
-// Main  window  (partial):  the  instance  pages,  providing  instance  list 
+// Main  window  (partial):  the  instance  pages,  providing  instance  list
 // and  instance  detail  UI.
 // ============================================================================
 
@@ -780,7 +780,7 @@ public sealed partial class MainWindow
         return button;
     }
 
-    Task Trash(string path) => LauncherPlatform.Current.MoveToTrash(path);
+    internal Task Trash(string path) => LauncherPlatform.Current.MoveToTrash(path);
 
     async Task<string?> ChooseMinecraftDestination(string title, string? source = null, bool keepSource = false)
     {
