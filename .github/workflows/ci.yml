@@ -387,6 +387,22 @@ jobs:
               *) echo "Unsupported RPM distribution: $ID" >&2; exit 1 ;;
             esac
             dnf install -y "https://packages.microsoft.com/config/${microsoft_repo}/packages-microsoft-prod.rpm"
+            if [ "$ID" = fedora ] && [ "${VERSION_ID}" = "45" ]; then
+              # Fedora 45's .NET host packages are incompatible with .NET 8 from Microsoft's repository.
+              for repository in fedora updates; do
+                if ! grep -R -q "^\[$repository\]$" /etc/yum.repos.d; then
+                  echo "Fedora repository '$repository' was not found." >&2
+                  exit 1
+                fi
+              done
+              for repo_file in /etc/yum.repos.d/*.repo; do
+                sed -i \
+                  -e '/^\[fedora\]$/a excludepkgs=dotnet*,aspnet*,netstandard*' \
+                  -e '/^\[updates\]$/a excludepkgs=dotnet*,aspnet*,netstandard*' \
+                  -e '/^\[updates-testing\]$/a excludepkgs=dotnet*,aspnet*,netstandard*' \
+                  "$repo_file"
+              done
+            fi
             dnf install -y libstdc++ ca-certificates xorg-x11-server-Xvfb xorg-x11-xauth tar gzip
           fi
       - uses: actions/download-artifact@v8
