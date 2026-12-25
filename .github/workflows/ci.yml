@@ -29,10 +29,6 @@ jobs:
             rid: win-x64
           - os: ubuntu-22.04
             rid: linux-x64
-          - os: macos-latest
-            rid: osx-arm64
-          - os: macos-15-intel
-            rid: osx-x64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -43,9 +39,6 @@ jobs:
           python-version: '3.12'
       - name: Check desktop packaging
         run: python -B scripts/test-package-desktop.py
-      - name: Check macOS platform integration
-        if: runner.os == 'macOS'
-        run: dotnet run --project CMCLauncher.Tests/MacOS/CMCLauncher.MacOS.Tests.csproj -c Release
       - name: Check Linux platform integration
         if: runner.os == 'Linux'
         run: dotnet run --project CMCLauncher.Tests/Linux/CMCLauncher.Linux.Tests.csproj -c Release
@@ -88,9 +81,6 @@ jobs:
           if ($IsWindows) { $versionArguments += '-p:Windows81=true' }
           dotnet publish CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o .artifacts/avalonia-publish -p:CurseForgeConfigurationFile="$env:RUNNER_TEMP/curseforge-api.json" "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
           dotnet publish CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o .artifacts/avalonia-publish-framework-dependent -p:CurseForgeConfigurationFile="$env:RUNNER_TEMP/curseforge-api.json" "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
-      - name: Verify macOS runtime activation
-        if: runner.os == 'macOS'
-        run: .artifacts/avalonia-publish/CMCLauncher.Avalonia --verify-platform-runtime '${{ matrix.rid }}'
       - name: Verify Windows compatibility runtime activation
         if: runner.os == 'Windows'
         shell: pwsh
@@ -165,32 +155,6 @@ jobs:
           include-hidden-files: true
           archive: false
           if-no-files-found: error
-      - name: Package macOS application bundle
-        if: runner.os == 'macOS'
-        env:
-          CURSEFORGE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CURSEFORGE_API_KEY || '' }}
-        run: python scripts/package-desktop.py --publish .artifacts/avalonia-publish --output .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-app.tar.gz --rid '${{ matrix.rid }}' --app-bundle
-      - name: Package framework-dependent macOS application bundle
-        if: runner.os == 'macOS'
-        env:
-          CURSEFORGE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CURSEFORGE_API_KEY || '' }}
-        run: python scripts/package-desktop.py --publish .artifacts/avalonia-publish-framework-dependent --output .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app.tar.gz --rid '${{ matrix.rid }}' --app-bundle
-      - name: Upload macOS application bundle
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: CMCLauncher-Avalonia-${{ matrix.rid }}-app
-          path: .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-app.tar.gz
-          archive: false
-          if-no-files-found: error
-      - name: Upload framework-dependent macOS application bundle
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app
-          path: .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app.tar.gz
-          archive: false
-          if-no-files-found: error
       - name: Upload UI verification
         if: always() && (runner.os == 'Linux' || runner.os == 'Windows')
         uses: actions/upload-artifact@v4
@@ -198,6 +162,126 @@ jobs:
           name: Avalonia-UI-${{ matrix.rid }}
           include-hidden-files: true
           path: .artifacts/avalonia-ui/
+
+  avalonia-macos:
+    name: Avalonia (${{ matrix.rid }})
+    needs: core-test-macos
+    timeout-minutes: 25
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            rid: osx-arm64
+          - os: macos-15-intel
+            rid: osx-x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check desktop packaging
+        run: python -B scripts/test-package-desktop.py
+      - name: Check macOS platform integration
+        run: dotnet run --project CMCLauncher.Tests/MacOS/CMCLauncher.MacOS.Tests.csproj -c Release
+      - name: Configure desktop build credentials
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+          MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CURSEFORGE_API_KEY)) {
+            if ($env:GITHUB_REF.StartsWith('refs/tags/')) { throw 'CURSEFORGE_API_KEY is required for tagged releases.' }
+            Write-Warning 'CURSEFORGE_API_KEY is not configured; CurseForge will be unavailable in this build.'
+          } else {
+            ./scripts/configure-curseforge.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'curseforge-api.json')
+          }
+          if ([string]::IsNullOrWhiteSpace($env:MICROSOFT_CLIENT_ID)) {
+            if ($env:GITHUB_REF.StartsWith('refs/tags/')) { throw 'MICROSOFT_CLIENT_ID is required for tagged releases.' }
+            Write-Warning 'MICROSOFT_CLIENT_ID is not configured; Microsoft sign-in will be unavailable in this build.'
+          } else {
+            ./scripts/configure-microsoft-client.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'microsoft-client.json')
+          }
+      - name: Publish desktop application
+        shell: pwsh
+        run: |
+          $versionArguments = @()
+          if ($env:GITHUB_REF.StartsWith('refs/tags/')) {
+            if ($env:GITHUB_REF_NAME -notmatch '^(?:CMCL-)?v?(?<version>\d+\.\d+\.\d+)(?:-(?<channel>release|beta|alpha)(?<revision>(?:(?:[.-]|(?<=beta))\d+)?))?$') { throw 'Unsupported release tag' }
+            $version = $Matches['version']
+            if ($Matches['channel'] -in @('beta', 'alpha')) { $version += '-' + $Matches['channel'] + $Matches['revision'] }
+            $versionArguments = @("-p:Version=$version", "-p:InformationalVersion=$version", "-p:LauncherIsRelease=true")
+          }
+          dotnet publish CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o .artifacts/avalonia-publish -p:CurseForgeConfigurationFile="$env:RUNNER_TEMP/curseforge-api.json" "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
+          dotnet publish CMCLauncher.Avalonia/CMCLauncher.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o .artifacts/avalonia-publish-framework-dependent -p:CurseForgeConfigurationFile="$env:RUNNER_TEMP/curseforge-api.json" "-p:MicrosoftClientConfigurationFile=$env:RUNNER_TEMP/microsoft-client.json" @versionArguments
+      - name: Verify macOS runtime activation
+        run: .artifacts/avalonia-publish/CMCLauncher.Avalonia --verify-platform-runtime '${{ matrix.rid }}'
+      - name: Remove temporary desktop credentials
+        if: always()
+        shell: pwsh
+        run: |
+          $clientConfiguration = Join-Path $env:RUNNER_TEMP 'microsoft-client.json'
+          if (Test-Path -LiteralPath $clientConfiguration) { Remove-Item -LiteralPath $clientConfiguration -Force }
+          $configuration = Join-Path $env:RUNNER_TEMP 'curseforge-api.json'
+          if (Test-Path -LiteralPath $configuration) { Remove-Item -LiteralPath $configuration -Force }
+      - name: Package desktop application
+        id: desktop-package
+        env:
+          CURSEFORGE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CURSEFORGE_API_KEY || '' }}
+        shell: pwsh
+        run: |
+          $rid = '${{ matrix.rid }}'
+          $package = ".artifacts/CMCLauncher-Avalonia-$rid.tar.gz"
+          python scripts/package-desktop.py --publish .artifacts/avalonia-publish --output $package --rid $rid
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          $frameworkPackage = ".artifacts/CMCLauncher-Avalonia-$rid-framework-dependent.tar.gz"
+          python scripts/package-desktop.py --publish .artifacts/avalonia-publish-framework-dependent --output $frameworkPackage --rid $rid
+          if ($LASTEXITCODE) { throw 'Framework-dependent packaging failed' }
+          "path=$package" >> $env:GITHUB_OUTPUT
+          "framework-path=$frameworkPackage" >> $env:GITHUB_OUTPUT
+      - name: Upload desktop application
+        uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}.tar.gz
+          path: ${{ steps.desktop-package.outputs.path }}
+          include-hidden-files: true
+          archive: false
+          if-no-files-found: error
+      - name: Upload framework-dependent desktop application
+        uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent.tar.gz
+          path: ${{ steps.desktop-package.outputs.framework-path }}
+          include-hidden-files: true
+          archive: false
+          if-no-files-found: error
+      - name: Package macOS application bundle
+        env:
+          CURSEFORGE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CURSEFORGE_API_KEY || '' }}
+        run: python scripts/package-desktop.py --publish .artifacts/avalonia-publish --output .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-app.tar.gz --rid '${{ matrix.rid }}' --app-bundle
+      - name: Package framework-dependent macOS application bundle
+        env:
+          CURSEFORGE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CURSEFORGE_API_KEY || '' }}
+        run: python scripts/package-desktop.py --publish .artifacts/avalonia-publish-framework-dependent --output .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app.tar.gz --rid '${{ matrix.rid }}' --app-bundle
+      - name: Upload macOS application bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}-app
+          path: .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-app.tar.gz
+          archive: false
+          if-no-files-found: error
+      - name: Upload framework-dependent macOS application bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app
+          path: .artifacts/CMCLauncher-Avalonia-${{ matrix.rid }}-framework-dependent-app.tar.gz
+          archive: false
+          if-no-files-found: error
 
   linux-packages:
     name: Linux DEB, RPM, Arch and AppImage
@@ -492,7 +576,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-15-intel]
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run portable core tests
+        run: dotnet run --project CMCLauncher.Tests/Core/CMCLauncher.Core.Tests.csproj -c Release
+
+  core-test-macos:
+    name: Core (macos-15-intel)
+    timeout-minutes: 20
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -690,7 +788,7 @@ jobs:
     name: Publish tagged release
     timeout-minutes: 15
     runs-on: windows-latest
-    needs: [build, avalonia, linux-packages, linux-install-test]
+    needs: [build, avalonia, avalonia-macos, linux-packages, linux-install-test]
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
