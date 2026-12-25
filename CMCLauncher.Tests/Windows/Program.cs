@@ -1087,6 +1087,7 @@ internal static class Program
         );
         Pass("release snapshot and April Fools categorization");
         var isolatedInstance = new Instance { Name = "我的独立版本", GameVersion = "fixture" };
+        downloadStore.PrepareIsolatedInstance(isolatedInstance);
         downloadStore.Config.Instances.Add(isolatedInstance);
         Throws(
             () =>
@@ -1169,6 +1170,33 @@ internal static class Program
         Check(
             downloadStore.GameDirectory(legacyInstance) == legacyPath,
             "legacy instance directory changed"
+        );
+        downloadStore.Config.Settings.MinecraftRoot = newInstallRoot;
+        var rootlessInstance = new Instance { Name = "根目录回退实例" };
+        Check(
+            downloadStore.StorageDirectory(rootlessInstance) == downloadStore.MinecraftRoot,
+            "rootless instance does not fall back to the selected Minecraft root"
+        );
+        downloadStore.PrepareIsolatedInstance(rootlessInstance);
+        Check(
+            Path.GetDirectoryName(downloadStore.GameDirectory(rootlessInstance))
+                == Path.Combine(Path.GetFullPath(newInstallRoot), "versions"),
+            "rootless instance prepared outside the selected Minecraft root"
+        );
+        downloadStore.Config.Settings.MinecraftRoot = "";
+        await downloadStore.Save();
+        var legacyPinnedRoot = Path.Combine(root, "legacy-pinned-config");
+        Directory.CreateDirectory(Path.Combine(legacyPinnedRoot, "library"));
+        var legacyPinnedStore = new Store(legacyPinnedRoot);
+        legacyPinnedStore.Config.Settings.MinecraftRoot = newInstallRoot;
+        var legacyImplicit = new Instance { Name = "旧版隐式实例" };
+        legacyPinnedStore.Config.Instances.Add(legacyImplicit);
+        await legacyPinnedStore.Save();
+        var legacyPinnedReload = new Store(legacyPinnedRoot);
+        Check(
+            legacyPinnedReload.StorageDirectory(legacyPinnedReload.Config.Instances[0])
+                == legacyPinnedReload.Library,
+            "loading a config without instance roots relocated the instance"
         );
         Pass("PCL HMCL isolation layout metadata collisions and legacy preservation");
         var folderStore = new Store(Path.Combine(root, "folder-settings"));
