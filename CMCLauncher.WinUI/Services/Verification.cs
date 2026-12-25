@@ -2595,7 +2595,11 @@ public sealed partial class MainWindow
                 && shrunkSidebarFont.All(size => Math.Abs(size - 12) < 0.01),
             "sidebar labels keep baseline font size across GC and repeated personalization"
         );
+        // 后续布局检查使用默认比例，不能沿用预设测试的按钮和菜单缩放。
+        // Restore all scale factors before checking the default layout.
         store.Config.Settings.UiScale = 1;
+        store.Config.Settings.UiButtonScale = 1;
+        store.Config.Settings.UiMenuScale = 1;
         store.Config.Settings.UiFontSize = 14;
         store.Config.Settings.UiFontFamily = "Segoe UI Variable Text";
         await store.Save();
@@ -3055,11 +3059,25 @@ public sealed partial class MainWindow
             (IInvokeProvider)
                 new ButtonAutomationPeer(unstarButton).GetPattern(PatternInterface.Invoke)
         ).Invoke();
-        await Task.Delay(180);
+        // 取消收藏会在异步保存后重建卡片，等待旧卡片被替换再测量。
+        // Unstarring rebuilds the cards after saving. Measure only after the old card is replaced.
+        for (var attempt = 0; attempt < 60 && Descendants(PageBody).Contains(vanillaCard); attempt++)
+            await Task.Delay(50);
+        await WaitForPageNavigation();
+        ((FrameworkElement)Content).UpdateLayout();
         Check(
-            Descendants(PageBody).OfType<Button>().Count(b =>
-                b.Tag?.ToString() == "instance-launch" && b.ActualHeight is > 0 and <= 36) == visibleInstances,
-            "instance card actions use compact button sizing"
+            !Descendants(PageBody).Contains(vanillaCard)
+                && !new Store(store.Root).Config.Instances.Single(i => i.Id == vanillaHome.Id).Favorite,
+            "removing a favorite persists and refreshes the instance list"
+        );
+        var launchHeights = Descendants(PageBody).OfType<Border>()
+            .Where(card => card.Tag?.ToString() == "instance-card")
+            .Select(card => Descendants(card).OfType<Button>()
+                .Single(b => b.Tag?.ToString() == "instance-launch").ActualHeight)
+            .ToArray();
+        Check(
+            launchHeights.Length == visibleInstances && launchHeights.All(height => height is > 0 and <= 36),
+            $"compact launch buttons for {visibleInstances} instances, heights [{string.Join(", ", launchHeights)}]"
         );
         var instanceFilterControl = Descendants(PageBody)
             .OfType<ComboBox>()
