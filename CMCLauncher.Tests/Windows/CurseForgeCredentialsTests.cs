@@ -7,7 +7,6 @@
 // logic.
 // ============================================================================
 
-using System.Net.Http;
 using System.Text.Json.Nodes;
 using CMCLauncher;
 
@@ -21,11 +20,10 @@ static class CurseForgeCredentialsTests
                 throw new Exception("Invalid build credential");
             return;
         }
-        using var core = new LauncherCore(new Store(root), new NoNetwork());
         var files = new JsonArray(new JsonObject { ["projectID"] = 1, ["fileID"] = 2 });
         try
         {
-            await new CurseForgeService(core).ResolveFiles(files, CancellationToken.None);
+            await new CurseForgeService().ResolveFiles(files, CancellationToken.None);
         }
         catch (InvalidOperationException ex)
             when (ex.Message == "CurseForge API key is not configured in this build.")
@@ -33,13 +31,5 @@ static class CurseForgeCredentialsTests
             return;
         }
         throw new Exception("A missing build key must fail before sending a request");
-    }
-
-    sealed class NoNetwork : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken ct
-        ) => throw new Exception("A keyless build must not make a CurseForge request");
     }
 }

@@ -97,7 +97,7 @@ public static class CertificatePolicy
             // 忽略 TLS 错误，就放行——兼容 Watt Toolkit 等本地代理注入的未信任链。
             // 关闭忽略或存在链但报告无错误时，分别按既有规则处理。
             if (hasChain)
-                foreach (var element in chain.ChainElements)
+                foreach (var element in chain!.ChainElements)
                     authority ??= BlockedAuthority(element.Certificate);
             // 拒绝列表优先于用户的 SSL 错误忽略选项。
             if (authority != null)
