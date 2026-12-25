@@ -95,11 +95,40 @@ internal static class LauncherLinkTests
             && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
             && links.Current == instance && !primary.Enqueue(otherInstall),
             "Installation cooldown preserves normal links and blocks immediate retries");
-        await Task.Delay(3100);
-        check(primary.Enqueue(otherInstall)
-            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
-            && links.Current.Target == "other",
-            "Plugin links work again after the cooldown");
+
+        // 独立节流域：短冷却（基础 100ms、至多 3 级退避=800ms）在秒级内验证
+        // 指数退避与消费复位，避免真实 3 秒冷却拖慢测试。
+        using var gated = new LauncherLinkActivation(
+            profile + "-gate", allowLocalReplacement: false, installCooldownMs: 100, maxInstallBackoffShifts: 3);
+        await using var gatedLinks = gated.ReadAllAsync().GetAsyncEnumerator();
+        check(gated.Enqueue(install) && !gated.Enqueue(otherInstall)
+            && await gatedLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && gatedLinks.Current == plugin,
+            "Pending installation prompts reject a concurrent request across plugin IDs");
+
+        // 消费者推进枚举器即表示处理完确认框：异步迭代器的 finally 此刻释放单飞
+        // 门闩，冷却回到基础窗口。正常链接在安装确认期间始终不受节流影响。
+        // Advancing the enumerator models finishing the prompt: the async iterator's
+        // finally releases the single-flight gate here and the cooldown returns to the
+        // base window. Normal links are never throttled while a prompt is in flight.
+        check(gated.Enqueue(launch)
+            && await gatedLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && gatedLinks.Current == instance,
+            "The install throttle never affects normal links, even while an install prompt is pending");
+
+        check(!gated.Enqueue(otherInstall) && !gated.Enqueue(install),
+            "Both immediate retries are rejected while the base window is still closed");
+        await Task.Delay(150);
+        check(!gated.Enqueue(otherInstall),
+            "A rejected attempt doubles the window from that moment, so the block outlasts the base cooldown");
+        await Task.Delay(300);
+        check(!gated.Enqueue(install),
+            "Each further attempt slides the extended window from now, so the block keeps outlasting its base");
+        await Task.Delay(900);
+        check(gated.Enqueue(install)
+            && await gatedLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && gatedLinks.Current == plugin,
+            "Install links recover after a quiet period longer than the capped backoff window");
 
         var settings = new Settings();
         primary.SetAiAgentPermission(() => settings.AllowAiAgentControl);
