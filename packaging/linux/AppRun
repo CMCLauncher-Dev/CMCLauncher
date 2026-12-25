@@ -1,4 +1,6 @@
 #!/bin/sh
+# 保留宿主库搜索路径，再让启动器优先加载随包分发的动态库。
+# Preserve the host library path before giving bundled libraries precedence for the launcher.
 set -eu
 appdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export CMCLAUNCHER_ORIGINAL_LD_LIBRARY_PATH="${CMCLAUNCHER_ORIGINAL_LD_LIBRARY_PATH-${LD_LIBRARY_PATH-}}"

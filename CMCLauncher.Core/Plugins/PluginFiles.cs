@@ -22,9 +22,12 @@ internal static class PluginFiles
     // 校验插件 ID：仅允许小写字母/数字，以连字符分段（如 my-plugin）。
     // Validates a plugin ID: only lowercase letters/digits, hyphen-separated
     // segments (e.g. my-plugin).
+    internal static bool IsValidId(string? id) =>
+        id is { Length: > 0 and <= 200 } && Regex.IsMatch(id, @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z");
+
     internal static string Id(string id)
     {
-        if (id is null || !Regex.IsMatch(id, @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z"))
+        if (!IsValidId(id))
             throw new InvalidDataException("Invalid plugin ID");
         return id;
     }

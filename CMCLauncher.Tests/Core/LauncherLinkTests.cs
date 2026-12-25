@@ -31,7 +31,17 @@ internal static class LauncherLinkTests
             oauth.Callback?.OriginalString == callback,
             "Launcher URL routes decode names and preserve OAuth callback parameters");
 
+        // 浏览器可请求安装，但该动作不在代理可用的协议列表内。
+        // Browsers can request installation, but the agent route allowlist excludes it.
+        check(LauncherLink.TryParse("cmclauncher://plugin/install/nbt-editor-winui", out var plugin) &&
+            plugin is { Action: LauncherLinkAction.InstallPlugin, Target: "nbt-editor-winui" } &&
+            !LauncherLink.TryParseAiAgentLink("cmclauncher://plugin/install/test", out _), "Plugin installation URL");
         string[] invalid = [
+            "cmclauncher://plugin/install/Bad", "cmclauncher://plugin/install/x-",
+            "cmclauncher://plugin/install/" + new string('x', 201),
+            "cmclauncher://plugin/install/", "cmclauncher://plugin/install/../evil",
+            "cmclauncher://plugin/install/x?url=evil", "cmclauncher://plugin/install/x%2fy",
+            "cmclauncher://plugin/install/x#y", "cmclauncher://plugin/install/x--y",
             "https://launch/1.21.1", "cmclauncher://launch/a/b", "cmclauncher://launch/%2e%2e",
             "cmclauncher://launch/a%2fb", "cmclauncher://launch/a%5cb", "cmclauncher://download/",
             "cmclauncher://download/1.21.1?source=elsewhere", "cmclauncher://download/%ZZ",
@@ -74,6 +84,51 @@ internal static class LauncherLinkTests
             await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) &&
             links.Current.Action == LauncherLinkAction.Focus,
             "The lightweight entry point can focus the existing launcher without opening a second window");
+
+        const string install = "cmclauncher://plugin/install/nbt-editor-winui";
+        const string otherInstall = "cmclauncher://plugin/install/other";
+        check(secondary.TryForward(install) && !primary.Enqueue(otherInstall)
+            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && links.Current == plugin && !secondary.TryForward(install),
+            "Queued and active installation prompts reject additional requests across plugin IDs");
+        check(primary.Enqueue(launch)
+            && await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && links.Current == instance && !primary.Enqueue(otherInstall),
+            "Installation cooldown preserves normal links and blocks immediate retries");
+
+        // 独立节流域：短冷却（基础 100ms、至多 3 级退避=800ms）在秒级内验证
+        // 指数退避与消费复位，避免真实 3 秒冷却拖慢测试。
+        using var gated = new LauncherLinkActivation(
+            profile + "-gate", allowLocalReplacement: false, installCooldownMs: 100, maxInstallBackoffShifts: 3);
+        await using var gatedLinks = gated.ReadAllAsync().GetAsyncEnumerator();
+        check(gated.Enqueue(install) && !gated.Enqueue(otherInstall)
+            && await gatedLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && gatedLinks.Current == plugin,
+            "Pending installation prompts reject a concurrent request across plugin IDs");
+
+        // 消费者推进枚举器即表示处理完确认框：异步迭代器的 finally 此刻释放单飞
+        // 门闩，冷却回到基础窗口。正常链接在安装确认期间始终不受节流影响。
+        // Advancing the enumerator models finishing the prompt: the async iterator's
+        // finally releases the single-flight gate here and the cooldown returns to the
+        // base window. Normal links are never throttled while a prompt is in flight.
+        check(gated.Enqueue(launch)
+            && await gatedLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && gatedLinks.Current == instance,
+            "The install throttle never affects normal links, even while an install prompt is pending");
+
+        check(!gated.Enqueue(otherInstall) && !gated.Enqueue(install),
+            "Both immediate retries are rejected while the base window is still closed");
+        await Task.Delay(150);
+        check(!gated.Enqueue(otherInstall),
+            "A rejected attempt doubles the window from that moment, so the block outlasts the base cooldown");
+        await Task.Delay(300);
+        check(!gated.Enqueue(install),
+            "Each further attempt slides the extended window from now, so the block keeps outlasting its base");
+        await Task.Delay(900);
+        check(gated.Enqueue(install)
+            && await gatedLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && gatedLinks.Current == plugin,
+            "Install links recover after a quiet period longer than the capped backoff window");
 
         var settings = new Settings();
         primary.SetAiAgentPermission(() => settings.AllowAiAgentControl);

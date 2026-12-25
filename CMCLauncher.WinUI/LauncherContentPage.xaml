@@ -1,4 +1,5 @@
 <!-- 页面正文由 OnNavigatedTo 接收导航参数后设置，这里只声明承载容器。 -->
+<!-- OnNavigatedTo sets the content from navigation parameters. This page provides the container. -->
 <Page
   x:Class="CMCLauncher.WinUI.LauncherContentPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

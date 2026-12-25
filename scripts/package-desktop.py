@@ -1,3 +1,4 @@
+# 打包桌面版本，并保留 Linux 和 macOS 上的可执行权限。
 """Package desktop builds and preserve executable permissions on Linux and macOS."""
 
 import argparse

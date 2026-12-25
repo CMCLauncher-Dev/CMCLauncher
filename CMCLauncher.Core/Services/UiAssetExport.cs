@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 定义跨前端的图层格式，将页面清单和图形资源写入同一个导出目录。
+// Define the shared layer format and export the page manifest with its graphics.
+// ============================================================================
 using System.Globalization;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -30,6 +36,8 @@ public static class UiAssetExport
     public const string Instructions = "Open the page you want to export, then press Ctrl+Shift+E. The export uses the current window size and scroll position.";
     public const string ScopeHint = "Select one or more controls to export them with their child layers.";
 
+    // SVG 数字固定使用小数点，不随系统区域设置变化。
+    // Keep SVG decimal separators independent of the system locale.
     public static string Number(double value) => value.ToString("0.########", CultureInfo.InvariantCulture);
 
     public static UiAssetRect Bounds(UiAssetTransform matrix, double width, double height)
@@ -197,6 +205,8 @@ public static class UiAssetExport
                 }
                 if (included != null)
                 {
+                    // 保留选中图层的祖先节点，使导出后仍可追溯坐标变换和裁剪关系。
+                    // Retain ancestors so transforms and clipping remain traceable in a partial export.
                     foreach (var id in included.ToArray())
                         for (var parent = parents[id]; parent != null && included.Add(parent.Value); parent = parents[parent.Value]) { }
                     layers.RemoveAll(layer => !included.Contains(layer.Id));
@@ -214,6 +224,8 @@ public static class UiAssetExport
                     limitations, layers,
                 }, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
             validate?.Invoke();
+            // 等资源和清单全部写完，再让调用方看到最终目录。
+            // Publish the final directory only after all assets and the manifest have been written.
             Directory.Move(staging, output);
             return output;
         }

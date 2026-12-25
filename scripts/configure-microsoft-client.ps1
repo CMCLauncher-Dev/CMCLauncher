@@ -1,3 +1,4 @@
+# 将公开的 OAuth 客户端 ID 嵌入桌面应用。
 # The OAuth client ID is public and is embedded in the desktop application.
 param([Parameter(Mandatory = $true)][string]$OutputPath)
 

@@ -1,3 +1,4 @@
+# 从已验证的 Linux x64 发布目录生成 DEB、RPM、Arch 和 AppImage 包。
 """Build DEB, RPM, Arch and AppImage distributions from a verified linux-x64 publish."""
 
 import argparse

@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 验证资源缓存、模组图标延迟读取和自适应下载并发的行为。
+// Exercise asset caching, lazy mod icon loading and adaptive download concurrency.
+// ============================================================================
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -14,6 +20,8 @@ static class PerformanceRegressionTests
             CancellationToken ct
         )
         {
+            // 以请求次数验证缓存是否命中，避免依赖测试机器的网络速度。
+            // Count requests to detect cache hits independently of network speed.
             Interlocked.Increment(ref Calls);
             return Task.FromResult(
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) }

@@ -49,6 +49,13 @@ public sealed partial class MainWindow
 #endif
         if (link.Action == LauncherLinkAction.Focus)
             return;
+        // 将安装请求交给市场处理，避免把插件 ID 误当成游戏实例名。
+        // Dispatch installation to the market before resolving a game instance by name.
+        if (link.Action == LauncherLinkAction.InstallPlugin)
+        {
+            await InstallPluginLinkAsync(link.Target);
+            return;
+        }
         if (link.Action == LauncherLinkAction.Download)
         {
             var revision = generation + 1;

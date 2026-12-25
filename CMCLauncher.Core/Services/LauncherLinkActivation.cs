@@ -31,6 +31,26 @@ public sealed class LauncherLinkActivation : IDisposable
     private readonly CancellationTokenSource lifetime = new();
     /// <summary>有界链接通道，供 UI 消费 / Bounded link channel for the UI to consume.</summary>
     private readonly Channel<LauncherLink> links = Channel.CreateBounded<LauncherLink>(16);
+    // 安装入口节流：URI 不提供可信的网站来源，同一配置下所有插件 ID 共用
+    // 节流状态。基础冷却 3 秒；关闭窗口内每次被拒尝试都使该窗口按指数退避
+    // 从当下延伸（×2，至多 6 次移位，最长约 3 分钟），从而压制浏览器等外部
+    // 来源的高频自动触发；普通链接（启动/下载等）始终不受影响。
+    // Install entry throttling: activations have no trusted web origin, so all
+    // plugin IDs under a profile share the throttling state. The base cooldown
+    // is 3 seconds; each rejected attempt inside the closed window extends it
+    // exponentially from now (doubling, up to 6 shifts, ~3 minutes), suppressing
+    // high-frequency auto-triggers from browsers and other external sources.
+    // Normal links (launch/download etc.) are never affected.
+    private readonly object installGate = new();
+    /// <summary>基础冷却时长（毫秒）/ Base cooldown in milliseconds.</summary>
+    private const int InstallCooldownMs = 3000;
+    /// <summary>退避最大移位次数 / Maximum backoff shift count.</summary>
+    private const int MaxInstallBackoffShifts = 6;
+    private readonly int installCooldownMs;
+    private readonly int maxInstallBackoffShifts;
+    private bool installPending;
+    private long nextInstallAt;
+    private int installStrikes;
     /// <summary>命名管道名称 / Named pipe name.</summary>
     private readonly string pipeName;
     /// <summary>AI 代理控制权限检查函数 / AI agent control permission check function.</summary>
@@ -47,11 +67,26 @@ public sealed class LauncherLinkActivation : IDisposable
     public LauncherLinkActivation(string profile, bool allowLocalReplacement = false)
     {
         this.allowLocalReplacement = allowLocalReplacement;
+        installCooldownMs = InstallCooldownMs;
+        maxInstallBackoffShifts = MaxInstallBackoffShifts;
         pipeName = LauncherLinkClient.PipeName(profile);
         owner = new Mutex(false, pipeName, out var first);
         IsPrimary = first;
         if (first)
             _ = ListenAsync(lifetime.Token);
+    }
+
+    /// <summary>
+    /// 测试专用构造：允许用短冷却参数验证节流/退避行为，生产代码只走公开构造。
+    /// Test-only constructor: accepts short cooldown parameters to exercise the
+    /// throttle/backoff behavior; production code always uses the public one.
+    /// </summary>
+    internal LauncherLinkActivation(
+        string profile, bool allowLocalReplacement, int installCooldownMs, int maxInstallBackoffShifts)
+        : this(profile, allowLocalReplacement)
+    {
+        this.installCooldownMs = installCooldownMs;
+        this.maxInstallBackoffShifts = maxInstallBackoffShifts;
     }
 
     /// <summary>是否为主实例（首个启动的实例）/ Whether this is the primary (first-launched) instance.</summary>
@@ -93,14 +128,70 @@ public sealed class LauncherLinkActivation : IDisposable
     /// 解析并入队一条链接 URL。
     /// Parses and enqueues a link URL.
     /// </summary>
-    public bool Enqueue(string url) =>
-        LauncherLink.TryParse(url, out var link) && links.Writer.TryWrite(link!);
+    public bool Enqueue(string url)
+    {
+        if (!LauncherLink.TryParse(url, out var link))
+            return false;
+        if (link!.Action != LauncherLinkAction.InstallPlugin)
+            return links.Writer.TryWrite(link);
+
+        lock (installGate)
+        {
+            if (installPending || Environment.TickCount64 < nextInstallAt)
+            {
+                // 窗口关闭内的每次被拒尝试都把冷却从当下按 2^strikes 延伸，
+                // 高频重试者必须持续等待越来越长的被拒时间；达到最大移位后
+                // 窗口依然随每次重试从当下滑动，静默期过后自动恢复。
+                // Every rejected attempt inside a closed window re-arms it from
+                // now for 2^strikes the base period, so sustained retries must
+                // wait progressively longer; once the shift cap is reached the
+                // window still slides with every retry and recovers after rest.
+                if (installStrikes < maxInstallBackoffShifts)
+                    installStrikes++;
+                nextInstallAt = Environment.TickCount64 + ((long)installCooldownMs << installStrikes);
+                return false;
+            }
+            installPending = links.Writer.TryWrite(link);
+            return installPending;
+        }
+    }
 
     /// <summary>
     /// 异步枚举所有入队的链接。
     /// Asynchronously enumerates all enqueued links.
     /// </summary>
-    public IAsyncEnumerable<LauncherLink> ReadAllAsync() => links.Reader.ReadAllAsync(lifetime.Token);
+    public IAsyncEnumerable<LauncherLink> ReadAllAsync() => ReadLinksAsync(lifetime.Token);
+
+    private async IAsyncEnumerable<LauncherLink> ReadLinksAsync(
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+    {
+        await foreach (var link in links.Reader.ReadAllAsync(token).ConfigureAwait(false))
+        {
+            // 等待界面处理完确认框再开始冷却，避免安装请求在后台积压。
+            // Start the cooldown after the consumer finishes the prompt, even on early disposal.
+            try
+            {
+                yield return link;
+            }
+            finally
+            {
+                if (link.Action == LauncherLinkAction.InstallPlugin)
+                {
+                    lock (installGate)
+                    {
+                        // 消费完成后回到基础冷却并清零退避计数：
+                        // 用户已看到确认框又拒绝，说明提示重塑生效，无需继续惩罚。
+                        // After the consumer finishes the prompt, fall back to the base
+                        // cooldown and reset the backoff counters: the user actually saw
+                        // the confirmation, so the throttling has served its purpose.
+                        nextInstallAt = Environment.TickCount64 + installCooldownMs;
+                        installPending = false;
+                        installStrikes = 0;
+                    }
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// 将 URL 转发给主实例（仅非主实例可调用）。
