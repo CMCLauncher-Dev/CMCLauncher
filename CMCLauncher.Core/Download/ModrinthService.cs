@@ -1024,7 +1024,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         var cache = Store.SafePath(store.Library, "pack-cache/" + version.S("id") + ".mrpack");
         Status?.Invoke("下载整合包 · " + version.S("name"));
         await DownloadFile(file, cache, ct);
-        return await InstallPack(cache, ct, resolveName);
+        return await InstallPack(cache, ct, resolveName, await PackProjectIcon(project, ct));
     }
 
     // 清单统一为 Modrinth 格式处理；文件就绪后再把暂存目录移到实例目录。
@@ -1033,7 +1033,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
     public async Task<Instance> InstallPack(
         string file,
         CancellationToken ct,
-        Func<Instance, CancellationToken, Task>? resolveName = null
+        Func<Instance, CancellationToken, Task>? resolveName = null,
+        string? iconUrl = null
     )
     {
         var (manifest, contentPrefixes) = await Task.Run(
@@ -1085,12 +1086,144 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
                 }
                 throw;
             }
+            try
+            {
+                await TrySetPackIcon(instance, zip, manifest, iconUrl, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                TryDeletePackIcon(PackIconTarget(store, instance));
+                Status?.Invoke("整合包图标不可用 · " + ex.Message);
+            }
             return instance;
         }
         finally
         {
             if (Directory.Exists(stage))
                 Directory.Delete(stage, true);
+        }
+    }
+
+    // 从 Modrinth 项目接口读取整合包图标地址；不可用或查询失败时返回空字符串。
+    // Reads the modpack icon URL from the Modrinth project API; returns an
+    // empty string when unavailable or the lookup fails.
+    async Task<string> PackProjectIcon(string project, CancellationToken ct)
+    {
+        try
+        {
+            var data = await core.Json(
+                "https://api.modrinth.com/v2/project/" + Uri.EscapeDataString(project),
+                ct
+            );
+            return data.S("icon_url");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return "";
+        }
+    }
+
+    // 整合包图标保存在启动器自身目录，随实例配置持久化，与游戏目录无关。
+    // The modpack icon lives in the launcher's own directory, persists with
+    // the instance config, and is independent of the game directory.
+    static string PackIconTarget(Store store, Instance instance) =>
+        Store.SafePath(store.Root, "instance-icons/" + instance.Id + "-pack-icon.png");
+
+    static void TryDeletePackIcon(string target)
+    {
+        try
+        {
+            if (File.Exists(target))
+                File.Delete(target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    // 优先应用在线项目图标，其次提取 mrpack 清单声明的内嵌图标；
+    // 不满足 HTTPS 或不是常见图片格式时静默放弃，不影响安装本身。
+    // Prefers the online project icon, then extracts the embedded icon
+    // declared by the mrpack manifest; silently skips when the URL is not
+    // HTTPS or the bytes are not a common image format.
+    async Task TrySetPackIcon(
+        Instance instance,
+        ZipArchive zip,
+        JsonNode manifest,
+        string? iconUrl,
+        CancellationToken ct
+    )
+    {
+        if (
+            iconUrl is { Length: > 0 }
+            && Uri.TryCreate(iconUrl, UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && uri.UserInfo.Length == 0
+        )
+        {
+            var remote = PackIconTarget(store, instance);
+            Directory.CreateDirectory(Path.GetDirectoryName(remote)!);
+            var valid = false;
+            try
+            {
+                await core.Download(uri.AbsoluteUri, remote, null, "sha1", null, ct);
+                valid = LooksLikeImage(remote);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
+            if (valid)
+            {
+                instance.IconPath = remote;
+                return;
+            }
+            TryDeletePackIcon(remote);
+        }
+        var embedded = manifest.S("icon");
+        if (embedded.Length == 0)
+            return;
+        var entry = zip.Entries.FirstOrDefault(e =>
+            e.FullName.Equals(embedded, StringComparison.OrdinalIgnoreCase)
+            || e.FullName.EndsWith("/" + embedded, StringComparison.OrdinalIgnoreCase)
+        );
+        if (entry == null || entry.Length is < 4 or > 4 * 1024 * 1024)
+            return;
+        var target = PackIconTarget(store, instance);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        try
+        {
+            await using var source = entry.Open();
+            await using var output = File.Create(target);
+            await source.CopyToAsync(output, ct);
+        }
+        catch
+        {
+            TryDeletePackIcon(target);
+            throw;
+        }
+        if (LooksLikeImage(target))
+            instance.IconPath = target;
+        else
+            TryDeletePackIcon(target);
+    }
+
+    // 仅接受常见图片格式，且大小不超过 4 MB。
+    // Accepts only common image formats, at most 4 MB.
+    static bool LooksLikeImage(string path)
+    {
+        try
+        {
+            if (new FileInfo(path).Length is < 4 or > 4 * 1024 * 1024)
+                return false;
+            using var stream = File.OpenRead(path);
+            var magic = new byte[4];
+            if (stream.Read(magic, 0, magic.Length) < magic.Length)
+                return false;
+            var png = magic[0] == 0x89 && magic[1] == 0x50 && magic[2] == 0x4E && magic[3] == 0x47;
+            var jpeg = magic[0] == 0xFF && magic[1] == 0xD8 && magic[2] == 0xFF;
+            var gif = magic[0] == (byte)'G' && magic[1] == (byte)'I' && magic[2] == (byte)'F' && magic[3] == (byte)'8';
+            var ico = magic[0] == 0x00 && magic[1] == 0x00 && magic[2] == 0x01 && magic[3] == 0x00;
+            return png || jpeg || gif || ico;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

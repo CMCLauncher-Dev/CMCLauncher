@@ -540,6 +540,8 @@ public sealed class CurseForgeCommunityService : IDisposable
         Func<Instance, CancellationToken, Task>? resolveName
     )
     {
+        var metadata = await Project(Number(project), ct);
+        var icon = metadata["logo"].S("thumbnailUrl");
         var stage = Store.SafePath(store.Library, "curseforge-stage/" + Guid.NewGuid());
         Directory.CreateDirectory(stage);
         try
@@ -549,7 +551,7 @@ public sealed class CurseForgeCommunityService : IDisposable
             if (!target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("CurseForge modpacks must be ZIP files.");
             await DownloadFile(Number(project), Number(version), target, ct);
-            return await packs.InstallPack(target, ct, resolveName);
+            return await packs.InstallPack(target, ct, resolveName, icon);
         }
         finally
         {
