@@ -2,18 +2,16 @@ namespace CMCLauncher;
 
 /// <summary>
 /// 种子地图上的一个世界坐标点（X/Z 方块坐标）。
-/// </summary>
-/// <summary>
+///
 /// A world coordinate point on the seed map (X/Z block coordinates).
 /// </summary>
 public readonly record struct SeedMapPoint(int X, int Z);
 
 /// <summary>
-/// 种子地图上预测出的一个结构位置：世界坐标 + 结构类型索引（对应 SeedMap.StructureNames）。
-/// </summary>
-/// <summary>
+/// 种子地图上预测出的一个结构位置：世界坐标和种子地图插件使用的结构类型索引。
+///
 /// A predicted structure location on the seed map: world coordinates plus
-/// a structure type index (corresponding to SeedMap.StructureNames).
+/// the structure type index used by the seed map plugin.
 /// </summary>
 public readonly record struct SeedMapStructure(int X, int Z, int Type);
 
@@ -30,8 +28,7 @@ public interface ISeedMapNative
     /// 像素写入 <paramref name="pixels"/>（BGRA），生物群系 ID 写入 <paramref name="biomes"/>，
     /// 结构位置写入 <paramref name="positions"/>（最多 <paramref name="capacity"/> 个）。
     /// 返回写入的结构数量；负数表示生成失败。
-    /// </summary>
-    /// <summary>
+    ///
     /// Renders chunk biomes and structure locations for the given
     /// seed/version/dimension. Pixels are written to <paramref name="pixels"/>
     /// (BGRA), biome IDs to <paramref name="biomes"/>, and structure
@@ -55,7 +52,9 @@ public interface ISeedMapNative
         int capacity
     );
 
-    /// <summary>返回指定版本下生物群系 ID 的显示名称。</summary>
-    /// <summary>Returns the display name of a biome ID for the given version.</summary>
+    /// <summary>
+    /// 返回指定版本下生物群系 ID 的显示名称。
+    /// Returns the display name of a biome ID for the given version.
+    /// </summary>
     string BiomeName(int version, int biome);
 }

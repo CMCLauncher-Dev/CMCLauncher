@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：任务管理部分，管理后台任务与工作项的调度与展示。
 //
-// Main  window  (partial):  the  task  management  part,  managing  the 
+// Main  window  (partial):  the  task  management  part,  managing  the
 // scheduling  and  display  of  background  tasks  and  work  items.
 // ============================================================================
 

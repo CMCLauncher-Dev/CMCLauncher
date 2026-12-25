@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // Windows  测试入口程序：Windows  平台测试套件的入口与模拟  HTTP  处理器。
 //
-// Windows  test  entry  point  program:  the  entry  point  and  mock  HTTP 
+// Windows  test  entry  point  program:  the  entry  point  and  mock  HTTP
 // handler  for  the  Windows  platform  test  suite.
 // ============================================================================
 

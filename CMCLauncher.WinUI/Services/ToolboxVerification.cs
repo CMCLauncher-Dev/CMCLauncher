@@ -88,6 +88,8 @@ public sealed partial class MainWindow
         }
         await RenderAsync();
         var canOptimize = LauncherPlatform.Current.SupportsMemoryOptimization && HasTool("memory");
+        // 内存优化使用独立操作栏，开发者工具在开发者模式下显示于“更多”菜单，陶瓦联机始终内置。
+        // Memory optimization has its own row. Developer mode adds the developer tool to More. Terracotta is built in.
         var tools = Market.Tools.Select(plugin => plugin.Manifest.ApiVersion == "0.2"
             ? ToolRoute(ToolId(plugin.Manifest.Id)!) : "plugin:" + plugin.Manifest.Id)
             .Where(route => route is not ("memory" or "developer-ui")).Append("terracotta").ToArray();

@@ -1,10 +1,10 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：反馈部分，提供任务反馈（Toast）与删除确认弹层（PopConfirm）等交互。
 //
-// Main  window  (partial):  the  feedback  part,  providing  interactions 
-// such  as  task  feedback  (Toast)  and  delete  confirmation  popups 
+// Main  window  (partial):  the  feedback  part,  providing  interactions
+// such  as  task  feedback  (Toast)  and  delete  confirmation  popups
 // (PopConfirm).
 // ============================================================================
 

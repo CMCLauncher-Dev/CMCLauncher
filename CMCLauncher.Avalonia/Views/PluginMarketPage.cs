@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：插件市场页面部分，用于浏览与安装插件。
 //
-// Main  window  (partial):  the  plugin  market  page,  for  browsing  and 
+// Main  window  (partial):  the  plugin  market  page,  for  browsing  and
 // installing  plugins.
 // ============================================================================
 
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         return await Confirm(title, message);
     }
 
-    
+
     private Button CreateMarketButton()
     {
         var button = MarketButton("Market", () => ToggleMarket());
@@ -147,7 +147,7 @@ public sealed partial class MainWindow
         outside.PointerPressed += (_, e) => { e.Handled = true; CloseMarket(true); };
         overlay.Children.Add(outside);
         var content = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        
+
         var top = new StackPanel { Spacing = 12 };
         var heading = new Grid { ColumnSpacing = 8 };
         heading.ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto");

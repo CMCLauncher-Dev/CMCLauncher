@@ -3,7 +3,7 @@
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：验证基础设施部分，提供  UI  自动化验证的公共支撑逻辑。
 //
-// Main  window  (partial):  the  verification  infrastructure  part, 
+// Main  window  (partial):  the  verification  infrastructure  part,
 // providing  common  supporting  logic  for  automated  UI  verification.
 // ============================================================================
 

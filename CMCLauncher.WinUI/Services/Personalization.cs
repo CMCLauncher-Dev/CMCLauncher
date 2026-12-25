@@ -1,10 +1,10 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：个性化设置部分，提供透明度、强调色、窗口合成等个性化能力及相关类型。
 //
-// Main  window  (partial):  the  personalization  part,  providing 
-// personalization  capabilities  such  as  transparency,  accent  color,  and 
+// Main  window  (partial):  the  personalization  part,  providing
+// personalization  capabilities  such  as  transparency,  accent  color,  and
 // window  composition,  plus  related  types.
 // ============================================================================
 

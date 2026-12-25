@@ -1,10 +1,10 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
-// 插件  API  核心接口：定义  IPlugin、IPluginPageFactory、IPluginPage  与  IPluginHost 
+// 插件  API  核心接口：定义  IPlugin、IPluginPageFactory、IPluginPage  与  IPluginHost
 // 等插件基础契约。
 //
-// Core  plugin  API  interfaces:  defines  the  basic  plugin  contracts  such 
+// Core  plugin  API  interfaces:  defines  the  basic  plugin  contracts  such
 // as  IPlugin,  IPluginPageFactory,  IPluginPage,  and  IPluginHost.
 // ============================================================================
 
