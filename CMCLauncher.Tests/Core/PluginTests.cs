@@ -42,6 +42,7 @@ internal static class PluginTests
         var index = PluginRegistry.LegacyIndex;
         var portable = new PluginStore(root, http, environment, index, Path.Combine(root, "runtime"));
         Check(portable.InstallationRoot == Path.Combine(root, "runtime", "plugins") &&
+            !Directory.EnumerateFileSystemEntries(portable.InstallationRoot).Any() &&
             portable.DataDirectory("fixture") == Path.Combine(root, "PluginData", "fixture"),
             "Plugin installation follows the executable while user data follows the profile");
         var store = new PluginStore(root, http, environment, index);
@@ -211,7 +212,60 @@ internal static class PluginTests
         var corrupt = new PluginStore(root, http, environment);
         Check(corrupt.ReadError is not null && corrupt.Installed.Count == 0, "Corrupt plugin installation record fails closed");
 
-        var direct = new PluginStore(Path.Combine(root, "direct"), http, environment);
+        // 即使测试目录可写，Linux 发行包也不能在共享目录里创建插件、缓存或索引。
+        // Linux packages must leave the shared directory untouched even when the test runner can write there.
+        var linux = environment with { Platform = "linux" };
+        var linuxPayload = Bundle(manifest with { EntryPoints = [entry with { Platforms = ["linux"] }] });
+        var linuxPackage = Package(linuxPayload) with { Platforms = ["linux"], Url = new Uri("https://example.test/linux.zip") };
+        handler.Payload[linuxPackage.Url] = linuxPayload;
+        var linuxRelease = release with { Packages = [linuxPackage] };
+        foreach (var distribution in new[] { "package", "appimage" })
+        {
+            var program = Directory.CreateDirectory(Path.Combine(root, distribution, "app")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(program, "cmclauncher-distribution"), distribution, ct);
+            var profile = Path.Combine(root, distribution, "profile");
+            var packaged = new PluginStore(profile, http, linux, index, program);
+            await packaged.InstallAsync(detail with { Versions = [linuxRelease] }, linuxRelease, null, ct);
+            var reopened = new PluginStore(profile, http, linux, index, program);
+            var otherUser = new PluginStore(Path.Combine(root, distribution, "other"), http, linux, index, program);
+            Check(reopened.InstallationRoot == Path.Combine(profile, "plugins") &&
+                File.Exists(Path.Combine(reopened.InstallDirectory(reopened.Installed.Single()), entry.Assembly)) &&
+                otherUser.Installed.Count == 0 && !Directory.Exists(Path.Combine(program, "plugins")),
+                $"Linux {distribution} installs and reopens plugins per user without writing to the application directory");
+        }
+
+        // Linux 普通用户还需覆盖目录存在但不可写的情况，结束后恢复测试目录权限。
+        // Exercise an existing read-only directory as an unprivileged Linux user and restore its mode afterward.
+        if (OperatingSystem.IsLinux() && Environment.UserName != "root")
+        {
+            var program = Path.Combine(root, "readonly-app");
+            var directory = Directory.CreateDirectory(Path.Combine(program, "plugins")).FullName;
+            var mode = File.GetUnixFileMode(directory);
+            try
+            {
+                File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                var profile = Path.Combine(root, "readonly-profile");
+                var readOnly = new PluginStore(profile, http, linux, index, program);
+                await readOnly.InstallAsync(detail with { Versions = [linuxRelease] }, linuxRelease, null, ct);
+                Check(readOnly.InstallationRoot == Path.Combine(profile, "plugins") &&
+                    File.Exists(Path.Combine(profile, "plugins", "index.json")) &&
+                    !Directory.EnumerateFileSystemEntries(directory).Any(),
+                    "Linux installs to the profile when an existing portable plugin directory is read-only");
+            }
+            finally
+            {
+                File.SetUnixFileMode(directory, mode);
+            }
+        }
+
+        // 用同名文件阻止创建目录，在管理员和普通用户下都能稳定覆盖回退路径。
+        // Block directory creation with a file so fallback is exercised even by elevated test runners.
+        var blockedProgram = Directory.CreateDirectory(Path.Combine(root, "blocked")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(blockedProgram, "plugins"), "keep", ct);
+        var direct = new PluginStore(Path.Combine(root, "direct"), http, environment, programDirectory: blockedProgram);
+        Check(direct.InstallationRoot == Path.Combine(root, "direct", "plugins") &&
+            File.ReadAllText(Path.Combine(blockedProgram, "plugins")) == "keep",
+            "An unavailable portable plugin directory falls back to the profile without replacing files");
         var revision = new string('a', 40);
         var pinned = new Uri(PluginRegistry.OfficialIndex.AbsoluteUri.Replace("/main/", $"/{revision}/"));
         var directDll = await File.ReadAllBytesAsync(assembly);
@@ -354,7 +408,7 @@ internal static class PluginTests
             "Rollback restores the previous version and its config");
         var toolbox = new PluginMarket<object>(direct, _ => throw new InvalidOperationException("Toolbox enumeration must not load plugins"));
         Check(toolbox.Tools.Single().Manifest.Id == "fixture", "Installed direct preview appears in the toolbox on the stable market channel");
-        var reopenedStore = new PluginStore(Path.Combine(root, "direct"), http, environment);
+        var reopenedStore = new PluginStore(Path.Combine(root, "direct"), http, environment, programDirectory: blockedProgram);
         var reopenedToolbox = new PluginMarket<object>(reopenedStore, _ => throw new InvalidOperationException("Toolbox enumeration must not load plugins"));
         Check(reopenedToolbox.Tools.Single().Manifest.Id == "fixture", "Installed direct preview appears in the toolbox after restart");
         await reopenedToolbox.SetEnabledAsync(reopenedStore.Installed.Single(), false, ct);

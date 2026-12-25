@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 桌面更新安装器：处理启动器桌面版本的更新下载与安装流程。
 //
-// Desktop  update  installer:  handles  the  update  download  and 
+// Desktop  update  installer:  handles  the  update  download  and
 // installation  flow  for  the  launcher  desktop  version.
 // ============================================================================
 
@@ -19,8 +19,12 @@ public static class DesktopUpdateInstaller
     public const string WorkerSwitch = "--apply-desktop-update";
 
     // 是否由发布包管理（存在 cmclauncher-distribution 标记文件，或运行在 AppImage 中）。
-    public static bool PackageManaged =>
-        File.Exists(Path.Combine(AppContext.BaseDirectory, "cmclauncher-distribution"))
+    public static bool PackageManaged => IsPackageManaged(AppContext.BaseDirectory);
+
+    // 更新和插件安装共用发行包标记，避免向系统目录或 AppImage 挂载点写入。
+    // Updates and plugins share the distribution marker to avoid writing to system paths or AppImage mounts.
+    internal static bool IsPackageManaged(string programDirectory) =>
+        File.Exists(Path.Combine(programDirectory, "cmclauncher-distribution"))
         || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("APPIMAGE"));
 
     // 桌面版主程序可执行文件名（Windows 带 .exe 后缀）。
