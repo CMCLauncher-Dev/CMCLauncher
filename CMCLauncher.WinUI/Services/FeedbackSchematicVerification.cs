@@ -393,11 +393,18 @@ public sealed partial class MainWindow
                 "DEBUG switch and log actions share one horizontal toolbar"
             );
             await Capture(Path.Combine(directory, "runtime-logs-toolbar.png"));
-            // 关闭 DEBUG 后不再产生新的诊断事件
-            var before = logs.Count;
-            RuntimeLog.Debug("hidden debug fixture");
+            // 后台仍可写入普通日志，只检查本次诊断消息是否被过滤。
+            // Background logging continues, so check that this specific debug message is filtered.
+            const string hiddenMessage = "hidden debug fixture";
+            RuntimeLog.Debug(hiddenMessage);
             await Task.Delay(250);
-            check(logs.Count == before, "disabling DEBUG stops new diagnostic events");
+            check(
+                !store.Config.Settings.DebugLogging
+                    && !RuntimeLog.DebugEnabled
+                    && !logs.Any(line => line.Contains(hiddenMessage))
+                    && !logView.Text.Contains(hiddenMessage),
+                "disabling DEBUG stops new diagnostic events"
+            );
             // 日志洪泛测试：5 万条崩溃日志不应撑爆 UI 队列
             await Task.Run(() =>
             {

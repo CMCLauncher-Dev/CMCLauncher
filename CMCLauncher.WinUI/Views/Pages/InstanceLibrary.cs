@@ -561,14 +561,7 @@ public sealed partial class MainWindow
                         lightTheme ? ThemeTokens.LightAccent : ThemeTokens.DarkAccent
                     );
                 ToolTipService.SetToolTip(card, store.GameDirectory(instance));
-                card.Tapped += async (_, _) =>
-                {
-                    if (page != "instances")
-                        return;
-                    await SelectInstance(instance);
-                    page = "home";
-                    Render();
-                };
+                card.Tapped += async (_, _) => await SelectInstanceFromCard(instance);
                 if (tileMode && tileGrid != null)
                 {
                     card.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -586,6 +579,17 @@ public sealed partial class MainWindow
             if (tileMode && tileGrid != null)
                 PageBody.Children.Add(tileGrid);
         }
+    }
+
+    // 卡片点击与界面验证共用选择和返回主页的逻辑。
+    // Card taps and UI verification share the selection and home navigation path.
+    async Task SelectInstanceFromCard(Instance instance)
+    {
+        if (page != "instances")
+            return;
+        await SelectInstance(instance);
+        page = "home";
+        Render();
     }
 
     string? DeletableInstanceDirectory(Instance instance) =>

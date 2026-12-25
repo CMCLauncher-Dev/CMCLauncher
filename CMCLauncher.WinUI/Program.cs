@@ -354,6 +354,11 @@ public sealed partial class CMCApp : Application
         await DrainVerificationQueue();
         window.Content = null;
         await DrainVerificationQueue();
+        // 全量验证反复替换页面，在 UI 调度器仍可用时释放已卸载页面的原生引用。
+        // Release detached pages while the UI dispatcher can still process native cleanup.
+        GC.Collect();
+        await Task.Run(GC.WaitForPendingFinalizers);
+        await DrainVerificationQueue();
         window.Close();
 
         Task DrainVerificationQueue()

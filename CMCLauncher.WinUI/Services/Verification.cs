@@ -532,6 +532,12 @@ public sealed partial class MainWindow
             Program.LoadedMuiLanguages.Count > 0,
             "WinUI language resources staged from languages folder"
         );
+        // 前面的页面测试可能改变导航状态，先恢复主页并收起分组。
+        // Earlier checks can change navigation. Start with Home selected and groups collapsed.
+        page = "home";
+        expandedGroups.Clear();
+        SyncNavigation();
+        await Task.Delay(300);
         var navRoots = NavigationMenu.Children.OfType<Button>().ToArray();
         Check(
             navRoots
@@ -554,7 +560,7 @@ public sealed partial class MainWindow
             navigationSubmenus["downloads"]
                 .Children.OfType<Button>()
                 .Select(button => ((Grid)button.Content).Children.OfType<TextBlock>().Single().Text)
-                .SequenceEqual(new[] { "原版游戏", "Mod", "整合包", "数据包", "资源包", "光影包" })
+                .SequenceEqual(new[] { "原版游戏", "Mod", "整合包", "数据包", "资源包", "光影包", "地图", "投影/蓝图" })
                 && navigationSubmenus["downloads"]
                     .Children.OfType<TextBlock>()
                     .Any(t => t.Text == "社区资源" && t.Opacity == 1),
@@ -653,9 +659,13 @@ public sealed partial class MainWindow
             LauncherCore.LoaderBuildPrefix("1.20.1", "forge") == "1.20.1-",
             "Forge build prefix includes Minecraft version"
         );
+        // 这三种界面语言没有对应的 WinUI 原生资源，使用随包提供的英文回退资源。
+        // These UI locales have no native WinUI pack and use the bundled English fallback.
+        var languageRoot = Path.Combine(AppContext.BaseDirectory, "languages");
         Check(
-            Directory
-                .GetDirectories(Path.Combine(AppContext.BaseDirectory, "languages"))
+            Directory.EnumerateFiles(Path.Combine(languageRoot, "en-US"), "*.mui").Any()
+            && Directory
+                .GetDirectories(languageRoot)
                 .Select(path => Path.GetFileName(path).ToLowerInvariant())
                 .OrderBy(name => name)
                 .SequenceEqual(
@@ -670,9 +680,10 @@ public sealed partial class MainWindow
                                 .Replace('_', '-')
                                 .ToLowerInvariant()
                         )
+                        .Where(name => name is not ("en-bs" or "lo-ls" or "zh-wy"))
                         .OrderBy(name => name)
                 ),
-            "WinUI resources match the bundled launcher interface languages"
+            "WinUI resources cover supported native locales and include the English fallback"
         );
         Check(
             !File.Exists(Path.ChangeExtension(Environment.ProcessPath, ".pdb")),
@@ -820,9 +831,22 @@ public sealed partial class MainWindow
                 ((FrameworkElement)Content).UpdateLayout();
                 await Task.Delay(150);
                 var buttons = taskButtons.ToArray();
+                // 折叠的批量操作栏不参与布局，其子按钮没有可验证的尺寸。
+                // Buttons in a collapsed bulk action bar have no layout size to verify.
+                static bool ParticipatesInLayout(Button button)
+                {
+                    for (DependencyObject? node = button; node != null; node = VisualTreeHelper.GetParent(node))
+                        if (node is UIElement { Visibility: Visibility.Collapsed })
+                            return false;
+                    return button.IsLoaded;
+                }
+                var undersized = buttons.Where(ParticipatesInLayout)
+                    .Where(b => b.ActualWidth < b.MinWidth || b.ActualHeight < 28)
+                    .Select(b => $"{b.Content} ({b.ActualWidth}×{b.ActualHeight})")
+                    .ToArray();
                 Check(
-                    buttons.All(b => b.ActualWidth >= b.MinWidth && b.ActualHeight >= 28),
-                    theme + " " + name + " button dimensions"
+                    undersized.Length == 0,
+                    theme + " " + name + " button dimensions " + string.Join(", ", undersized)
                 );
                 Check(
                     buttons.All(b => b.Foreground != null),
@@ -1166,7 +1190,9 @@ public sealed partial class MainWindow
             directDestination?.Instance == instance && destinationPrompts == 0,
             "compatible Mod installs to home instance without prompting"
         );
-        var vanillaHome = store.Config.Instances.Single(i => i.Loader == "vanilla");
+        // 其他测试也会创建原版实例，按名称和加载器定位安装测试的实例。
+        // Other checks also create vanilla instances. Identify the install fixture by name and loader.
+        var vanillaHome = store.Config.Instances.Single(i => i.Name == "测试 vanilla" && i.Loader == "vanilla");
         selected = vanillaHome;
         var alternateDestination = await ResolveInstallDestination("mod", modVersion);
         Check(
@@ -1337,9 +1363,13 @@ public sealed partial class MainWindow
         var introduction = Descendants(PageBody)
             .OfType<Expander>()
             .Single(e => e.Header?.ToString() == "项目介绍");
+        // 切换语言后，展开器的内容可能要到后续布局帧才进入可视树。
+        // After a language switch, the expander content may enter the visual tree on a later frame.
+        bool HasHeading() => Descendants(introduction).OfType<TextBlock>().Any(t => t.FontSize == 23);
+        for (var attempt = 0; attempt < 40 && !HasHeading(); attempt++)
+            await Task.Delay(50);
         Check(
-            introduction.IsExpanded
-                && Descendants(introduction).OfType<TextBlock>().Any(t => t.FontSize == 23),
+            introduction.IsExpanded && HasHeading(),
             "Markdown headings rendered as native formatted text"
         );
         var markdownContent = RenderMarkdown(
@@ -1437,12 +1467,14 @@ public sealed partial class MainWindow
         );
         page = "instances";
         await RenderAsync();
+        // 实例列表是一级导航页，只有下级版本设置页显示返回箭头。
+        // Instances is a root page. Its version settings child shows the back arrow.
         Check(
-            PageBackButton.Visibility == Visibility.Visible
+            PageBackButton.Visibility == Visibility.Collapsed
                 && !Descendants(PageBody)
                     .OfType<Button>()
                     .Any(b => b.Content?.ToString() == "← 返回主页"),
-            "version library uses shared header back arrow without duplicate control"
+            "top-level instance library has no back control"
         );
         await Capture(Path.Combine(directory, "version-selection.png"));
         page = "version-settings";
@@ -1453,10 +1485,12 @@ public sealed partial class MainWindow
             .OfType<Button>()
             .Select(b => b.Content?.ToString())
             .ToArray();
+        Check(PageBackButton.Visibility == Visibility.Visible, "version settings shows the shared back arrow");
         Check(
             versionTabs.Contains("存档")
                 && Array.IndexOf(versionTabs, "存档") < Array.IndexOf(versionTabs, "Mods")
-                && Descendants(PageBody).OfType<Button>().Any(b => b.Content?.ToString() == "停用")
+                && Descendants(PageBody).OfType<Button>().Any(b =>
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b) == Ui("Disable"))
                 && versionTabs.Contains("资源包"),
             "world management has a separate tab before Mods"
         );
@@ -2020,7 +2054,7 @@ public sealed partial class MainWindow
             FindNamedCancelButton().Visibility == Visibility.Collapsed,
             "idle cancel control stays hidden"
         );
-        selected = store.Config.Instances.Single(i => i.Loader == "vanilla");
+        selected = store.Config.Instances.Single(i => i.Id == vanillaHome.Id);
         page = "download-mod";
         await RenderAsync();
         var modSearch = Descendants(PageBody)
@@ -2159,10 +2193,13 @@ public sealed partial class MainWindow
             "download concurrency defaults to 8 and is bounded to 1-256"
         );
         downloadThreads.Value = 32;
-        await Task.Delay(200);
+        // 保存是异步的，等待磁盘配置更新，不触发额外保存。
+        // Wait for the asynchronous disk write without forcing another save.
+        for (var attempt = 0; attempt < 20 && new Store(store.Root).Config.Settings.DownloadThreads != 32; attempt++)
+            await Task.Delay(50);
         Check(
             new Store(store.Root).Config.Settings.DownloadThreads == 32,
-            "download concurrency persists immediately"
+            "download concurrency persists without an explicit save"
         );
         downloadThreads.Value = 8;
         await Task.Delay(150);
@@ -2257,22 +2294,32 @@ public sealed partial class MainWindow
             .Value = 18;
         presetPicker.SelectedIndex = ColorPresetIndex("native");
         await Task.Delay(200);
+        // 配色切换只改变颜色，保留字体和缩放。
+        // Palette changes preserve typography and scaling.
+        var nativeSettings = new Store(store.Root).Config.Settings;
         Check(
-            new Store(store.Root).Config.Settings.ColorPreset == "native"
-                && fontPicker.SelectedItem?.ToString() == "Segoe UI Variable Text",
+            nativeSettings.ColorPreset == "native"
+                && Descendants(PageBody).Contains(fontPicker)
+                && fontPicker.SelectedItem?.ToString() == "Segoe UI",
             "native color preset persists without rebuilding settings inputs"
         );
         Check(
-            new Store(store.Root).Config.Settings.UiScale == 1
-                && new Store(store.Root).Config.Settings.UiButtonScale == 1
-                && new Store(store.Root).Config.Settings.UiMenuScale == 1
-                && new Store(store.Root).Config.Settings.UiFontSize == 14
+            nativeSettings.UiScale == 1.25
+                && nativeSettings.UiButtonScale == 1.15
+                && nativeSettings.UiMenuScale == 1.2
+                && nativeSettings.UiFontFamily == "Segoe UI"
+                && nativeSettings.UiFontSize == 18
                 && Descendants(PageBody)
                     .OfType<NumberBox>()
                     .Single(c => c.Header?.ToString() == "控件大小 / %")
-                    .Value == 100,
-            "native preset restores default font, menu and button scaling"
+                    .Value == 125,
+            "native palette preserves font, menu and button scaling"
         );
+        fontPicker.SelectedItem = DefaultFontFamily;
+        foreach (var header in new[] { "控件大小 / %", "按钮大小 / %", "菜单大小 / %", "字体大小" })
+            Descendants(PageBody).OfType<NumberBox>().Single(c => c.Header?.ToString() == header)
+                .Value = header == "字体大小" ? 14 : 100;
+        await Task.Delay(250);
         foreach (var appearance in new[] { 1, 0 })
         {
             themePicker.SelectedIndex = appearance;
@@ -2349,7 +2396,7 @@ public sealed partial class MainWindow
                 && store.Config.Settings.UiMenuScale == 1
                 && store.Config.Settings.UiFontFamily == DefaultFontFamily
                 && WindowBackground.Color == RawColor("#F6F8F7"),
-            "fresh green preset restores default appearance and ignores custom colors"
+            "fresh green palette preserves default sizing and ignores custom colors"
         );
         presetPicker.SelectedIndex = ColorPresetIndex("custom");
         await Task.Delay(100);
@@ -2632,7 +2679,7 @@ public sealed partial class MainWindow
             NavigationMenu
                 .Children.OfType<Button>()
                 .Select(button => ((Grid)button.Content).Children.OfType<TextBlock>().Single().Text)
-                .SequenceEqual(new[] { "Home", "Downloads", "Settings", "More" })
+                .SequenceEqual(new[] { "Home", "Instances", "Downloads", "Settings", "More" })
                 && TaskManagerLabel.Text == "Tasks"
                 && TaskDrawerTitle.Text == "Tasks in progress",
             "English navigation and task drawer labels update immediately"
@@ -2707,17 +2754,29 @@ public sealed partial class MainWindow
             "Java management flags Java4Shell affected releases"
         );
         Check(
-            new[] { "导入 Java", "扫描 Java", "扫描文件夹", "下载 Java", "从列表移除" }.All(label =>
-                taskButtons.Any(b => b.Content?.ToString() == label)
+            new[] { "导入 Java", "扫描 Java", "扫描文件夹", "下载 Java" }.All(label =>
+                Descendants(PageBody).OfType<Button>().Any(b => b.Content?.ToString() == label)
             ),
-            "Java management provides import scan download and removal"
+            "Java management provides import, scan and download"
         );
-        var removeJava = taskButtons.Single(b => b.Content?.ToString() == "从列表移除");
-        (
-            (IInvokeProvider)
-                new ButtonAutomationPeer(removeJava).GetPattern(PatternInterface.Invoke)
-        ).Invoke();
-        await Task.Delay(300);
+        // 通过无障碍名称找到图标按钮，只确认移除测试登记的请求。
+        // Locate the icon by its accessible name and confirm only the fixture removal.
+        var removeJava = Descendants(PageBody).OfType<Button>().Single(b =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b) == Ui("Remove from list"));
+        var previousConfirmation = popconfirmOverride;
+        var confirmedRemoval = false;
+        try
+        {
+            popconfirmOverride = request => Task.FromResult(confirmedRemoval =
+                request.Anchor == removeJava && request.Title == Ui("Remove Java entry?"));
+            ((IInvokeProvider)new ButtonAutomationPeer(removeJava).GetPattern(PatternInterface.Invoke)).Invoke();
+            await Task.Delay(300);
+        }
+        finally
+        {
+            popconfirmOverride = previousConfirmation;
+        }
+        Check(confirmedRemoval, "Java entry removal requires confirmation");
         Check(
             File.Exists(javaFixturePath)
                 && !new Store(store.Root).Config.Settings.JavaInstallations.Any(),
@@ -2823,21 +2882,22 @@ public sealed partial class MainWindow
         );
         await store.Save();
         await ForgetAccount(verified);
+        // 删除微软账号后，仅在当前外置账号仍可用时保留选择。
+        // Preserve the selected external account only where it remains eligible.
         Check(
             !store.Config.Accounts.Any(a => a.Key == verified.Key)
-                && store.Config.SelectedAccount == null,
-            "removing the last verified account clears the selected account"
+                && store.Config.Accounts.Contains(externalAccount)
+                && store.Config.SelectedAccount == (MicrosoftAuth.IsMainlandMachine ? externalAccount.Key : null),
+            "removing the last verified account preserves only an eligible external selection"
         );
         await RenderAsync();
         Check(
-            (
-                Descendants(PageBody)
+            Descendants(PageBody)
                     .OfType<ContentControl>()
                     .Single(e => e.Tag?.ToString() == "external-account-form")
-                    .IsEnabled == false
-                && !MicrosoftAuth.CanUseAccount(store.Config.Accounts, externalAccount)
-            ) == !MicrosoftAuth.IsMainlandMachine,
-            "removing the last verified Microsoft account locks external sign-in and selection"
+                    .IsEnabled == MicrosoftAuth.IsMainlandMachine
+                && MicrosoftAuth.CanUseAccount(store.Config.Accounts, externalAccount) == MicrosoftAuth.IsMainlandMachine,
+            "external sign-in and selection both follow regional eligibility after removal"
         );
         Check(
             Descendants(PageBody).OfType<Button>().Any(b => b.Content?.ToString() == "添加离线身份")
@@ -2928,18 +2988,23 @@ public sealed partial class MainWindow
         page = "instances";
         instanceFilter = "全部实例";
         instanceQuery = "";
+        instanceDirectoryFilter = "";
+        instanceSort = 0;
         await RenderAsync();
+        // 自动扫描可能发现额外实例，列表和平铺都应覆盖全部未隐藏实例。
+        // Auto-discovery can add instances. Both layouts must show every non-hidden instance.
+        var visibleInstances = store.Config.Instances.Count(i => !i.HiddenFromInstanceList);
         Check(
             new[] { "原版", "Fabric", "Forge", "NeoForge", "Quilt" }.All(category =>
                 Descendants(PageBody)
                     .OfType<TextBlock>()
-                    .Any(t => t.Text.StartsWith(category + "  ·"))
+                    .Any(t => t.Text.StartsWith(category + " · "))
             ),
             "instances grouped by loader category"
         );
         Check(
             Descendants(PageBody).OfType<Border>().Count(b => b.Tag?.ToString() == "instance-card")
-                == 5,
+                == visibleInstances,
             "instances use compact grouped cards"
         );
         var vanillaCard = Descendants(PageBody)
@@ -2969,7 +3034,7 @@ public sealed partial class MainWindow
             new Store(store.Root).Config.Settings.InstanceView == "tile"
                 && Descendants(PageBody)
                     .OfType<Border>()
-                    .Count(b => b.Tag?.ToString() == "instance-card") == 5,
+                    .Count(b => b.Tag?.ToString() == "instance-card") == visibleInstances,
             "version grid layout persists and renders all instances"
         );
         layoutPicker = Descendants(PageBody)
@@ -2992,10 +3057,8 @@ public sealed partial class MainWindow
         ).Invoke();
         await Task.Delay(180);
         Check(
-            Descendants(PageBody)
-                .OfType<Button>()
-                .Where(b => b.Content?.ToString() is "启动" or "Mods" or "目录")
-                .All(b => b.ActualHeight <= 36),
+            Descendants(PageBody).OfType<Button>().Count(b =>
+                b.Tag?.ToString() == "instance-launch" && b.ActualHeight is > 0 and <= 36) == visibleInstances,
             "instance card actions use compact button sizing"
         );
         var instanceFilterControl = Descendants(PageBody)
@@ -3025,23 +3088,17 @@ public sealed partial class MainWindow
         Check(
             Descendants(PageBody).OfType<FontIcon>().Any()
                 && Descendants(PageBody)
-                    .OfType<TextBlock>()
-                    .Any(t => t.Text == ".minecraft 文件夹"),
+                    .OfType<ComboBox>()
+                    .Any(c => c.Items.Contains(Ui("All directories"))),
             "version selection shows icons and Minecraft folder controls"
         );
         await Capture(Path.Combine(directory, "version-selection.png"));
-        var selectInstance = Descendants(PageBody)
-            .OfType<Button>()
-            .First(b => b.Content?.ToString() == "选择");
-        (
-            (IInvokeProvider)
-                new ButtonAutomationPeer(selectInstance).GetPattern(PatternInterface.Invoke)
-        ).Invoke();
+        await SelectInstanceFromCard(vanillaHome);
         await WaitForPageNavigation();
         await Task.Delay(60);
         Check(
             page == "home"
-                && selected != instance
+                && selected == vanillaHome
                 && new Store(store.Root).Config.SelectedInstanceId == selected?.Id,
             "selecting instance returns home and saves current version"
         );
@@ -3100,15 +3157,13 @@ public sealed partial class MainWindow
             recycledDirectory = path;
             Directory.Delete(path, true);
         };
-        var deleteButton = Descendants(disposableCard)
+        var moreButton = Descendants(disposableCard)
             .OfType<Button>()
-            .Single(b =>
-                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b) == "删除版本"
-            );
-        (
-            (IInvokeProvider)
-                new ButtonAutomationPeer(deleteButton).GetPattern(PatternInterface.Invoke)
-        ).Invoke();
+            .Single(b => b.Flyout is MenuFlyout);
+        var deleteItem = ((MenuFlyout)moreButton.Flyout).Items.OfType<MenuFlyoutItem>()
+            .Single(item => item.Text == Ui("Delete version"));
+        Check(deleteItem.IsEnabled, "instance menu enables deletion for the disposable version");
+        ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(deleteItem).GetPattern(PatternInterface.Invoke)).Invoke();
         for (
             var attempt = 0;
             attempt < 60
