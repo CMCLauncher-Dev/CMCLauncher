@@ -47,12 +47,37 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     internal bool MatchesOfficial(string id, string author, byte[] digest) =>
         MatchesOfficial(officialHashes, id, author, digest);
 
-    private static bool MatchesOfficial(Dictionary<string, string> hashes, string id, string author, byte[] digest) =>
-        author == OfficialAuthor && hashes.TryGetValue(id, out var expected) &&
-        string.Equals(expected, Convert.ToHexString(digest), StringComparison.OrdinalIgnoreCase);
+    // 恒定时间比较 SHA-512 摘要：先要求期望值是与摘要等长的十六进制，
+    // 再逐字节比较，避免经字符串比较泄露时序信息；任何不匹配均不授予
+    // 官方身份。
+    // Constant-time SHA-512 digest comparison: requires an expectation the
+    // same length as the digest in hex, then compares byte by byte to avoid
+    // leaking timing information through string comparison; any mismatch
+    // fails closed (community).
+    private static bool MatchesOfficial(Dictionary<string, string> hashes, string id, string author, byte[] digest)
+    {
+        if (author != OfficialAuthor || !hashes.TryGetValue(id, out var expected) ||
+            expected.Length != digest.Length * 2)
+            return false;
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expected), digest);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
 
-    // 仅从同一官方提交读取清单。缺失或损坏时按社区插件处理。
-    // Read only the pinned official list. Missing or malformed data means community.
+    // 官方身份只来自同一官方提交的哈希清单；第三方索引一律不授予
+    // 官方徽标，防止第三方源伪造官方插件。清单缺失、损坏或网络
+    // 不可用时返回空字典：按社区插件处理（安全降级，宁缺勿假），
+    // 官方徽标短暂消失可通过重新刷新恢复。
+    // Official status only comes from the pinned official hash list;
+    // third-party indexes never grant the official badge, preventing a
+    // third-party source from impersonating official plugins. A missing,
+    // malformed, or unreachable list means community (fail closed: better
+    // to under-claim than to over-claim); refreshing restores the badge.
     private async Task<Dictionary<string, string>> ReadHashesAsync(Uri snapshot, CancellationToken token)
     {
         if (source != OfficialIndex) return new();

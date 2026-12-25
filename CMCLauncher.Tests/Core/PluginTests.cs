@@ -257,6 +257,30 @@ internal static class PluginTests
         handler.Json(hashes, new { fixture = new string('0', 128) });
         Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial &&
             !await direct.IsOfficialAsync(direct.Installed.Single()), "Wrong hash stays community");
+        handler.Json(hashes, new { fixture = digest });
+        handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] = directDll;
+        handler.Json(new Uri(pinned, directMetadata), directInfo with
+        {
+            Download = directInfo.Download with { Size = directDll.Length + 123 }
+        });
+        Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial,
+            "Sha512 list refusing oversized declared package size stays community");
+        handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] =
+            directDll.Concat(new byte[] { 1 }).ToArray();
+        handler.Json(new Uri(pinned, directMetadata), directInfo with
+        {
+            Download = directInfo.Download with { Size = directDll.Length }
+        });
+        Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial,
+            "Sha512 list refusing payload above declared package size stays community");
+        handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] = directDll;
+        handler.Json(new Uri(pinned, directMetadata), directInfo with
+        {
+            Download = directInfo.Download with { Size = 256L * 1024 * 1024 + 1 }
+        });
+        Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial,
+            "Sha512 list refusing package above the 256MB ceiling stays community");
+        handler.Json(new Uri(pinned, directMetadata), directInfo);
         await direct.ChangeAsync("fixture", _ => null);
         handler.Payload[hashes] = "{"u8.ToArray();
         Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial, "Broken list stays community");
