@@ -1330,7 +1330,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         if (files.Any(f => f["projectID"] != null && f["fileID"] != null))
         {
             Status?.Invoke("解析 CurseForge 文件链接…");
-            await new CurseForgeService(core).ResolveFiles(manifest["files"]!.AsArray(), ct);
+            await new CurseForgeService().ResolveFiles(manifest["files"]!.AsArray(), ct);
         }
         if (existing is { } targetInstance)
             files = files.Where(f => ApplicablePackPath(targetInstance.Root, f.S("path"))).ToArray();

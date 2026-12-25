@@ -245,7 +245,7 @@ static class LauncherUpdateTests
         using (
             var client = new HttpClient(
                 new Handler(request =>
-                    request.RequestUri.Host.Contains("best")
+                    request.RequestUri!.Host.Contains("best")
                         ? new HttpResponseMessage(HttpStatusCode.OK)
                         : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 )

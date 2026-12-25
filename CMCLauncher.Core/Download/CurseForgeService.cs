@@ -23,7 +23,7 @@ namespace CMCLauncher;
 /// link retrieval. manifest.json → internal unified format → InstallPack
 /// reuses the existing installation flow.
 /// </summary>
-public sealed class CurseForgeService(LauncherCore core)
+public sealed class CurseForgeService
 {
     /// <summary>
     /// 将 CurseForge manifest.json 转换为内部统一格式（与 Modrinth index.json 一致）。
