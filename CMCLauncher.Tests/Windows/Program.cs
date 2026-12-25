@@ -72,6 +72,13 @@ internal static class Program
         }
     }
 
+    static void ZipAppend(string path, string name, byte[] content)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
+        using var stream = zip.CreateEntry(name).Open();
+        stream.Write(content);
+    }
+
     static string Sha(string text) =>
         Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
@@ -1087,6 +1094,7 @@ internal static class Program
         );
         Pass("release snapshot and April Fools categorization");
         var isolatedInstance = new Instance { Name = "我的独立版本", GameVersion = "fixture" };
+        downloadStore.PrepareIsolatedInstance(isolatedInstance);
         downloadStore.Config.Instances.Add(isolatedInstance);
         Throws(
             () =>
@@ -1169,6 +1177,33 @@ internal static class Program
         Check(
             downloadStore.GameDirectory(legacyInstance) == legacyPath,
             "legacy instance directory changed"
+        );
+        downloadStore.Config.Settings.MinecraftRoot = newInstallRoot;
+        var rootlessInstance = new Instance { Name = "根目录回退实例" };
+        Check(
+            downloadStore.StorageDirectory(rootlessInstance) == downloadStore.MinecraftRoot,
+            "rootless instance does not fall back to the selected Minecraft root"
+        );
+        downloadStore.PrepareIsolatedInstance(rootlessInstance);
+        Check(
+            Path.GetDirectoryName(downloadStore.GameDirectory(rootlessInstance))
+                == Path.Combine(Path.GetFullPath(newInstallRoot), "versions"),
+            "rootless instance prepared outside the selected Minecraft root"
+        );
+        downloadStore.Config.Settings.MinecraftRoot = "";
+        await downloadStore.Save();
+        var legacyPinnedRoot = Path.Combine(root, "legacy-pinned-config");
+        Directory.CreateDirectory(Path.Combine(legacyPinnedRoot, "library"));
+        var legacyPinnedStore = new Store(legacyPinnedRoot);
+        legacyPinnedStore.Config.Settings.MinecraftRoot = newInstallRoot;
+        var legacyImplicit = new Instance { Name = "旧版隐式实例" };
+        legacyPinnedStore.Config.Instances.Add(legacyImplicit);
+        await legacyPinnedStore.Save();
+        var legacyPinnedReload = new Store(legacyPinnedRoot);
+        Check(
+            legacyPinnedReload.StorageDirectory(legacyPinnedReload.Config.Instances[0])
+                == legacyPinnedReload.Library,
+            "loading a config without instance roots relocated the instance"
         );
         Pass("PCL HMCL isolation layout metadata collisions and legacy preservation");
         var folderStore = new Store(Path.Combine(root, "folder-settings"));
@@ -1855,33 +1890,36 @@ internal static class Program
         }.ToJsonString();
         var vanillaPack = Path.Combine(root, "vanilla-pack.mrpack");
         var packRequestOrder = new List<string>();
+        var packIconBytes = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=="
+        );
+        var vanillaPackIndex = new JsonObject
+        {
+            ["formatVersion"] = 1,
+            ["game"] = "minecraft",
+            ["name"] = "Vanilla Pack",
+            ["icon"] = "icon.png",
+            ["dependencies"] = new JsonObject { ["minecraft"] = "1.21.1" },
+            ["files"] = new JsonArray(
+                new JsonObject
+                {
+                    ["path"] = "config/pack.txt",
+                    ["fileSize"] = packBytes.Length,
+                    ["downloads"] = new JsonArray("https://fixture.test/pack-file"),
+                    ["hashes"] = new JsonObject
+                    {
+                        ["sha1"] = Convert
+                            .ToHexString(SHA1.HashData(packBytes))
+                            .ToLowerInvariant(),
+                    },
+                }
+            ),
+        }.ToJsonString();
         Zip(
             vanillaPack,
-            new()
-            {
-                ["modrinth.index.json"] = new JsonObject
-                {
-                    ["formatVersion"] = 1,
-                    ["game"] = "minecraft",
-                    ["name"] = "Vanilla Pack",
-                    ["dependencies"] = new JsonObject { ["minecraft"] = "1.21.1" },
-                    ["files"] = new JsonArray(
-                        new JsonObject
-                        {
-                            ["path"] = "config/pack.txt",
-                            ["fileSize"] = packBytes.Length,
-                            ["downloads"] = new JsonArray("https://fixture.test/pack-file"),
-                            ["hashes"] = new JsonObject
-                            {
-                                ["sha1"] = Convert
-                                    .ToHexString(SHA1.HashData(packBytes))
-                                    .ToLowerInvariant(),
-                            },
-                        }
-                    ),
-                }.ToJsonString(),
-            }
+            new() { ["modrinth.index.json"] = vanillaPackIndex }
         );
+        ZipAppend(vanillaPack, "icon.png", packIconBytes);
         using (
             var packCore = new LauncherCore(
                 packStore,
@@ -1950,6 +1988,12 @@ internal static class Program
             Check(
                 packScan.Instances.Count == 1 && packScan.Instances.Single().VersionId == packInstance.Name,
                 "scanning a modpack installation only discovers the named pack"
+            );
+            Check(
+                packInstance.IconPath != null
+                    && File.Exists(packInstance.IconPath)
+                    && File.ReadAllBytes(packInstance.IconPath).SequenceEqual(packIconBytes),
+                "modpack install applies the pack's own embedded icon"
             );
             var zipService = new ModrinthService(packCore, packStore);
             var modrinthZip = Path.Combine(root, "modrinth-export.zip");

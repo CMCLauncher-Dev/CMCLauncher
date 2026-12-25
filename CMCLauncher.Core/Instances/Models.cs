@@ -302,7 +302,7 @@ public sealed class Store
             : Path.GetFullPath(Config.Settings.MinecraftRoot);
 
     public string StorageDirectory(Instance instance) =>
-        instance.ImportRoot ?? instance.StorageRoot ?? Library;
+        instance.ImportRoot ?? instance.StorageRoot ?? MinecraftRoot;
 
     public Configuration Config { get; }
 
@@ -367,10 +367,23 @@ public sealed class Store
             Config.Instances.Remove(instance);
             Config.HiddenImportedInstances.Add(instance);
         }
+        // 旧版实例隐式依赖 Library 存储。默认存储根目录改为 MinecraftRoot 后，
+        // 需要先在原地固定这些实例，避免用户改选游戏目录时既有存档随之迁移。
+        // Legacy instances implicitly lived under Library. Pin them in place before
+        // changing the default storage root so existing games never relocate.
+        var pinnedLegacyInstances = Config.Instances.Any(instance =>
+            instance.ImportRoot == null && instance.StorageRoot == null
+        );
+        foreach (var instance in Config.Instances)
+        {
+            if (instance.ImportRoot == null && instance.StorageRoot == null)
+                instance.StorageRoot = Library;
+        }
         if (
             new MinecraftDirectoryManager(this).RegisterDefaultLibrary()
             || NewlyHiddenImportedInstances.Count > 0
             || restored.Length > 0
+            || pinnedLegacyInstances
             || RecoveredSettingsPath != null
         )
         {
