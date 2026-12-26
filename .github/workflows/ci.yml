@@ -471,18 +471,6 @@ jobs:
               *) echo "Unsupported RPM distribution: $ID" >&2; exit 1 ;;
             esac
             dnf install -y "https://packages.microsoft.com/config/${microsoft_repo}/packages-microsoft-prod.rpm"
-            if [ "$ID" = fedora ] && [ "${VERSION_ID}" = "45" ]; then
-              cat >> /etc/dnf/dnf.conf <<'EOF'
-          [fedora]
-          excludepkgs=dotnet*,aspnet*,netstandard*
-
-          [updates]
-          excludepkgs=dotnet*,aspnet*,netstandard*
-
-          [updates-testing]
-          excludepkgs=dotnet*,aspnet*,netstandard*
-          EOF
-            fi
             dnf install -y libstdc++ ca-certificates xorg-x11-server-Xvfb xorg-x11-xauth tar gzip
           fi
       - uses: actions/download-artifact@v8
@@ -516,7 +504,15 @@ jobs:
               pacman -Qip "$PWD/packages/CMCLauncher-Avalonia-linux-x64${suffix}.pkg.tar.zst"
               pacman -U --noconfirm "$PWD/packages/CMCLauncher-Avalonia-linux-x64${suffix}.pkg.tar.zst"
             else
-              dnf install -y "$PWD/packages/CMCLauncher-Avalonia-linux-x64${suffix}.rpm"
+              dnf_options=()
+              . /etc/os-release
+              if [ "$ID" = fedora ] && [ "${VERSION_ID}" = "45" ]; then
+                dnf_options+=(
+                  "--setopt=fedora.excludepkgs=dotnet*,aspnet*,netstandard*"
+                  "--setopt=updates.excludepkgs=dotnet*,aspnet*,netstandard*"
+                )
+              fi
+              dnf "${dnf_options[@]}" install -y "$PWD/packages/CMCLauncher-Avalonia-linux-x64${suffix}.rpm"
             fi
             for attempt in {1..30}; do
               if [ -S /tmp/.X11-unix/X99 ]; then break; fi
