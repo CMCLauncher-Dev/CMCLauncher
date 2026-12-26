@@ -51,10 +51,12 @@ def native_tree(publish, root):
     write(root / "usr/bin/cmclauncher", '#!/bin/sh\nexec /opt/cmclauncher/CMCLauncher.Avalonia "$@"\n', True)
 
 
-def deb(publish, work, output, version):
+def deb(publish, work, output, version, framework_dependent=False):
     root = work / "deb"
     native_tree(publish, root)
     size = sum(file.stat().st_size for file in root.rglob("*") if file.is_file())
+    dotnet_dependency = ", dotnet-runtime-8.0" if framework_dependent else ""
+    suffix = "-framework-dependent" if framework_dependent else ""
     write(root / "DEBIAN/control", f"""Package: cmclauncher
 Version: {version.replace('-', '~', 1)}
 Architecture: amd64
@@ -63,17 +65,17 @@ Section: games
 Priority: optional
 Homepage: https://github.com/CMCLauncher-Dev/CMCLauncher
 Installed-Size: {(size + 1023) // 1024}
-Depends: libc6 (>= 2.34), libgcc-s1, libstdc++6, zlib1g, libicu70 | libicu72 | libicu74 | libicu76 | libicu77 | libicu78, libssl3 | libssl3t64, libfontconfig1, libx11-6, libxrandr2, libxi6, libxcursor1, libxrender1, libice6, libsm6
+Depends: libc6 (>= 2.34), libgcc-s1, libstdc++6, zlib1g, libicu70 | libicu72 | libicu74 | libicu76 | libicu77 | libicu78, libssl3 | libssl3t64, libfontconfig1, libx11-6, libxrandr2, libxi6, libxcursor1, libxrender1, libice6, libsm6{dotnet_dependency}
 Recommends: libsecret-tools, libglib2.0-bin, fonts-noto-cjk, fonts-noto-core
 Description: Minecraft launcher
  Manage Minecraft instances, mods, worlds and downloads.
 """)
-    path = output / "CMCLauncher-Avalonia-linux-x64.deb"
+    path = output / f"CMCLauncher-Avalonia-linux-x64{suffix}.deb"
     run("dpkg-deb", "--root-owner-group", "--build", root, path)
     run("dpkg-deb", "--info", path)
 
 
-def rpm(publish, work, output, version):
+def rpm(publish, work, output, version, framework_dependent=False):
     root = work / "rpm-root"
     native_tree(publish, root)
     top = work / "rpmbuild"
@@ -82,6 +84,8 @@ def rpm(publish, work, output, version):
     base, _, pre = version.partition("-")
     release = "0." + pre.replace("-", ".") if pre else "1"
     spec = top / "SPECS/cmclauncher.spec"
+    dotnet_dependency = ", dotnet-runtime-8.0" if framework_dependent else ""
+    suffix = "-framework-dependent" if framework_dependent else ""
     write(spec, f"""Name: cmclauncher
 Version: {base}
 Release: {release}
@@ -90,7 +94,7 @@ License: AGPL-3.0-only
 URL: https://github.com/CMCLauncher-Dev/CMCLauncher
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc >= 2.34, libgcc, libstdc++, zlib, libicu, libssl.so.3()(64bit), libcrypto.so.3()(64bit), fontconfig, libX11, libXrandr, libXi, libXcursor, libXrender, libICE, libSM
+Requires: glibc >= 2.34, libgcc, libstdc++, zlib, libicu, libssl.so.3()(64bit), libcrypto.so.3()(64bit), fontconfig, libX11, libXrandr, libXi, libXcursor, libXrender, libICE, libSM{dotnet_dependency}
 Recommends: libsecret, glib2, (google-noto-sans-cjk-fonts or google-noto-sans-cjk-ttc-fonts), google-noto-sans-arabic-fonts
 %description
 Manage Minecraft instances, mods, worlds and downloads.
@@ -111,12 +115,12 @@ cp -a {root}/. %{{buildroot}}/
     candidates = list((top / "RPMS").rglob("*.rpm"))
     if len(candidates) != 1:
         raise RuntimeError("Expected one RPM package.")
-    path = output / "CMCLauncher-Avalonia-linux-x64.rpm"
+    path = output / f"CMCLauncher-Avalonia-linux-x64{suffix}.rpm"
     shutil.copy2(candidates[0], path)
     run("rpm", "-qip", path)
 
 
-def arch(publish, work, output, version):
+def arch(publish, work, output, version, framework_dependent=False):
     root = work / "arch-root"
     native_tree(publish, root)
     size = sum(file.stat().st_size for file in root.rglob("*") if file.is_file())
@@ -126,6 +130,9 @@ def arch(publish, work, output, version):
         "glibc", "gcc-libs", "zlib", "icu", "openssl-3", "ca-certificates", "fontconfig", "noto-fonts", "noto-fonts-cjk",
         "libx11", "libxrandr", "libxi", "libxcursor", "libxrender", "libice", "libsm",
     )
+    if framework_dependent:
+        dependencies += ("dotnet-runtime-8.0",)
+    suffix = "-framework-dependent" if framework_dependent else ""
     write(root / ".PKGINFO", f"""pkgname = cmclauncher
 pkgbase = cmclauncher
 pkgver = {pkgver}-1
@@ -143,7 +150,7 @@ license = AGPL-3.0-only
     run("bsdtar", "-czf", root / ".MTREE", "--format=mtree",
         "--options=mtree:!all,mtree:type,mtree:uid,mtree:gid,mtree:mode,mtree:time,mtree:size,mtree:sha256,mtree:link",
         *ownership, "-C", root, *files)
-    path = output / "CMCLauncher-Avalonia-linux-x64.pkg.tar.zst"
+    path = output / f"CMCLauncher-Avalonia-linux-x64{suffix}.pkg.tar.zst"
     run("bsdtar", "--zstd", "-cf", path, *ownership, "-C", root, ".PKGINFO", ".MTREE", "opt", "usr")
 
 
@@ -197,7 +204,7 @@ def bundle_libraries(appdir):
                     licenses.add(name)
 
 
-def appimage(publish, work, output):
+def appimage(publish, work, output, framework_dependent=False):
     appdir = work / "CMCLauncher.AppDir"
     payload(publish, appdir / "usr/lib/cmclauncher", "appimage")
     desktop_files(appdir)
@@ -219,7 +226,8 @@ def appimage(publish, work, output):
         shutil.copyfileobj(response, stream)
     if hashlib.sha256(runtime.read_bytes()).hexdigest() != RUNTIME_SHA256:
         raise RuntimeError("AppImage runtime checksum mismatch.")
-    path = output / "CMCLauncher-Avalonia-linux-x64.AppImage"
+    suffix = "-framework-dependent" if framework_dependent else ""
+    path = output / f"CMCLauncher-Avalonia-linux-x64{suffix}.AppImage"
     env = dict(os.environ, ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1", SOURCE_DATE_EPOCH=os.environ.get("SOURCE_DATE_EPOCH", "0"))
     run(tool, "--no-appstream", "--runtime-file", runtime, appdir, path, env=env)
     path.chmod(0o755)
@@ -231,6 +239,8 @@ if __name__ == "__main__":
     parser.add_argument("--publish", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--framework-dependent", action="store_true",
+                        help="Package without a bundled .NET runtime and add system runtime dependencies.")
     args = parser.parse_args()
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)[0-9.-]*)?", args.version):
         parser.error("Invalid package version.")
@@ -243,7 +253,7 @@ if __name__ == "__main__":
         work = Path(directory)
         # Reuse the portable package validation before copying anything into native packages.
         run(os.sys.executable, REPO / "scripts/package-desktop.py", "--publish", publish, "--output", work / "validated.tar.gz", "--rid", "linux-x64")
-        deb(publish, work, output, args.version)
-        rpm(publish, work, output, args.version)
-        arch(publish, work, output, args.version)
-        appimage(publish, work, output)
+        deb(publish, work, output, args.version, args.framework_dependent)
+        rpm(publish, work, output, args.version, args.framework_dependent)
+        arch(publish, work, output, args.version, args.framework_dependent)
+        appimage(publish, work, output, args.framework_dependent)

@@ -58,6 +58,20 @@ On Arch Linux x86_64, install the release package with `sudo pacman -U ./CMCLaun
 
 Linux and macOS builds are for testing. macOS builds are **not signed or notarized**. Back up your instances before testing.
 
+Framework-dependent Linux packages require .NET 8 runtime packages from their configured distribution repositories. On Debian 12 and newer Debian-based distributions, enable the Microsoft package repository before installing:
+
+```sh
+wget https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb
+sudo dpkg -i packages-microsoft-prod.deb
+sudo apt-get update
+```
+
+On Fedora 45, enable the Microsoft RHEL 9 repository, which provides `dotnet-runtime-8.0`:
+
+```sh
+sudo dnf install -y https://packages.microsoft.com/config/rhel/9/packages-microsoft-prod.rpm
+```
+
 See the [Linux package guide](docs/LINUX_PACKAGES.md) and [Avalonia frontend notes](CMCLauncher.Avalonia/README.md) for platform requirements and known limitations.
 
 Playing on Android? [CMCLauncher PE](https://github.com/CMCLauncher-Dev/CMCLauncher-PE) brings the same account, version and mod management to Minecraft Java Edition on phones and tablets (Android 8.0+, arm64-v8a).
