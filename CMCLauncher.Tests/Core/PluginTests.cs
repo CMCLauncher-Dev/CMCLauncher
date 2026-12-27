@@ -386,6 +386,33 @@ internal static class PluginTests
         var fallbackDetail = (await fallbackStore.Registry.ReadAsync(ct)).Plugins.Single();
         Check(fallbackDetail.IsOfficial && fallbackDetail.Versions[0].Packages[0].Url.AbsolutePath.Contains("/main/plugins/"),
             "Official catalog falls back to the live main branch when the commit API is unreachable");
+
+        // 镜像回退：raw CDN 被阻断时，自动切到 jsDelivr CDN 读取官方索引；
+        // 镜像与 GitHub 仓库同一 ref（固定 SHA）的内容一致，SHA-512
+        // 校验与官方徽标判定继续生效。
+        // Mirror fallback: when the raw CDN is unreachable, the registry
+        // automatically reads the official index from the jsDelivr CDN; the
+        // mirror serves the same ref (pinned SHA) as the GitHub repository,
+        // so SHA-512 verification and the official badge stay intact.
+        var mirrorHandler = new RegistryHandler();
+        using var mirrorHttp = new HttpClient(mirrorHandler);
+        mirrorHandler.Json(PluginRegistry.OfficialRevision, new { sha = revision });
+        var mirrorPinned = new Uri(PluginRegistry.OfficialIndex.AbsoluteUri.Replace("/main/", $"/{revision}/"));
+        mirrorHandler.Failing.Add(mirrorPinned);
+        var mirrorIndex = PluginRegistry.ToJsDelivrMirror(mirrorPinned);
+        Check(mirrorIndex.AbsoluteUri.StartsWith($"https://cdn.jsdelivr.net/gh/") && mirrorIndex.AbsoluteUri.Contains(revision),
+            "Official mirror maps the pinned raw URL to the jsDelivr CDN");
+        mirrorHandler.Json(mirrorIndex, new DirectIndex(1, [new("fixture", manifest.Name, manifest.Category,
+            manifest.Description, "2.0.0-alpha.1", "FixturePlugin/info.json")]));
+        mirrorHandler.Json(new Uri(mirrorIndex, "FixturePlugin/info.json"), fallbackInfo);
+        mirrorHandler.Json(new Uri(mirrorIndex, "official-sha512.json"), new { fixture = digest });
+        mirrorHandler.Payload[new Uri(mirrorIndex, "FixturePlugin/src/CHANGELOG.md")] = "Direct fixture changes"u8.ToArray();
+        mirrorHandler.Payload[new Uri(mirrorIndex, "FixturePlugin/" + entry.Assembly)] = directDll;
+        var mirrorStore = new PluginStore(Path.Combine(root, "mirror"), mirrorHttp, environment);
+        var mirrorDetail = (await mirrorStore.Registry.ReadAsync(ct)).Plugins.Single();
+        Check(mirrorDetail.IsOfficial && mirrorDetail.Versions[0].Packages[0].Url.AbsoluteUri.StartsWith("https://cdn.jsdelivr.net/gh/") &&
+            mirrorDetail.Versions[0].Packages[0].Url.AbsoluteUri.Contains(revision),
+            "Official catalog falls back to the jsDelivr mirror when the raw CDN is unreachable");
         // 验证旧宿主接口可发现新增的可选能力。 Verify optional capabilities are available through the original host interface.
         Action? queued = null;
         CMCLauncher.Plugin.IPluginHost host = new PluginHostContext(direct.Installed.Single(), direct,

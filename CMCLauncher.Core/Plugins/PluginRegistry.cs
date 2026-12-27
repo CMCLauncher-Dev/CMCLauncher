@@ -258,12 +258,32 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             }
         }
 
-        var (catalog, cachedIndex) = await GetAsync<DirectIndex>(snapshotSource, item =>
+        DirectIndex catalog;
+        var cachedIndex = false;
+        void ValidateIndex(DirectIndex item)
         {
             if (item.SchemaVersion != 1 || item.Plugins is null ||
                 item.Plugins.Select(p => p.Id).Distinct().Count() != item.Plugins.Length)
                 throw new InvalidDataException("Invalid direct plugin index");
-        }, token).ConfigureAwait(false);
+        }
+        try
+        {
+            (catalog, cachedIndex) = await GetAsync<DirectIndex>(snapshotSource, ValidateIndex, token).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            // raw CDN 在部分网络被阻断时，回退到 jsDelivr 镜像重读官方
+            // 索引；镜像提供与 GitHub 仓库同一 ref 的内容，SHA-512 校验
+            // 与官方徽标判定在同一镜像源上继续生效。
+            // When the raw CDN is blocked, refetch the official index from
+            // the jsDelivr mirror; the mirror serves the same ref from the
+            // GitHub repository, so SHA-512 verification and the official
+            // badge stay intact on the same mirror source.
+            if (source != OfficialIndex)
+                throw;
+            snapshotSource = ToJsDelivrMirror(snapshotSource);
+            (catalog, cachedIndex) = await GetAsync<DirectIndex>(snapshotSource, ValidateIndex, token).ConfigureAwait(false);
+        }
         var details = new List<PluginDetails>();
         var hashes = await ReadHashesAsync(snapshotSource, token).ConfigureAwait(false);
         var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -370,6 +390,27 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     {
         if (uri is not { IsAbsoluteUri: true, Scheme: "https" } || uri.UserInfo.Length != 0)
             throw new InvalidDataException("Plugin sources require HTTPS");
+    }
+
+    // 将 raw.githubusercontent.com 的官方索引 URI 映射为 jsDelivr 镜像：
+    // https://raw.githubusercontent.com/{owner}/{repo}/{ref}/...
+    // -> https://cdn.jsdelivr.net/gh/{owner}/{repo}@{ref}/...
+    // 镜像提供与 GitHub 仓库同一 ref 的内容，用于 raw CDN 被阻断的网络。
+    // Maps an official raw.githubusercontent.com index URI to the jsDelivr
+    // mirror which serves the same ref from the GitHub repository, so the
+    // marketplace stays reachable when the raw CDN is blocked.
+    internal static Uri ToJsDelivrMirror(Uri raw)
+    {
+        const string host = "raw.githubusercontent.com/";
+        var value = raw.AbsoluteUri;
+        var start = value.IndexOf(host, StringComparison.Ordinal);
+        if (start < 0)
+            return raw;
+        var parts = value[(start + host.Length)..].Split('/');
+        if (parts.Length < 3 || parts[2].Length == 0)
+            return raw;
+        var tail = string.Join('/', parts.Skip(3));
+        return new Uri($"https://cdn.jsdelivr.net/gh/{parts[0]}/{parts[1]}@{parts[2]}/" + tail);
     }
 
     // 带缓存的 JSON 读取：先尝试本地缓存（按 URI 的 SHA-256 命名），
