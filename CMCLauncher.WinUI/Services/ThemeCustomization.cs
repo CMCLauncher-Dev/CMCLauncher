@@ -396,14 +396,39 @@ public sealed partial class MainWindow
         }
     }
 
+    // 浅/深模式下同一语义色由 Light*/Dark* 两个令牌表示，画刷登记时只记当时的变体 hex。
+    // 主题切换后刷新需先把变体对齐当前模式，否则 JSON 预设会把旧变体的令牌（如
+    // LightText）原样解出成浅色，正文颜色不会跟着切换。没有成对变体的令牌（如
+    // DarkBgAlt、DarkBorderAlt）原样返回。
+    //
+    // A semantic color has both a Light* and a Dark* token; a brush remembers only the
+    // variant it was created with, so on refresh the variant must be aligned to the
+    // current mode, or JSON presets would resolve the stale token (e.g. LightText) to a
+    // light value and the text would never switch. Tokens without a counterpart (like
+    // DarkBgAlt / DarkBorderAlt) are returned unchanged.
+    static string CurrentModeHex(string source, bool light)
+    {
+        if (
+            !ThemeTokens.ColorNames.TryGetValue(source, out var token)
+            || (light && !token.StartsWith("Dark", StringComparison.Ordinal))
+            || (!light && !token.StartsWith("Light", StringComparison.Ordinal))
+        )
+            return source;
+        var target = (light ? "Light" : "Dark") + token[(light ? "Dark" : "Light").Length..];
+        foreach (var (hex, name) in ThemeTokens.ColorNames)
+            if (name == target)
+                return hex;
+        return source;
+    }
+
     // 按创建时记录的源 hex 刷新存活画刷，并清理失效弱引用。
-    // 此处不替换浅/深模式的源 hex；ApplyTheme 另行重设窗口和卡片等元素的画刷。
+    // 这里只把浅/深变体对齐当前模式再查色；窗口和卡片等元素的画刷由 ApplyTheme 另行重设。
     void RefreshPaletteBrushes()
     {
         paletteBrushes.RemoveAll(entry => !entry.Brush.TryGetTarget(out _));
         foreach (var entry in paletteBrushes)
             if (entry.Brush.TryGetTarget(out var brush))
-                brush.Color = PaletteColor(entry.Source);
+                brush.Color = PaletteColor(CurrentModeHex(entry.Source, lightTheme));
     }
 
     // 原生与自定义选项固定保留，JSON 主题按目录内容加入中间。
