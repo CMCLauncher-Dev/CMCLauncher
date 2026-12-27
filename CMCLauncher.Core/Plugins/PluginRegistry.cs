@@ -75,15 +75,8 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         }
     }
 
-    // 官方身份只来自同一官方提交的哈希清单；第三方索引一律不授予
-    // 官方徽标，防止第三方源伪造官方插件。清单缺失、损坏或网络
-    // 不可用时返回空字典：按社区插件处理（安全降级，宁缺勿假），
-    // 官方徽标短暂消失可通过重新刷新恢复。
-    // Official status only comes from the pinned official hash list;
-    // third-party indexes never grant the official badge, preventing a
-    // third-party source from impersonating official plugins. A missing,
-    // malformed, or unreachable list means community (fail closed: better
-    // to under-claim than to over-claim); refreshing restores the badge.
+    // 仓库回退路径仅信任官方源的清单。第三方源或缺失的清单均不授予官方标识。
+    // On repository fallback, only the official source can supply badge hashes. Missing lists grant no badges.
     private async Task<Dictionary<string, string>> ReadHashesAsync(Uri snapshot, CancellationToken token)
     {
         if (source != OfficialIndex) return new();
@@ -234,18 +227,15 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         return new(details.ToArray(), offline);
     }
 
-    // 读取直连索引：官方索引先查询 main 分支最新提交 SHA
-    // 以固定快照版本，然后解析 DirectIndex 并逐个校验
-    // 插件元数据（info.json），组装 PluginDetails。
-    // Reads the direct index: for the official index, first queries the
-    // latest main-branch commit SHA to pin the snapshot version, then
-    // parses the DirectIndex and validates each plugin's metadata
-    // (info.json), assembling PluginDetails.
+    // 官方目录将索引、各插件的 info.json、更新日志和发布时核对过的 SHA-512 合并到一次请求中。
+    // The official catalog bundles the index, info.json files, changelogs and SHA-512 hashes verified at publication.
     internal static readonly Uri DesktopCatalog = new("https://plugin.cmclauncher.org/plugins.json");
     private sealed record CatalogItem(DirectPluginInfo Info, string Changelog);
     private sealed record DesktopBundle(DirectIndex Index, Dictionary<string, CatalogItem> Details,
         Dictionary<string, string> OfficialHashes);
 
+    // 优先使用官方聚合目录。读取或校验失败时回退到仓库，用户取消时直接退出。
+    // Prefer the official bundle. Fall back to the repository on read or validation errors, but propagate cancellation.
     private async Task<Snapshot> ReadDirectAsync(CancellationToken token)
     {
         if (source == OfficialIndex)
@@ -332,18 +322,13 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             }
             (catalog, cachedIndex, snapshotSource) = await RaceGetAsync<DirectIndex>(indexCandidates, ValidateIndex, token).ConfigureAwait(false);
         }
-        // 竞速获胜的源基底一路传递：info.json、哈希清单、下载与图标等
-        // 后续相对资源都从获胜源解析，避免直连 raw CDN 被阻断。
-        // The winning source base propagates through: info.json, the hash
-        // list, downloads, icons and later relative assets all resolve from
-        // the winner, avoiding the blocked raw CDN.
+        // 聚合目录只含元数据，DLL 和图标仍从仓库下载。回退时沿用最先成功的镜像。
+        // The bundle contains metadata only. Resolve DLLs and icons against the repository or the winning fallback mirror.
         acceleratedSource = snapshotSource;
         var hashes = bundle?.OfficialHashes ?? await ReadHashesAsync(snapshotSource, token).ConfigureAwait(false);
 
-        // 先串行校验元数据路径格式与目录唯一性（纯本地校验，无网络开销）。
-        // Validate metadata path format and directory uniqueness serially
-        // first (purely local validation, no network cost).
-        // Preserve existing install and rollback paths when the catalog groups UI variants.
+        // 将按框架分组的路径映射回原安装目录，避免更新和回滚时丢失已有插件。
+        // Map framework folders to the original install names so updates and rollbacks find existing plugins.
         static string InstallDirectory(string[] path) => path switch
         {
             [var name, var ui, _] when name.StartsWith("tool-", StringComparison.Ordinal)
@@ -352,6 +337,8 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             _ => path[0]
         };
 
+        // 按映射后的本地目录检查冲突，兼容旧版单层目录。
+        // Check for collisions after mapping both legacy and grouped paths to local directory names.
         var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in catalog.Plugins)
         {
@@ -362,13 +349,8 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 throw new InvalidDataException("Invalid direct plugin metadata path");
         }
 
-        // info.json / changelog / 官方 DLL 校验相互独立，并行读取并限并发，
-        // 避免加速源的高延迟在插件目录上逐项串行叠加（串行时每个插件
-        // 要等若干秒，市场加载动辄一两分钟）。
-        // info.json, changelog and the official DLL verification are
-        // independent, so they are read in parallel with bounded concurrency
-        // instead of stacking per-plugin latency serially (which made the
-        // market take a minute or two to load).
+        // 两种来源共用元数据校验。仅在仓库回退时并发获取各插件文件，避免逐项等待。
+        // Validate both sources identically. Only repository fallback fetches individual files with bounded concurrency.
         async ValueTask<(PluginDetails Detail, bool Cached)> ReadPluginAsync(DirectIndexEntry entry)
         {
             var path = PluginFiles.Relative(entry.Metadata).Split('/');
@@ -419,6 +401,8 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             var detail = new PluginDetails(1, info.Id, info.Name, info.Author, info.Description, info.Category,
                 string.Join('/', path[..^1]) + "/" + info.Icon, info.License, false, entry.Delisted || info.Delisted, new() { [info.Channel] = info.Version }, [release])
             {
+                // 聚合目录使用发布时核验的清单，仓库回退时直接计算 DLL 摘要。安装时另行核验下载内容。
+                // The bundle carries publisher-verified hashes. Repository fallback hashes each DLL. Installation checks the downloaded bytes separately.
                 IsOfficial = info.Author == OfficialAuthor && hashes.TryGetValue(info.Id, out var approved) &&
                     package.Size is > 0 and <= 256L * 1024 * 1024 &&
                     (embedded is not null ? approved is { Length: 128 } && approved.All(Uri.IsHexDigit) :
@@ -591,13 +575,8 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         }
     }
 
-    // 带缓存的 JSON 读取：先尝试本地缓存（按 URI 的 SHA-256 命名），
-    // 再发起网络请求（12 秒超时、ETag 协商、4 大小限制）；
-    // 网络失败时回退到缓存（标记离线），无缓存则抛出 IOException。
-    // Cached JSON read: first tries the local cache (named by the URI's
-    // SHA-256), then makes a network request (12-second timeout, ETag
-    // negotiation, 4MB limit); on network failure falls back to the
-    // cache (marked offline), or throws IOException when no cache exists.
+    // 用 ETag 验证缓存，响应上限为 4 MiB。聚合目录只请求一次（3 秒），其他 JSON 最多两次（每次 12 秒）。
+    // Revalidate cached JSON with ETags and cap responses at 4 MiB. Allow one 3-second bundle request or two 12-second attempts for other JSON.
     private async Task<(T Data, bool Offline)> GetAsync<T>(Uri uri, Action<T> validate, CancellationToken token)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();

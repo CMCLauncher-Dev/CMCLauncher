@@ -22,6 +22,8 @@ public sealed partial class MainWindow
     Button? launcherCheckButton;
     Button? launcherInstallButton;
     HyperlinkButton? launcherReleaseLink;
+    // 根据发布标记判断，使用 Release 配置编译的本地开发版也不检查更新。
+    // Use the release marker so local development builds skip update checks even in Release configuration.
     static bool CanCheckLauncherUpdates => LauncherBuildInfo.IsRelease;
     string launcherUpdateMessage = "";
 
@@ -166,6 +168,7 @@ public sealed partial class MainWindow
 
     async Task CheckLauncherUpdate(bool background)
     {
+        // 如果请求期间切换了更新通道，先按新通道重新查询，再显示结果。
         // A channel change during a request causes a fresh request before publishing results.
         if (
             !CanCheckLauncherUpdates
@@ -225,6 +228,7 @@ public sealed partial class MainWindow
     {
         try
         {
+            // WinUI 同时只能显示一个对话框，需等待窗口就绪且已有对话框关闭。
             // WinUI permits only one ContentDialog at a time. Wait for the window and any existing dialog.
             while (dialogOpen || Content.XamlRoot == null)
                 await Task.Delay(200, updateLifetime.Token);

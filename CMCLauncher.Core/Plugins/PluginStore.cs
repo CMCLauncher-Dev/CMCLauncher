@@ -16,6 +16,8 @@ using System.Text.Json;
 
 namespace CMCLauncher.Plugins;
 
+// 将插件 ID 和校验详情传给两个桌面前端，统一风险提示的最短阅读时间。
+// Pass the plugin ID and verification details to both desktop UIs and share the minimum notice duration.
 public sealed class PluginIntegrityException(string id, string reason)
     : IOException($"Plugin verification failed ({id}): {reason}")
 {
@@ -201,6 +203,7 @@ public sealed class PluginStore
         var source = previous is null ? null : ConfigurationFilePath(previous);
         if (source is not null && File.Exists(source))
         {
+            // 重启前旧版仍可能写入配置，加载新 DLL 前先将最新配置复制到新目录。
             // The previous version may still be used before restart. Copy its latest
             // configuration into the new directory before loading the new DLL.
             var temporary = path + "." + Guid.NewGuid().ToString("N");
@@ -349,12 +352,16 @@ public sealed class PluginStore
                 TryDelete(destination);
                 if (backup is not null)
                     Directory.Move(backup, original!);
+                // 成功、取消和校验失败均清理本次安装的暂存目录。
+                // Clean up this staging directory after success, cancellation or verification failure.
                 TryDelete(stage);
             }
             finally { gate.Release(); }
         }
     }
 
+    // 在独占打开的暂存文件上校验下载内容，完成后才允许写入安装清单。
+    // Verify the downloaded bytes while holding the staging file exclusively, before writing the installation manifest.
     private async Task DownloadAsync(PluginPackage package, string path, IProgress<long>? progress, CancellationToken token)
     {
         PluginRegistry.RequireHttps(package.Url);
@@ -378,6 +385,8 @@ public sealed class PluginStore
         output.Position = 0;
         using var sha256 = SHA256.Create();
         var hash = await sha256.ComputeHashAsync(output, timeout.Token).ConfigureAwait(false);
+        // 分别比对包记录和 info.json，防止其中一份元数据与实际 DLL 不一致。
+        // Compare the DLL with both the package record and info.json to detect disagreement with either source.
         var actual = Convert.ToHexString(hash);
         if (info is not null)
         {
@@ -386,6 +395,8 @@ public sealed class PluginStore
                 size != info.Download.Size || size != package.Size)
                 throw new PluginIntegrityException(info.Id,
                     $"info.json · SHA-256 ({info.Download.Size} B)\n{info.Download.Sha256}\n\nDLL · SHA-256 ({size} B)\n{actual}");
+            // 重新从文件开头计算官方清单要求的 SHA-512。
+            // Rewind the stream before computing the additional SHA-512 digest for the official catalog.
             if (package.OfficialSha512 is { } expected)
             {
                 output.Position = 0;

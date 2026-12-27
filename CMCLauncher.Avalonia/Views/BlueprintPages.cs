@@ -310,6 +310,8 @@ public sealed partial class MainWindow
     Task<bool> CmsNotice() => ShowTimedNotice("Access notice",
         "CMS does not currently provide a public API. Frequent requests may cause HTTP 403 or 429 errors. Please use search responsibly and avoid repeated requests in a short period.", 3);
 
+    // CMS 须知与插件校验警告共用此窗口，由调用方指定最短阅读秒数。
+    // CMS notices and plugin verification warnings share this dialog. The caller sets the minimum reading time in seconds.
     async Task<bool> ShowTimedNotice(string title, string message, int seconds)
     {
         var window = new Window

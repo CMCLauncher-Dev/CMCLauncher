@@ -118,6 +118,8 @@ public record PluginPackage(string UiFramework, string[] Platforms, string[] Arc
 {
     // 直连插件信息（直连渠道）。/ Direct plugin info (direct channel).
     public DirectPluginInfo? DirectInfo { get; init; }
+    // 仅官方聚合目录中的匹配条目提供此附加摘要，安装时仍需核对 info.json 中的 SHA-256。
+    // Only matching official catalog entries supply this additional digest. Installation still checks SHA-256 from info.json.
     internal string? OfficialSha512 { get; init; }
     // 安装目录名。/ The install directory name.
     public string? DirectoryName { get; init; }

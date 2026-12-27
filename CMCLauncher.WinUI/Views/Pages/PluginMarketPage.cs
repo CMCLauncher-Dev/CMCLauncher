@@ -29,6 +29,8 @@ public sealed partial class MainWindow
     private ScrollViewer? marketScroll;
     private ComboBox? marketCategory;
     private bool MarketChinese => MarketLocale?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+    // 安全提示固定在筛选区，滚动列表时仍可见。安装确认框复用相同样式。
+    // Keep the warning above the scrolling list and reuse its styling in installation prompts.
     private TextBlock SafetyText()
     {
         var warning = Text(PluginSafety, 14, true);
@@ -368,6 +370,8 @@ public sealed partial class MainWindow
             Market.Status = null;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { Market.Status = Ui("Canceled"); }
+        // 安装流程已中止。确认按钮仅关闭提示，不会再次执行安装。
+        // Installation has stopped. Acknowledging the warning only dismisses it.
         catch (PluginIntegrityException error)
         {
             var title = MarketChinese ? "插件校验失败，已阻止安装" : "Plugin verification failed. Installation blocked.";
@@ -676,11 +680,14 @@ public sealed partial class MainWindow
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
+                // 图标解码失败时保留框架提供的默认图标。
                 // Keep the framework icon if decoding fails.
             }
         }
     }
 
+    // 从提示窗口打开时开始计时，倒计时结束前禁止关闭。
+    // Start timing when the notice opens and prevent dismissal until the countdown ends.
     private async Task ShowPluginIntegrityWarning(string title, string message)
     {
         var dialog = new ContentDialog

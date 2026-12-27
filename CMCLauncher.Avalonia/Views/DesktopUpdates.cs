@@ -11,6 +11,8 @@ namespace CMCLauncher.Avalonia.Views;
 
 public sealed partial class MainWindow
 {
+    // 关于页面和更新检查共用发布标记，未标记的开发版不请求更新。
+    // Share the release marker between About and the updater. Unmarked development builds skip network checks.
     static readonly bool IsLauncherRelease = typeof(MainWindow).Assembly
         .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
         .OfType<System.Reflection.AssemblyMetadataAttribute>()
