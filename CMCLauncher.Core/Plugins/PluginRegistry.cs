@@ -14,6 +14,7 @@
 // ============================================================================
 
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace CMCLauncher.Plugins;
@@ -40,6 +41,52 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // 实际使用的索引地址（默认官方索引）。
     // The index URL actually used (defaults to the official index).
+    internal const string OfficialAuthor = "CMCLauncher-Dev";
+    private Dictionary<string, string> officialHashes = new();
+
+    internal bool MatchesOfficial(string id, string author, byte[] digest) =>
+        MatchesOfficial(officialHashes, id, author, digest);
+
+    // 恒定时间比较 SHA-512 摘要：先要求期望值是与摘要等长的十六进制，
+    // 再逐字节比较，避免经字符串比较泄露时序信息；任何不匹配均不授予
+    // 官方身份。
+    // Constant-time SHA-512 digest comparison: requires an expectation the
+    // same length as the digest in hex, then compares byte by byte to avoid
+    // leaking timing information through string comparison; any mismatch
+    // fails closed (community).
+    private static bool MatchesOfficial(Dictionary<string, string> hashes, string id, string author, byte[] digest)
+    {
+        if (author != OfficialAuthor || !hashes.TryGetValue(id, out var expected) ||
+            expected.Length != digest.Length * 2)
+            return false;
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expected), digest);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    // 官方身份只来自同一官方提交的哈希清单；第三方索引一律不授予
+    // 官方徽标，防止第三方源伪造官方插件。清单缺失、损坏或网络
+    // 不可用时返回空字典：按社区插件处理（安全降级，宁缺勿假），
+    // 官方徽标短暂消失可通过重新刷新恢复。
+    // Official status only comes from the pinned official hash list;
+    // third-party indexes never grant the official badge, preventing a
+    // third-party source from impersonating official plugins. A missing,
+    // malformed, or unreachable list means community (fail closed: better
+    // to under-claim than to over-claim); refreshing restores the badge.
+    private async Task<Dictionary<string, string>> ReadHashesAsync(Uri snapshot, CancellationToken token)
+    {
+        if (source != OfficialIndex) return new();
+        var bytes = await ReadAssetAsync(new Uri(snapshot, "official-sha512.json"), token).ConfigureAwait(false);
+        if (bytes is null) return new();
+        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(bytes) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
     private readonly Uri source = index ?? OfficialIndex;
     // 图标缓存（按路径去重，惰性加载）。
     // Icon cache (deduplicated by path, lazily loaded).
@@ -96,7 +143,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     // 网络/IO 错误返回 null（资源加载失败不致命）。
     // Reads an asset: 5-second timeout, enforced HTTPS, 512KB limit;
     // network/IO errors return null (asset load failures are not fatal).
-    private async Task<byte[]?> ReadAssetAsync(Uri uri, CancellationToken token)
+    private async Task<byte[]?> ReadAssetAsync(Uri uri, CancellationToken token, long? hashSize = null)
     {
         try
         {
@@ -106,6 +153,14 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             RequireHttps(response.RequestMessage?.RequestUri ?? uri);
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            if (hashSize is { } size)
+            {
+                using var hash = SHA512.Create();
+                using var sink = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
+                var count = await PluginFiles.CopyAsync(stream, sink, size, null, timeout.Token).ConfigureAwait(false);
+                sink.FlushFinalBlock();
+                return count == size ? hash.Hash : null;
+            }
             using var buffer = new MemoryStream();
             await PluginFiles.CopyAsync(stream, buffer, 512 * 1024, null, timeout.Token).ConfigureAwait(false);
             return buffer.ToArray();
@@ -195,6 +250,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 throw new InvalidDataException("Invalid direct plugin index");
         }, token).ConfigureAwait(false);
         var details = new List<PluginDetails>();
+        var hashes = await ReadHashesAsync(snapshotSource, token).ConfigureAwait(false);
         var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in catalog.Plugins)
         {
@@ -231,14 +287,19 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 Path.GetExtension(logoPath).Equals(".png", StringComparison.OrdinalIgnoreCase))
                 logoUri = new Uri(metadataUri, PluginFiles.Relative(logoPath));
             var detail = new PluginDetails(1, info.Id, info.Name, info.Author, info.Description, info.Category,
-                path[0] + "/" + info.Icon, info.License, false, false, new() { [info.Channel] = info.Version }, [release])
+                path[0] + "/" + info.Icon, info.License, false, entry.Delisted || info.Delisted, new() { [info.Channel] = info.Version }, [release])
             {
+                IsOfficial = info.Author == OfficialAuthor && hashes.ContainsKey(info.Id) &&
+                    package.Size is > 0 and <= 256L * 1024 * 1024 &&
+                    await ReadAssetAsync(package.Url, token, package.Size).ConfigureAwait(false) is { } digest &&
+                    MatchesOfficial(hashes, info.Id, info.Author, digest),
                 Localizations = info.Localizations ?? entry.Localizations, Logo = logo, LogoUri = logoUri
             };
             Validate(info.Id, null, detail);
             details.Add(detail);
             offline |= cached;
         }
+        officialHashes = hashes;
         return new(details.ToArray(), offline || cachedIndex);
     }
 
@@ -279,8 +340,6 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             foreach (var package in release.Packages)
             {
                 RequireHttps(package.Url);
-                if (package.Signature is { } signature)
-                    RequireHttps(signature.Url);
                 if (package.Size <= 0 || package.Sha256 is not { Length: 64 } ||
                     !package.Sha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
                     package.Platforms is not { Length: > 0 } || package.Architectures is not { Length: > 0 })

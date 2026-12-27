@@ -1,3 +1,4 @@
+# 直接读取环境变量，避免密钥中的美元符号或引号被再次解释。
 # Read the environment directly so '$' and quotes in a key survive unchanged.
 param(
     [string]$OutputPath = (Join-Path $PSScriptRoot "../.config/curseforge.local.json")

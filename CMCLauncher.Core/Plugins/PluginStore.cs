@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 插件存储：管理已安装插件记录与本地插件索引。
@@ -75,6 +75,27 @@ public sealed class PluginStore
 
     public string? ReadError { get; }
     public PluginEnvironment Environment { get; }
+    // 标识只反映本地 DLL 的内容，不控制插件加载。
+    // The badge describes the installed DLL and never gates plugin loading.
+    public async Task<bool> IsOfficialAsync(InstalledPlugin plugin)
+    {
+        if (plugin.Manifest.Author != PluginRegistry.OfficialAuthor) return false;
+        try
+        {
+            var directory = InstallDirectory(plugin);
+            var manifest = await ReadManifestAsync(directory, CancellationToken.None).ConfigureAwait(false);
+            if (manifest.Id != plugin.Manifest.Id || manifest.Version != plugin.Manifest.Version) return false;
+            await using var file = File.OpenRead(Path.Combine(directory, GetEntry(manifest).Assembly));
+            using var hash = SHA512.Create();
+            return Registry.MatchesOfficial(manifest.Id, manifest.Author, await hash.ComputeHashAsync(file).ConfigureAwait(false));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or JsonException or InvalidOperationException or BadImageFormatException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     public PluginRegistry Registry { get; }
     public IReadOnlyList<InstalledPlugin> Installed => installed;
     public bool SafeMode => System.Environment.GetCommandLineArgs().Contains("--disable-plugins", StringComparer.Ordinal)

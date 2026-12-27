@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 检查更换加载器和游戏版本时的配置持久化、失败恢复与存档保留。
+// Test persistence, recovery and world preservation when switching loaders or game versions.
+// ============================================================================
 using System.Text.Json.Nodes;
 using CMCLauncher;
 
@@ -55,6 +61,8 @@ static class LoaderVersionChangeTests
             if (loader == "fabric")
             {
                 var settings = Path.Combine(root, "settings.json");
+                // 临时用同名目录阻止写入配置，验证保存失败时内存状态和版本文件都能恢复。
+                // Block the settings write with a directory of the same name to test rollback of both memory and disk state.
                 var settingsBackup = settings + ".fixture";
                 File.Move(settings, settingsBackup);
                 Directory.CreateDirectory(settings);

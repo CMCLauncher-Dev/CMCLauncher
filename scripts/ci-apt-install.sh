@@ -1,4 +1,5 @@
 #!/bin/sh
+# 仅在临时 CI 环境中尝试备用镜像和域名解析方案以恢复软件包安装。
 # Recover package installation on disposable hosted runners without depending on one DNS/mirror.
 set -eu
 

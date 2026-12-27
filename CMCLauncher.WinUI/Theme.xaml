@@ -3,6 +3,7 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 >
   <!-- 此字典声明按钮和导航项样式；是否生效取决于资源引用处是否合并了它。 -->
+  <!-- Button and navigation styles apply where this dictionary is merged. -->
   <Style TargetType="Button">
     <Setter
       Property="CornerRadius"

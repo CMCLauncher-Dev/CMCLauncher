@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 联动游戏版本、加载器和构建版本选择器，确认后应用实例配置。
+// Keep game, loader and build choices in sync and apply the confirmed instance settings.
+// ============================================================================
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -134,6 +140,8 @@ public sealed partial class MainWindow
         {
             if (editorLifetime.IsCancellationRequested)
                 return;
+            // 切换版本后取消上次查询，避免迟到的响应覆盖当前列表。
+            // Cancel the previous lookup so a late response cannot replace the current build list.
             lookup?.Cancel();
             using var request = CancellationTokenSource.CreateLinkedTokenSource(editorLifetime.Token);
             lookup = request;

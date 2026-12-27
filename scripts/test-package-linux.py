@@ -1,3 +1,4 @@
+# 不调用原生打包工具，直接检查 Linux 包目录布局和元数据。
 """Check Linux package layout and metadata without invoking native packaging tools."""
 
 import importlib.util

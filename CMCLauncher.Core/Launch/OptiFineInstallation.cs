@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 解析适配当前游戏版本的 OptiFine 构建，运行补丁程序并生成启动配置。
+// Find compatible OptiFine builds, run the patcher and assemble the launch profile.
+// ============================================================================
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json.Nodes;
@@ -13,6 +19,8 @@ public sealed partial class LauncherCore
     static string OptiFineBuildPattern(string gameVersion) =>
         $@"(?:preview_)?OptiFine_{Regex.Escape(gameVersion)}_HD_[A-Za-z0-9_]+";
 
+    // 只接受指定版本的镜像条目。去重后把预览版排在稳定版之后。
+    // Match the requested game version, remove duplicates and list previews after stable builds.
     internal static List<string> OptiFineBuilds(string html, string gameVersion) =>
         Regex.Matches(html, $@"href=['""]https?://optifine\.net/adloadx\?f=({OptiFineBuildPattern(gameVersion)})\.jar['""]")
             .Select(match => match.Groups[1].Value)
@@ -76,6 +84,8 @@ public sealed partial class LauncherCore
         await Download(client.S("url"), clientJar, client.S("sha1"), size: client.Int("size"), ct: ct);
 
         Directory.CreateDirectory(Path.GetDirectoryName(library)!);
+        // 将安装器、补丁输出和包装库分开暂存，避免失败时留下半成品。
+        // Stage the installer, patch output and wrapper separately to keep incomplete artifacts out of the library.
         var staging = library + "." + Guid.NewGuid().ToString("N");
         var installer = staging + ".installer.jar";
         var patched = staging + ".patched.jar";
@@ -88,6 +98,8 @@ public sealed partial class LauncherCore
             var download = OptiFineDownloadLink(await mirror.Content.ReadAsStringAsync(ct), build);
             await Download(download.AbsoluteUri, installer, ct: ct);
 
+            // 安装器未内置专用包装库时，沿用标准 LaunchWrapper 坐标。
+            // Use the standard LaunchWrapper coordinate unless the installer provides its own wrapper.
             var wrapperCoordinate = "net.minecraft:launchwrapper:1.12";
             using (var archive = ZipFile.OpenRead(installer))
             {
@@ -168,6 +180,8 @@ public sealed partial class LauncherCore
         }
         catch (OperationCanceledException)
         {
+            // 等待子进程退出后再清理临时文件，避免与补丁程序的写入冲突。
+            // Wait for the child process to exit before cleaning up files it may still be writing.
             try { process.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) when (process.HasExited) { }
             await process.WaitForExitAsync();

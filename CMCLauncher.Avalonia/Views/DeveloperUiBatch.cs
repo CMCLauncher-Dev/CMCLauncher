@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 依次打开可用页面并滚动截图，导出结束后按需恢复导航位置。
+// Navigate and capture scrollable pages in sequence, restoring the original view when appropriate.
+// ============================================================================
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -112,6 +118,8 @@ public sealed partial class MainWindow
         }
         finally
         {
+            // 仅在导出仍控制当前页面时恢复原位置，避免覆盖用户主动进行的导航。
+            // Restore the original position only if the export still owns the page, preserving manual navigation.
             if (OwnsPage())
             {
                 await Navigate(origin);

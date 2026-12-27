@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 遍历可视树，记录控件层级和布局，将可绘制图层导出为矢量图或位图。
+// Walk the visual tree, record layout and hierarchy, and export painted layers as vectors or bitmaps.
+// ============================================================================
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Xml.Linq;
 using Microsoft.UI.Input;
@@ -82,6 +88,8 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(modes, Ui("Export"));
             await WaitForUiExportLayout();
             var inspectedPage = page;
+            // 先记录可选控件，用户完成选择后再对照当前可视树检查。
+            // Record candidate controls before selection and compare them with the live visual tree afterward.
             var candidates = DescribeUi();
             var controls = new ListBox
             {
@@ -166,6 +174,8 @@ public sealed partial class MainWindow
         var width = ModpackDropRoot.ActualWidth;
         var height = ModpackDropRoot.ActualHeight;
         var scale = ModpackDropRoot.XamlRoot.RasterizationScale;
+        // 由前端提供布局和渲染回调，共享导出器负责筛选图层和写入文件。
+        // The frontend supplies layout and rendering callbacks. The shared exporter filters layers and writes files.
         return UiAssetExport.WriteAsync(destination, exportRoute ?? route, "winui", width, height, scale,
             sources, selected, referenceOnly,
             path => RenderUiBitmap(path, ModpackDropRoot), path => RenderUiBlank(path),
@@ -407,6 +417,8 @@ public sealed partial class MainWindow
     static async Task<UiAssetCapture> RenderUiBitmap(string path, FrameworkElement element,
         IReadOnlyList<FrameworkElement>? hide = null, bool isolate = false)
     {
+        // 隔离渲染会临时修改子控件状态，按相反顺序恢复，异常时也要执行。
+        // Undo temporary changes to child controls in reverse order, even if isolated rendering fails.
         var restore = new Stack<Action>();
         var bitmap = new RenderTargetBitmap();
         var scale = element.XamlRoot.RasterizationScale;

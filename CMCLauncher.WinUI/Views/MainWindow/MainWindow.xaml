@@ -15,6 +15,7 @@
     <!-- 动态壁纸视频背景：铺满整个窗口（含标题栏），位于所有内容之下。
          不显示传输控件、静音并循环播放；由 ApplyTheme 根据 CustomBackground
          扩展名在图片与视频之间切换。 -->
+    <!-- The muted video loops behind the entire window, including the title bar. ApplyTheme selects video or image by file extension. -->
     <MediaPlayerElement
       x:Name="VideoWallpaper"
       Grid.Row="0"
@@ -25,6 +26,7 @@
       Opacity="0"
     />
     <!-- 隐藏控件绑定系统主题画刷，ThemeCustomization.cs 从这些对象读取当前主题颜色。 -->
+    <!-- ThemeCustomization.cs reads system theme colors through these hidden controls. -->
     <Grid Visibility="Collapsed">
       <Border
         x:Name="NativeBackground"
@@ -487,6 +489,7 @@
                 />
               </Grid>
               <!-- 滚动容器跨页面复用，导航后由代码重置滚动位置并约束正文测量宽度。 -->
+              <!-- Pages reuse this viewport. Navigation resets the offset and constrains the measured content width. -->
               <ScrollViewer
                 x:Name="PageViewport"
                 Grid.Row="1"
@@ -598,6 +601,7 @@
     </SplitView>
     <!-- Win7 Aero 风格的顶部玻璃高光层：仅在 MicaEffect 开启且 GlassStyle=="aero" 时显示，
          用于模拟 Aero 玻璃窗框顶部的弧形反光。IsHitTestVisible 关闭以免拦截交互。 -->
+    <!-- The Aero highlight is shown only with MicaEffect and the aero style. It ignores input to keep controls interactive. -->
     <Border
       x:Name="AeroGlassHighlight"
       Grid.RowSpan="2"

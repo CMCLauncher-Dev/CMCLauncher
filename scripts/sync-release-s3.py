@@ -1,3 +1,4 @@
+# 在发布镜像中分别保留最新的稳定版和测试版 ZIP。
 """Keep the latest stable and beta ZIP in the release mirror."""
 import os
 import re

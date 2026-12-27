@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 显示游戏退出码、日志和本地分析结果，并提供可选的分析插件入口。
+// Show the exit code, logs and local findings, with an optional link to the analysis plugin.
+// ============================================================================
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -74,6 +80,8 @@ public sealed partial class MainWindow
             {
                 if (!CrashAnalysis.ShouldPrompt(Market, CrashAnalysis.AvaloniaPluginId))
                     return;
+                // 关闭报告窗口后还要导航到分析页，不能在关闭回调中退出启动器。
+                // Keep the launcher alive when closing the report to navigate to the analysis page.
                 openAnalysis = true;
                 window.Close();
                 await Navigate("plugin:" + CrashAnalysis.AvaloniaPluginId, crashLog: notice.Log);
@@ -103,6 +111,8 @@ public sealed partial class MainWindow
         gameCrashWindowsOpen++;
         window.Closed += (_, _) =>
         {
+            // 多个游戏可能同时崩溃，最后一个报告关闭后才检查退出条件。
+            // Several games can crash at once. Check the exit policy only after the final report closes.
             gameCrashWindowsOpen--;
             if (!closing && !openAnalysis && gameCrashWindowsOpen == 0 && !session.GameRunning
                 && session.Store.Config.Settings.LauncherVisibility == "hide_close")

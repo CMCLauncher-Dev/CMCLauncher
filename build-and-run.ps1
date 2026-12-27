@@ -1,3 +1,5 @@
+# 处理本地构建参数，按选项决定构建后是否启动应用。
+# Process local build arguments and launch the application unless the caller requests a build only.
 param(
     [switch]$NoLaunch,
     [switch]$CleanProfile,

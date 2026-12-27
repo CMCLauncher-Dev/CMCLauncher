@@ -1,3 +1,9 @@
+// ============================================================================
+// 文件说明 / File Overview
+// ----------------------------------------------------------------------------
+// 记录游戏资源上次通过校验时的文件状态，减少重复启动时的哈希计算。
+// Record file metadata after verification to avoid hashing unchanged assets on every launch.
+// ============================================================================
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -52,6 +58,8 @@ internal sealed class AssetVerificationCache
         return new(file, null);
     }
 
+    // 时间戳必须落在最近七天内，系统时钟回拨后也不能复用未来的记录。
+    // Accept only the last seven days of stamps and reject future entries after a clock rollback.
     public bool Matches(FileInfo info, string hash, long size)
     {
         var now = DateTime.UtcNow.Ticks;
