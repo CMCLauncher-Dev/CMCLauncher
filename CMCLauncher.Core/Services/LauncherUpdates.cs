@@ -210,8 +210,9 @@ public sealed class LauncherUpdates(HttpClient client)
     // 内置的 GitHub 加速下载前缀候选，下载前会同用户自定义前缀一起做连通性测速。
     // Built-in GitHub accelerated download prefix candidates; they are
     // connectivity-tested together with the user's custom prefix before
-    // downloading.
-    static readonly string[] KnownMirrors =
+    // downloading. Also shared with the plugin registry market for its
+    // parallel prefix racing.
+    internal static readonly string[] KnownMirrors =
     [
         "https://ghfast.top",
         "https://ghproxy.net",

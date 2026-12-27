@@ -39,7 +39,7 @@ public sealed class PluginStore
     private InstalledPlugin[] installed = Array.Empty<InstalledPlugin>();
     private sealed record LocalIndex(int SchemaVersion, InstalledPlugin[] Plugins);
 
-    public PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry = null, string? programDirectory = null)
+    public PluginStore(string launcherRoot, HttpClient http, PluginEnvironment environment, Uri? registry = null, string? programDirectory = null, Action<string>? diagnostic = null)
     {
         this.http = http;
         Environment = environment;
@@ -50,7 +50,7 @@ public sealed class PluginStore
         legacyRoot = Path.Combine(launcherRoot, "Plugins");
         data = Path.Combine(launcherRoot, "PluginData");
         statePath = Path.Combine(root, "index.json");
-        Registry = new(http, Path.Combine(root, "registry-cache"), registry);
+        Registry = new(http, Path.Combine(root, "registry-cache"), registry, diagnostic);
         try
         {
             // 优先读取选定目录的索引，再兼容用户目录中的旧记录。

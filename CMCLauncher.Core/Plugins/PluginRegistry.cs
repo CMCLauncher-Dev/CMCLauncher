@@ -22,7 +22,7 @@ namespace CMCLauncher.Plugins;
 // 插件注册表客户端：负责索引读取、缓存、资源加载与校验。
 // Plugin registry client: responsible for index reading, caching, asset
 // loading, and validation.
-public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? index = null)
+public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? index = null, Action<string>? diagnostic = null)
 {
     // 官方插件索引地址。/ The official plugin index URL.
     public static readonly Uri OfficialIndex = new("https://raw.githubusercontent.com/CMCLauncher-Dev/CMCLauncher-Plugins/main/plugins/index.json");
@@ -43,6 +43,12 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     // The index URL actually used (defaults to the official index).
     internal const string OfficialAuthor = "CMCLauncher-Dev";
     private Dictionary<string, string> officialHashes = new();
+    // 最近一次直连索引竞速的获胜来源基底：raw CDN 被阻断时，
+    // 图标等后续相对资源解析走加速源（jsDelivr 镜像或加速前缀）。
+    // The base of the most recent direct-index race winner: when the raw
+    // CDN is blocked, subsequent relative assets (icons etc.) resolve
+    // through the accelerated source (jsDelivr mirror or acceleration prefix).
+    private Uri? acceleratedSource;
 
     internal bool MatchesOfficial(string id, string author, byte[] digest) =>
         MatchesOfficial(officialHashes, id, author, digest);
@@ -103,7 +109,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     // HTTPS.
     public Uri AssetUri(string path)
     {
-        var uri = new Uri(source, PluginFiles.Relative(path));
+        var uri = new Uri(acceleratedSource ?? source, PluginFiles.Relative(path));
         RequireHttps(uri);
         return uri;
     }
@@ -145,6 +151,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     // network/IO errors return null (asset load failures are not fatal).
     private async Task<byte[]?> ReadAssetAsync(Uri uri, CancellationToken token, long? hashSize = null)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -159,15 +166,21 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 using var sink = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
                 var count = await PluginFiles.CopyAsync(stream, sink, size, null, timeout.Token).ConfigureAwait(false);
                 sink.FlushFinalBlock();
+                clock.Stop();
+                diagnostic?.Invoke($"PluginRegistry asset {uri} hashed {count}/{size} bytes in {clock.ElapsedMilliseconds} ms");
                 return count == size ? hash.Hash : null;
             }
             using var buffer = new MemoryStream();
             await PluginFiles.CopyAsync(stream, buffer, 512 * 1024, null, timeout.Token).ConfigureAwait(false);
+            clock.Stop();
+            diagnostic?.Invoke($"PluginRegistry asset {uri} read {buffer.Length} bytes in {clock.ElapsedMilliseconds} ms");
             return buffer.ToArray();
         }
         catch (Exception error) when (!token.IsCancellationRequested &&
             error is HttpRequestException or OperationCanceledException or IOException or InvalidDataException)
         {
+            clock.Stop();
+            diagnostic?.Invoke($"PluginRegistry asset {uri} failed after {clock.ElapsedMilliseconds} ms: {error.GetType().Name}");
             return null;
         }
     }
@@ -236,7 +249,16 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         {
             try
             {
-                var (revision, cachedRevision) = await GetAsync<GitRevision>(OfficialRevision, item =>
+                // 提交查询 API 与每个 GitHub 加速前缀并行竞速，取最快成功回复；
+                // 镜像代理转发同一 official 提交 JSON，快照固定逻辑不变。
+                // The commit query API races against every GitHub acceleration
+                // prefix and uses the fastest successful reply; the proxies
+                // forward the same official commit JSON, so the snapshot
+                // pinning logic is unchanged.
+                var revisionCandidates = new List<Uri> { OfficialRevision };
+                foreach (var prefix in LauncherUpdates.KnownMirrors)
+                    revisionCandidates.Add(WithAccelerationPrefix(OfficialRevision, prefix));
+                var (revision, cachedRevision, _) = await RaceGetAsync<GitRevision>(revisionCandidates, item =>
                 {
                     if (item.Sha is not { Length: 40 } || !item.Sha.All(Uri.IsHexDigit))
                         throw new InvalidDataException("Invalid plugin repository commit");
@@ -266,26 +288,35 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 item.Plugins.Select(p => p.Id).Distinct().Count() != item.Plugins.Length)
                 throw new InvalidDataException("Invalid direct plugin index");
         }
-        try
+        // 官方索引与每个加速源（raw CDN、jsDelivr 镜像、GitHub 加速前缀）
+        // 并行发起请求，谁先成功返回就用谁的回复；raw CDN 被阻断时，
+        // jsDelivr/加速前缀会自动胜出。镜像与代理提供与仓库同一 ref 的
+        // 内容，因此 SHA-512 校验与官方徽标判定在胜出源上继续生效。
+        // The official index races against every accelerated source (raw CDN,
+        // jsDelivr mirror, GitHub acceleration prefixes) in parallel and the
+        // fastest successful reply wins; when the raw CDN is blocked the
+        // jsDelivr/acceleration prefixes win instead. Mirrors and proxies
+        // serve the same ref as the repository, so SHA-512 verification and
+        // the official badge stay intact on the winning source.
+        var indexCandidates = new List<Uri> { snapshotSource };
+        if (source == OfficialIndex)
         {
-            (catalog, cachedIndex) = await GetAsync<DirectIndex>(snapshotSource, ValidateIndex, token).ConfigureAwait(false);
+            indexCandidates.Add(ToJsDelivrMirror(snapshotSource));
+            foreach (var prefix in LauncherUpdates.KnownMirrors)
+                indexCandidates.Add(WithAccelerationPrefix(snapshotSource, prefix));
         }
-        catch (IOException)
-        {
-            // raw CDN 在部分网络被阻断时，回退到 jsDelivr 镜像重读官方
-            // 索引；镜像提供与 GitHub 仓库同一 ref 的内容，SHA-512 校验
-            // 与官方徽标判定在同一镜像源上继续生效。
-            // When the raw CDN is blocked, refetch the official index from
-            // the jsDelivr mirror; the mirror serves the same ref from the
-            // GitHub repository, so SHA-512 verification and the official
-            // badge stay intact on the same mirror source.
-            if (source != OfficialIndex)
-                throw;
-            snapshotSource = ToJsDelivrMirror(snapshotSource);
-            (catalog, cachedIndex) = await GetAsync<DirectIndex>(snapshotSource, ValidateIndex, token).ConfigureAwait(false);
-        }
-        var details = new List<PluginDetails>();
+        (catalog, cachedIndex, snapshotSource) = await RaceGetAsync<DirectIndex>(indexCandidates, ValidateIndex, token).ConfigureAwait(false);
+        // 竞速获胜的源基底一路传递：info.json、哈希清单、下载与图标等
+        // 后续相对资源都从获胜源解析，避免直连 raw CDN 被阻断。
+        // The winning source base propagates through: info.json, the hash
+        // list, downloads, icons and later relative assets all resolve from
+        // the winner, avoiding the blocked raw CDN.
+        acceleratedSource = snapshotSource;
         var hashes = await ReadHashesAsync(snapshotSource, token).ConfigureAwait(false);
+
+        // 先串行校验元数据路径格式与目录唯一性（纯本地校验，无网络开销）。
+        // Validate metadata path format and directory uniqueness serially
+        // first (purely local validation, no network cost).
         var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in catalog.Plugins)
         {
@@ -293,6 +324,18 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             var path = PluginFiles.Relative(entry.Metadata).Split('/');
             if (path.Length != 2 || path[1] != "info.json" || !directories.Add(path[0]))
                 throw new InvalidDataException("Invalid direct plugin metadata path");
+        }
+
+        // info.json / changelog / 官方 DLL 校验相互独立，并行读取并限并发，
+        // 避免加速源的高延迟在插件目录上逐项串行叠加（串行时每个插件
+        // 要等若干秒，市场加载动辄一两分钟）。
+        // info.json, changelog and the official DLL verification are
+        // independent, so they are read in parallel with bounded concurrency
+        // instead of stacking per-plugin latency serially (which made the
+        // market take a minute or two to load).
+        async ValueTask<(PluginDetails Detail, bool Cached)> ReadPluginAsync(DirectIndexEntry entry)
+        {
+            var path = PluginFiles.Relative(entry.Metadata).Split('/');
             var metadataUri = new Uri(snapshotSource, entry.Metadata);
             var (info, cached) = await GetAsync<DirectPluginInfo>(metadataUri, item =>
             {
@@ -331,11 +374,25 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 Localizations = info.Localizations ?? entry.Localizations, Logo = logo, LogoUri = logoUri
             };
             Validate(info.Id, null, detail);
-            details.Add(detail);
-            offline |= cached;
+            return (detail, cached);
         }
+
+        var results = new PluginDetails[catalog.Plugins.Length];
+        var cachedFlags = new bool[catalog.Plugins.Length];
+        using var gate = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount, 2, 8));
+        await Task.WhenAll(catalog.Plugins.Select(async (entry, index) =>
+        {
+            await gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                (results[index], cachedFlags[index]) = await ReadPluginAsync(entry).ConfigureAwait(false);
+            }
+            finally { gate.Release(); }
+        })).ConfigureAwait(false);
+        foreach (var flag in cachedFlags)
+            offline |= flag;
         officialHashes = hashes;
-        return new(details.ToArray(), offline || cachedIndex);
+        return new(results, offline || cachedIndex);
     }
 
     // 校验插件详情与索引条目的一致性：
@@ -413,6 +470,67 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         return new Uri($"https://cdn.jsdelivr.net/gh/{parts[0]}/{parts[1]}@{parts[2]}/" + tail);
     }
 
+    // 把 GitHub 加速前缀拼到 URI 前（与 LauncherUpdates 相同的加速方案）。
+    // Prepends a GitHub acceleration prefix to the URI (the same
+    // acceleration scheme as LauncherUpdates).
+    static Uri WithAccelerationPrefix(Uri uri, string prefix) =>
+        new(prefix.TrimEnd('/') + "/" + uri.AbsoluteUri);
+
+    // 对候选来源并行发起带缓存的 JSON 读取，返回最快成功回复及获胜源：
+    // 单个候选失败静默忽略，胜出即返回，其余候选在后台自然收尾；
+    // 全部失败时抛 IOException（保留 Registry unavailable 的既有语义）。
+    // 开启 debug 日志时，每个候选的请求地址与耗时都会被记录。
+    // Races a cached JSON read across the candidate sources and returns the
+    // fastest successful reply together with the winning source: a single
+    // candidate failure is silently ignored, the winner is returned as soon
+    // as it appears while the rest finish in the background, and IOException
+    // (with the existing "Registry unavailable" semantics) is thrown only
+    // when every candidate fails. When debug logging is enabled, each
+    // candidate's request URL and elapsed time are recorded.
+    private async Task<(T Data, bool Offline, Uri Winner)> RaceGetAsync<T>(IReadOnlyList<Uri> candidates, Action<T> validate, CancellationToken token)
+    {
+        Exception? failure = null;
+        var totalMs = System.Diagnostics.Stopwatch.StartNew();
+        var winner = new TaskCompletionSource<(T Data, bool Offline, Uri Winner)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var whenAll = Task.WhenAll(candidates.Select(CandidateAsync));
+        // 观察后台任务的异常，避免取消场景下的未观察任务异常。
+        // Observe the background tasks' exceptions to avoid unobserved task faults on cancellation.
+        _ = whenAll.ContinueWith(static _ => { }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        var finished = await Task.WhenAny(winner.Task, whenAll).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (finished != winner.Task)
+        {
+            diagnostic?.Invoke($"PluginRegistry race failed for {candidates.Count} sources ({TimeSpan.FromMilliseconds(totalMs.ElapsedMilliseconds):g})");
+            throw new IOException($"Registry unavailable: {candidates[0]}", failure);
+        }
+        var result = await winner.Task.ConfigureAwait(false);
+        diagnostic?.Invoke($"PluginRegistry race won by {result.Winner} in {totalMs.ElapsedMilliseconds} ms (offline={result.Offline})");
+        return result;
+
+        // 每个候选使用独立秒表计时，成功后记录其源与耗时。
+        // Each candidate uses its own stopwatch; success records the source
+        // and elapsed time.
+        async Task CandidateAsync(Uri uri)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var (data, offline) = await GetAsync<T>(uri, validate, token).ConfigureAwait(false);
+                clock.Stop();
+                diagnostic?.Invoke($"PluginRegistry candidate {uri} succeeded in {clock.ElapsedMilliseconds} ms (offline={offline})");
+                winner.TrySetResult((data, offline, uri));
+            }
+            catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or IOException or
+                InvalidDataException or JsonException or FormatException or ArgumentException or OperationCanceledException or KeyNotFoundException)
+            {
+                clock.Stop();
+                diagnostic?.Invoke($"PluginRegistry candidate {uri} failed after {clock.ElapsedMilliseconds} ms: {error.GetType().Name}");
+                Interlocked.CompareExchange(ref failure, error, null);
+            }
+        }
+    }
+
     // 带缓存的 JSON 读取：先尝试本地缓存（按 URI 的 SHA-256 命名），
     // 再发起网络请求（12 秒超时、ETag 协商、4 大小限制）；
     // 网络失败时回退到缓存（标记离线），无缓存则抛出 IOException。
@@ -422,6 +540,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     // cache (marked offline), or throws IOException when no cache exists.
     private async Task<(T Data, bool Offline)> GetAsync<T>(Uri uri, Action<T> validate, CancellationToken token)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         RequireHttps(uri);
         var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(uri.AbsoluteUri)));
         var file = Path.Combine(cacheDirectory, key + ".json");
@@ -464,7 +583,11 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
                 RequireHttps(response.RequestMessage?.RequestUri ?? uri);
                 if (response.StatusCode == HttpStatusCode.NotModified && cache is not null)
+                {
+                    clock.Stop();
+                    diagnostic?.Invoke($"PluginRegistry get {uri} not-modified in {clock.ElapsedMilliseconds} ms");
                     return (cachedValue!, false);
+                }
                 response.EnsureSuccessStatusCode();
                 await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
                 using var buffer = new MemoryStream();
@@ -477,6 +600,8 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
+                clock.Stop();
+                diagnostic?.Invoke($"PluginRegistry get {uri} succeeded in {clock.ElapsedMilliseconds} ms (attempt {attempt + 1})");
                 return (data, false);
             }
             catch (Exception error) when (!token.IsCancellationRequested &&
@@ -485,8 +610,13 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 failure = error;
             }
         }
+        clock.Stop();
         if (cache is not null)
+        {
+            diagnostic?.Invoke($"PluginRegistry get {uri} cache fallback in {clock.ElapsedMilliseconds} ms: {failure?.GetType().Name}");
             return (cachedValue!, true);
+        }
+        diagnostic?.Invoke($"PluginRegistry get {uri} unavailable after {clock.ElapsedMilliseconds} ms: {failure?.GetType().Name}");
         throw new IOException($"Registry unavailable: {uri}", failure);
     }
 }
