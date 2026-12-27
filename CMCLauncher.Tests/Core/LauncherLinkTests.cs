@@ -99,7 +99,11 @@ internal static class LauncherLinkTests
         // 独立节流域：短冷却（基础 100ms、至多 3 级退避=800ms）在秒级内验证
         // 指数退避与消费复位，避免真实 3 秒冷却拖慢测试。
         using var gated = new LauncherLinkActivation(
-            profile + "-gate", allowLocalReplacement: false, installCooldownMs: 100, maxInstallBackoffShifts: 3);
+            profile + "-gate",
+            allowLocalReplacement: false,
+            installCooldownMs: 100,
+            maxInstallBackoffShifts: 3,
+            installQuietDecayMs: 400);
         await using var gatedLinks = gated.ReadAllAsync().GetAsyncEnumerator();
         check(gated.Enqueue(install) && !gated.Enqueue(otherInstall)
             && await gatedLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
@@ -129,6 +133,32 @@ internal static class LauncherLinkTests
             && await gatedLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
             && gatedLinks.Current == plugin,
             "Install links recover after a quiet period longer than the capped backoff window");
+
+        // 静默衰减：攻击暂停超过阈值后退避计数减半回落，合法用户不被残留的
+        // 高位窗口长期拖累（基础 100ms、至多 3 级退避、静默阈值 200ms）。
+        // Decay: when the quiet period exceeds the threshold, the backoff counter
+        // halves so a stale elevated window cannot hold legitimate installs back.
+        using var decay = new LauncherLinkActivation(
+            profile + "-decay",
+            allowLocalReplacement: false,
+            installCooldownMs: 100,
+            maxInstallBackoffShifts: 3,
+            installQuietDecayMs: 200);
+        await using var decayLinks = decay.ReadAllAsync().GetAsyncEnumerator();
+        check(decay.Enqueue(install)
+            && await decayLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && decayLinks.Current == plugin,
+            "Decay baseline: the first install prompt is accepted and consumed");
+        check(!decay.Enqueue(install) && !decay.Enqueue(install) && !decay.Enqueue(install),
+            "Decay ramp: sustained retries escalate to the capped backoff window");
+        await Task.Delay(300);
+        check(!decay.Enqueue(install),
+            "Decay halves the backoff after a quiet period, shrinking the elevated window");
+        await Task.Delay(500);
+        check(decay.Enqueue(install) &&
+            await decayLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && decayLinks.Current == plugin,
+            "The decayed window expires sooner than the un-decayed cap, so the install entry recovers faster");
 
         var settings = new Settings();
         primary.SetAiAgentPermission(() => settings.AllowAiAgentControl);

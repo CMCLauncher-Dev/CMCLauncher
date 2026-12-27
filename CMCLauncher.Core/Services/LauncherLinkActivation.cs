@@ -34,23 +34,30 @@ public sealed class LauncherLinkActivation : IDisposable
     // 安装入口节流：URI 不提供可信的网站来源，同一配置下所有插件 ID 共用
     // 节流状态。基础冷却 3 秒；关闭窗口内每次被拒尝试都使该窗口按指数退避
     // 从当下延伸（×2，至多 6 次移位，最长约 3 分钟），从而压制浏览器等外部
-    // 来源的高频自动触发；普通链接（启动/下载等）始终不受影响。
+    // 来源的高频自动触发；一旦攻击暂停超过静默阈值，退避计数减半回落，避免
+    // 合法用户长期被残留的高位窗口拖累。普通链接（启动/下载等）始终不影响。
     // Install entry throttling: activations have no trusted web origin, so all
     // plugin IDs under a profile share the throttling state. The base cooldown
     // is 3 seconds; each rejected attempt inside the closed window extends it
     // exponentially from now (doubling, up to 6 shifts, ~3 minutes), suppressing
     // high-frequency auto-triggers from browsers and other external sources.
-    // Normal links (launch/download etc.) are never affected.
+    // Once the attack pauses longer than the quiet-decay threshold the backoff
+    // counter is halved, so legitimate users are not held hostage by a stale
+    // elevated window. Normal links (launch/download etc.) are never affected.
     private readonly object installGate = new();
     /// <summary>基础冷却时长（毫秒）/ Base cooldown in milliseconds.</summary>
     private const int InstallCooldownMs = 3000;
     /// <summary>退避最大移位次数 / Maximum backoff shift count.</summary>
     private const int MaxInstallBackoffShifts = 6;
+    /// <summary>静默衰减阈值（毫秒）/ Quiet-decay threshold in milliseconds.</summary>
+    private const int InstallQuietDecayMs = 30000;
     private readonly int installCooldownMs;
     private readonly int maxInstallBackoffShifts;
+    private readonly int installQuietDecayMs;
     private bool installPending;
     private long nextInstallAt;
     private int installStrikes;
+    private long lastRejectAt;
     /// <summary>命名管道名称 / Named pipe name.</summary>
     private readonly string pipeName;
     /// <summary>AI 代理控制权限检查函数 / AI agent control permission check function.</summary>
@@ -69,6 +76,7 @@ public sealed class LauncherLinkActivation : IDisposable
         this.allowLocalReplacement = allowLocalReplacement;
         installCooldownMs = InstallCooldownMs;
         maxInstallBackoffShifts = MaxInstallBackoffShifts;
+        installQuietDecayMs = InstallQuietDecayMs;
         pipeName = LauncherLinkClient.PipeName(profile);
         owner = new Mutex(false, pipeName, out var first);
         IsPrimary = first;
@@ -77,16 +85,23 @@ public sealed class LauncherLinkActivation : IDisposable
     }
 
     /// <summary>
-    /// 测试专用构造：允许用短冷却参数验证节流/退避行为，生产代码只走公开构造。
-    /// Test-only constructor: accepts short cooldown parameters to exercise the
-    /// throttle/backoff behavior; production code always uses the public one.
+    /// 测试专用构造：允许用短冷却/静默参数验证节流、退避与衰减行为，
+    /// 生产代码只走公开构造。
+    /// Test-only constructor: accepts short cooldown/quiet parameters to
+    /// exercise the throttle, backoff and decay behavior; production code
+    /// always uses the public one.
     /// </summary>
     internal LauncherLinkActivation(
-        string profile, bool allowLocalReplacement, int installCooldownMs, int maxInstallBackoffShifts)
+        string profile,
+        bool allowLocalReplacement,
+        int installCooldownMs,
+        int maxInstallBackoffShifts,
+        int installQuietDecayMs)
         : this(profile, allowLocalReplacement)
     {
         this.installCooldownMs = installCooldownMs;
         this.maxInstallBackoffShifts = maxInstallBackoffShifts;
+        this.installQuietDecayMs = installQuietDecayMs;
     }
 
     /// <summary>是否为主实例（首个启动的实例）/ Whether this is the primary (first-launched) instance.</summary>
@@ -139,6 +154,15 @@ public sealed class LauncherLinkActivation : IDisposable
         {
             if (installPending || Environment.TickCount64 < nextInstallAt)
             {
+                var now = Environment.TickCount64;
+                // 被拒前先做静默衰减：若距上次被拒已超过静默阈值，说明攻击已经
+                // 缓和，退避计数减半回落，避免合法用户被残留的高位窗口长期拖累。
+                // Before striking, decay the counter: if the quiet period since the
+                // last rejection exceeds the threshold the attack has receded, so
+                // the backoff counter halves and legitimate users are not held up
+                // by a stale elevated window.
+                if (lastRejectAt != 0 && now - lastRejectAt >= installQuietDecayMs)
+                    installStrikes >>= 1;
                 // 窗口关闭内的每次被拒尝试都把冷却从当下按 2^strikes 延伸，
                 // 高频重试者必须持续等待越来越长的被拒时间；达到最大移位后
                 // 窗口依然随每次重试从当下滑动，静默期过后自动恢复。
@@ -148,7 +172,8 @@ public sealed class LauncherLinkActivation : IDisposable
                 // window still slides with every retry and recovers after rest.
                 if (installStrikes < maxInstallBackoffShifts)
                     installStrikes++;
-                nextInstallAt = Environment.TickCount64 + ((long)installCooldownMs << installStrikes);
+                lastRejectAt = now;
+                nextInstallAt = now + ((long)installCooldownMs << installStrikes);
                 return false;
             }
             installPending = links.Writer.TryWrite(link);
@@ -187,6 +212,7 @@ public sealed class LauncherLinkActivation : IDisposable
                         nextInstallAt = Environment.TickCount64 + installCooldownMs;
                         installPending = false;
                         installStrikes = 0;
+                        lastRejectAt = 0;
                     }
                 }
             }
