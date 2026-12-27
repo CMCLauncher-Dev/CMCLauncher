@@ -59,9 +59,36 @@ public sealed partial class MainWindow
     void SystemThemeChanged(UISettings sender, object args) =>
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (store.Config.Settings.Theme == "system")
-                ApplyTheme();
+            if (store.Config.Settings.Theme != "system")
+                return;
+            var previousLight = lightTheme;
+            ApplyTheme();
+            // 系统深浅模式真正翻转时，页面正文（如关于页）的文字颜色要跟随新模式；
+            // 画刷刷新之外再重渲当前页作保底，等价于用户切换板块再切回的效果。
+            // Windows 常连续推送多次通知，用标志防止并发重渲。
+            if (previousLight != lightTheme && !themedPageRebuilding)
+                _ = RebuildPageForThemeAsync();
         });
+
+    // 主题翻转时重渲当前页的并发守卫。
+    bool themedPageRebuilding;
+
+    async Task RebuildPageForThemeAsync()
+    {
+        themedPageRebuilding = true;
+        try
+        {
+            await RenderAsync();
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.Write("WARN", "主题切换后页面重渲失败：" + ex.Message);
+        }
+        finally
+        {
+            themedPageRebuilding = false;
+        }
+    }
 
     // 设置变更和系统主题通知都会走这里，颜色预设与浅/深模式分别处理。
     internal void ApplyTheme(bool refreshWallpaper = true)
