@@ -499,7 +499,14 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         var finished = await Task.WhenAny(winner.Task, whenAll).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (finished != winner.Task)
+        // whenAll 可能在超级度并发下先于 winner.Task 完成（例如镜像候选全部早于
+        // 官方源失败，Task.WhenAll 立即收尾）；此时 winner 未必未设置，不能据此
+        // 判定失败，需以 winner.Task 的真实完成状态为准。
+        // In hyper-concurrent scenarios whenAll may complete before winner.Task
+        // (e.g. every mirror candidate fails earlier while the official source is
+        // still in flight), which by itself does not mean the race failed; the
+        // winner task's actual completion state decides.
+        if (finished != winner.Task && !winner.Task.IsCompleted)
         {
             diagnostic?.Invoke($"PluginRegistry race failed for {candidates.Count} sources ({TimeSpan.FromMilliseconds(totalMs.ElapsedMilliseconds):g})");
             throw new IOException($"Registry unavailable: {candidates[0]}", failure);

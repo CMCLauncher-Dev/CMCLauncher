@@ -542,7 +542,8 @@ internal static class PluginTests
         {
             if (Offline || Failing.Contains(request.RequestUri!))
                 throw new HttpRequestException("Test network outage");
-            var bytes = Payload[request.RequestUri!];
+            if (!Payload.TryGetValue(request.RequestUri!, out var bytes))
+                throw new KeyNotFoundException($"missing {request.RequestUri}");
             var hash = $"\"{Convert.ToHexString(SHA256.HashData(bytes))}\"";
             if (request.Headers.IfNoneMatch.Any())
             {
