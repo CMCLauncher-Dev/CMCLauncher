@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 插件运行时：管理插件的加载作用域与页面租约，控制插件生命周期。
 //
-// Plugin  runtime:  manages  plugin  load  scopes  and  page  leases, 
+// Plugin  runtime:  manages  plugin  load  scopes  and  page  leases,
 // controlling  the  plugin  lifecycle.
 // ============================================================================
 
@@ -22,7 +22,10 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
         protected override Assembly? Load(AssemblyName name)
         {
             var simple = name.Name!;
-            if (simple == typeof(IPlugin).Assembly.GetName().Name || simple == typeof(TControl).Assembly.GetName().Name ||
+            // 从默认上下文共享宿主和界面程序集，确保插件与宿主使用相同的窗口及接口类型。
+            // Share host and UI assemblies from the default context so both sides see the same window and interface types.
+            if (simple == typeof(PluginStore).Assembly.GetName().Name || simple == Assembly.GetEntryAssembly()?.GetName().Name ||
+                simple == typeof(IPlugin).Assembly.GetName().Name || simple == typeof(TControl).Assembly.GetName().Name ||
                 simple == "Avalonia" || simple.StartsWith("Avalonia.", StringComparison.Ordinal) ||
                 simple is "WinRT.Runtime" or "Microsoft.WinUI" || simple.StartsWith("Microsoft.Windows", StringComparison.Ordinal))
                 return Default.LoadFromAssemblyName(name);
@@ -84,6 +87,17 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
                 assembly = scope.LoadFromAssemblyPath(path);
             var type = assembly.GetType(entry.Type, throwOnError: true)!;
             lease.Instance = Activator.CreateInstance(type);
+            // 工具工厂在这里完成初始化。窗口首次打开工具时才创建实例，安装验证不会打开页面。
+            // Initialize the tool factory here. The window creates the tool on first use, so installation checks do not open a page.
+            if (manifest.ApiVersion == "0.2")
+            {
+                if (lease.Instance is not ILauncherToolFactory tool)
+                    throw new InvalidDataException("Expected a desktop tool factory");
+                lease.Plugin = tool;
+                await tool.InitializeAsync(host, token);
+                await tool.EnableAsync(token);
+                return lease;
+            }
             if (lease.Instance is not IPluginPageFactory<TControl> factory)
                 throw new InvalidDataException("Entry point does not implement the host Plugin API");
             lease.Plugin = factory;
@@ -116,6 +130,11 @@ public sealed class PluginRuntime<TControl>(PluginStore store) where TControl : 
         }
         internal object? Instance;
         internal IPlugin? Plugin;
+        /// <summary>
+        /// 仅桌面工具租约提供工厂，普通页面插件通过 Control 返回页面。
+        /// Only desktop tool leases expose a factory. Page plugins return their view through Control.
+        /// </summary>
+        public ILauncherToolFactory? ToolFactory => Plugin as ILauncherToolFactory;
         public TControl? Control { get; internal set; }
 
         internal PageLease(AssemblyLoadContext scope, IPluginHost host)

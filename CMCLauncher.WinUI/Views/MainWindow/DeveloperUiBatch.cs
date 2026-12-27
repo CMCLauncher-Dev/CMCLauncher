@@ -10,7 +10,7 @@ namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
-    async Task ExportAllUiPages()
+    internal async Task ExportAllUiPages()
     {
         if (exportingUi || dialogOpen || !store.Config.Settings.DeveloperMode)
             return;

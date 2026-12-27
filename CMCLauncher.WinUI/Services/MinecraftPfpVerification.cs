@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：Minecraft  玩家头像的  UI  验证部分。
 //
-// Main  window  (partial):  UI  verification  for  the  Minecraft  player 
+// Main  window  (partial):  UI  verification  for  the  Minecraft  player
 // pfp.
 // ============================================================================
 
@@ -61,7 +61,7 @@ public sealed partial class MainWindow
             skin[p + 2] = 95;
             skin[p + 3] = 255;
         }
-        await MinecraftPfpPage(skin);
+        await OpenTool("pfp", skin);
         var image = Descendants(PageBody)
             .OfType<Image>()
             .Single(i => i.Tag?.ToString() == "pfp-preview");

@@ -105,17 +105,11 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// <summary>Blueprint download service (downloads blueprint files over HTTP).</summary>
     public BlueprintService Blueprints { get; private set; }
 
-    /// <summary>frp 内网穿透管理器（远程访问游戏服务器）。</summary>
-    /// <summary>frp tunneling manager (remote access to game servers).</summary>
-    public FrpcManager Frpc { get; }
 
     /// <summary>Terracotta 服务器管理器（本地 Minecraft 服务器管理）。</summary>
     /// <summary>Terracotta server manager (local Minecraft server management).</summary>
     public TerracottaManager Terracotta { get; }
 
-    /// <summary>frp 配置文件集合。</summary>
-    /// <summary>Collection of frp configuration profiles.</summary>
-    public FrpcConfigurations FrpcProfiles { get; }
 
     /// <summary>本地化语言目录（加载 locales 目录下的翻译文件）。</summary>
     /// <summary>Localization catalog (loads translation files from the locales directory).</summary>
@@ -317,12 +311,10 @@ public sealed class LauncherSession : ObservableState, IDisposable
         imageHandler.UseProxy = imageHandler.Proxy != null;
         blueprintHttp = new HttpClient(imageHandler) { Timeout = TimeSpan.FromSeconds(45) };
         Blueprints = new BlueprintService(blueprintHttp);
-        Frpc = new FrpcManager(Store, Core);
         Terracotta = new TerracottaManager(Store, Core);
         // 订阅 Terracotta 服务器输出到日志
         // Subscribes Terracotta server output to the log.
         Terracotta.Output += message => Log("TERRACOTTA", message);
-        FrpcProfiles = new FrpcConfigurations(Path.Combine(Store.Root, "frpc", "configs"));
         // 订阅核心服务的状态变更 → 更新 UI 状态栏
         // Subscribes to core service status changes → updates the UI status bar.
         Core.Status += Stage;
@@ -359,9 +351,6 @@ public sealed class LauncherSession : ObservableState, IDisposable
         // Subscribes to Modrinth/CurseForge status changes → updates the UI status bar.
         Modrinth.Status += Stage;
         CurseForge.Status += Stage;
-        // 订阅 frpc 输出到日志
-        // Subscribes frpc output to the log.
-        Frpc.Output += message => Log("FRPC", message);
         Log("INFO", $"Avalonia frontend started (PID {Environment.ProcessId})");
     }
 
@@ -984,7 +973,6 @@ public sealed class LauncherSession : ObservableState, IDisposable
         // 释放各服务实例（顺序：先释放依赖方，再释放被依赖方）
         // Disposes each service instance (order: dispose dependents first, then dependencies).
         Terracotta.Dispose();
-        Frpc.Dispose();
         Cms.Dispose();
         CurseForge.Dispose();
         blueprintHttp.Dispose();

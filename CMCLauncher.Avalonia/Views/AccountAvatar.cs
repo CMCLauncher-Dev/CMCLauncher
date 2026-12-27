@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：账户头像（Account  Avatar）部分，负责账户头像的展示与相关交互。
 //
-// Main  window  (partial):  the  account  avatar  part,  responsible  for 
+// Main  window  (partial):  the  account  avatar  part,  responsible  for
 // displaying  the  account  avatar  and  related  interactions.
 // ============================================================================
 
@@ -21,7 +21,7 @@ public sealed partial class MainWindow
 {
     // 皮肤服务实例（懒加载），用于下载并缓存 Minecraft 玩家皮肤。
     // Lazily-loaded skin service used to download and cache Minecraft player skins.
-    MinecraftSkins? avatarSkins;
+    internal MinecraftSkins? avatarSkins;
 
     // 创建账户头像控件：默认显示占位图标，若为 Microsoft 账户则异步加载
     // 玩家皮肤并渲染为 128x128 头像（禁用插值以保持像素风格）。

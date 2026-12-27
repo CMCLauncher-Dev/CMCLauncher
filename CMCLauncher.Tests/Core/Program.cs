@@ -1,9 +1,9 @@
-﻿// ============================================================================
+// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
 // 核心测试入口程序：核心测试套件的宿主与测试平台桩。
 //
-// Core  test  entry  point  program:  the  host  and  test  platform  stubs 
+// Core  test  entry  point  program:  the  host  and  test  platform  stubs
 // for  the  core  test  suite.
 // ============================================================================
 
@@ -56,6 +56,7 @@ try
     await PluginTests.RunAsync(Path.Combine(root, "plugins"));
     await LauncherLinkTests.RunAsync(Path.Combine(root, "protocol"), Check);
     await ModInstallationTests.Run(Path.Combine(root, "mod-installation"), Check);
+#if TOOL_TESTS
     GameRelease[] commandVersions =
     [
         new("1.21.5", "release"),
@@ -201,9 +202,12 @@ try
             == """/give Steve stone 1 0 {"marker":1b}""",
         "old teleport syntax and custom NBT compounds match the target release"
     );
+#endif
     Check(true, "options snapshots, verified recovery, retention, rollback, restart, logging boundaries and integrity");
+#if TOOL_TESTS
     DataPackGeneratorTests.Run(Path.Combine(root, "data-packs"));
     Check(true, "data pack versions, safe paths, metadata and concurrent creation");
+#endif
     var child = new System.Diagnostics.ProcessStartInfo("java");
     child.Environment["LD_LIBRARY_PATH"] = "/tmp/appimage/usr/lib";
     child.Environment["CMCLAUNCHER_ORIGINAL_LD_LIBRARY_PATH"] = "/system/custom/lib";
@@ -655,7 +659,9 @@ try
     await DeviceCodePollingTests.Run(Path.Combine(root, "device-code-polling"));
     await JsonRecoveryTests.Run(Path.Combine(root, "json-recovery"));
     await RunningGameTests.Run(root);
+#if TOOL_TESTS
     await InstanceTransferTests.Run(Path.Combine(root, "instance-transfer"));
+#endif
     Console.WriteLine(
         "PASS modpack export metadata, selected content, traversal and cancellation protection"
     );

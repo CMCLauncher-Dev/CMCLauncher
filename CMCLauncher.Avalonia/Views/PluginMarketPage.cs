@@ -3,7 +3,7 @@
 // ----------------------------------------------------------------------------
 // 主窗口（partial）：插件市场页面部分，用于浏览与安装插件。
 //
-// Main  window  (partial):  the  plugin  market  page,  for  browsing  and 
+// Main  window  (partial):  the  plugin  market  page,  for  browsing  and
 // installing  plugins.
 // ============================================================================
 
@@ -85,7 +85,7 @@ public sealed partial class MainWindow
     private Action? refreshPluginCards;
 
     private PluginMarket<Control> Market => pluginMarket ??= new(
-        new PluginStore(session.Store.Root, LauncherUpdates.CreateClient(session.Store.Config.Settings), PluginEnvironment.Current("avalonia")),
+        new PluginStore(session.Store.Root, LauncherUpdates.CreateClient(session.Store.Config.Settings), PluginEnvironment.Current("avalonia"), programDirectory: session.UserDirectory),
         plugin => new PluginHostContext(plugin, Market.Store,
             () => session.Store.Config.Settings.LauncherLanguage ?? "en_us",
             () => Light ? "light" : "dark", () => _ = Navigate("toolbox"), ShowToast, ConfirmPluginAsync,
@@ -110,7 +110,7 @@ public sealed partial class MainWindow
         return await Confirm(title, message);
     }
 
-    
+
     private Button CreateMarketButton()
     {
         var button = MarketButton("Market", () => ToggleMarket());
@@ -191,7 +191,7 @@ public sealed partial class MainWindow
         outside.PointerPressed += (_, e) => { e.Handled = true; CloseMarket(true); };
         overlay.Children.Add(outside);
         var content = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        
+
         var top = new StackPanel { Spacing = 12 };
         var heading = new Grid { ColumnSpacing = 8 };
         heading.ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto");
@@ -333,6 +333,7 @@ public sealed partial class MainWindow
             Market.Operation = null;
             DrawMarket();
             refreshPluginCards?.Invoke();
+            if (session.Store.Config.Settings.DeveloperMode) BuildNavigation();
         }
     }
 
@@ -419,10 +420,17 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    if (plugin.Enabled && !Market.Blocked(plugin) && !Market.Store.SafeMode)
+                    if (plugin.Enabled && !Market.Blocked(plugin) && !Market.Store.SafeMode && plugin.Manifest.Id != PluginId("memory"))
                         row.Children.Add(MarketButton(plugin.Error is null ? "Open" : "Retry", () => _ = Navigate("plugin:" + plugin.Manifest.Id)));
                     row.Children.Add(MarketButton(plugin.Enabled ? "Disable" : "Enable",
-                        () => RunMarketAsync(token => Market.SetEnabledAsync(plugin, !plugin.Enabled, token))));
+                        () => RunMarketAsync(async token =>
+                        {
+                            await Market.SetEnabledAsync(plugin, !plugin.Enabled, token);
+                            // 安装记录更新成功后再释放已停用的工具，避免操作失败时丢失当前实例。
+                            // Release a disabled tool only after the installation record is updated so a failed change preserves the instance.
+                            if (plugin.Enabled && ToolId(plugin.Manifest.Id) is { } id)
+                                await ReleaseTool(id);
+                        })));
                     row.Children.Add(PluginRemoveButton(plugin));
                 }
                 if (Market.Catalog.Any(p => p.Id == plugin.Manifest.Id))
@@ -540,7 +548,11 @@ public sealed partial class MainWindow
         RunMarketAsync(async token =>
         {
             if (await ConfirmPluginAsync(Ui("Uninstall"), Market.NameFor(plugin, MarketLocale), token))
+            {
                 await Market.RemoveAsync(plugin, token);
+                if (ToolId(plugin.Manifest.Id) is { } id)
+                    await ReleaseTool(id);
+            }
         }));
 
     private Button PluginInstallButton(PluginDetails detail, PluginRelease release, string label) =>
@@ -629,6 +641,7 @@ public sealed partial class MainWindow
         {
             await Market.InitializeAsync(CancellationToken.None);
             refreshPluginCards?.Invoke();
+            if (session.Store.Config.Settings.DeveloperMode) BuildNavigation();
         }
         catch (Exception error)
         {
