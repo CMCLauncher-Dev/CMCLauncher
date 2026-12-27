@@ -234,13 +234,28 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         var offline = false;
         if (source == OfficialIndex)
         {
-            var (revision, cachedRevision) = await GetAsync<GitRevision>(OfficialRevision, item =>
+            try
             {
-                if (item.Sha is not { Length: 40 } || !item.Sha.All(Uri.IsHexDigit))
-                    throw new InvalidDataException("Invalid plugin repository commit");
-            }, token).ConfigureAwait(false);
-            snapshotSource = new Uri(source.AbsoluteUri.Replace("/main/plugins/", $"/{revision.Sha}/plugins/", StringComparison.Ordinal));
-            offline = cachedRevision;
+                var (revision, cachedRevision) = await GetAsync<GitRevision>(OfficialRevision, item =>
+                {
+                    if (item.Sha is not { Length: 40 } || !item.Sha.All(Uri.IsHexDigit))
+                        throw new InvalidDataException("Invalid plugin repository commit");
+                }, token).ConfigureAwait(false);
+                snapshotSource = new Uri(source.AbsoluteUri.Replace("/main/plugins/", $"/{revision.Sha}/plugins/", StringComparison.Ordinal));
+                offline = cachedRevision;
+            }
+            catch (IOException)
+            {
+                // GitHub API 不可达（无缓存可回退）时，不固定快照，直接读取
+                // main 分支的官方索引，避免整个插件市场因单点接口故障不可用。
+                // 仍从官方 HTTPS 源读取，SHA-512 哈希校验与官方徽标判定继续生效。
+                // When the GitHub API is unreachable and no cached revision
+                // exists, read the official index straight from the main
+                // branch instead of pinning a snapshot, so a single API
+                // endpoint failure cannot take down the whole marketplace.
+                // The official HTTPS source and SHA-512 verification remain.
+                snapshotSource = source;
+            }
         }
 
         var (catalog, cachedIndex) = await GetAsync<DirectIndex>(snapshotSource, item =>

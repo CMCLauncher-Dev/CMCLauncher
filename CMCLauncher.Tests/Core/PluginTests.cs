@@ -366,6 +366,26 @@ internal static class PluginTests
             Directory.GetFiles(directPath).Select(Path.GetFileName).ToHashSet().SetEquals([entry.Assembly, "config.json", "info.json"]) &&
             File.Exists(Path.Combine(root, "direct", "plugins", "index.json")),
             "Direct install places config.json and info.json beside the DLL");
+        // 官方仓库的版本查询 API 不可达且无缓存时，注册表应回退到 main 分支
+        // 直连，而不是让整个插件市场不可用。
+        // When the revision query API is unreachable and nothing is cached,
+        // the registry falls back to the live main branch so the whole market
+        // keeps working.
+        var fallbackHandler = new RegistryHandler();
+        fallbackHandler.Failing.Add(PluginRegistry.OfficialRevision);
+        using var fallbackHttp = new HttpClient(fallbackHandler);
+        var fallbackIndex = PluginRegistry.OfficialIndex;
+        fallbackHandler.Json(fallbackIndex, new DirectIndex(1, [new("fixture", manifest.Name, manifest.Category,
+            manifest.Description, "2.0.0-alpha.1", "FixturePlugin/info.json")]));
+        var fallbackInfo = directInfo with { Author = PluginRegistry.OfficialAuthor };
+        fallbackHandler.Json(new Uri(fallbackIndex, "FixturePlugin/info.json"), fallbackInfo);
+        fallbackHandler.Json(new Uri(fallbackIndex, "official-sha512.json"), new { fixture = digest });
+        fallbackHandler.Payload[new Uri(fallbackIndex, "FixturePlugin/src/CHANGELOG.md")] = "Direct fixture changes"u8.ToArray();
+        fallbackHandler.Payload[new Uri(fallbackIndex, "FixturePlugin/" + entry.Assembly)] = directDll;
+        var fallbackStore = new PluginStore(Path.Combine(root, "fallback"), fallbackHttp, environment);
+        var fallbackDetail = (await fallbackStore.Registry.ReadAsync(ct)).Plugins.Single();
+        Check(fallbackDetail.IsOfficial && fallbackDetail.Versions[0].Packages[0].Url.AbsolutePath.Contains("/main/plugins/"),
+            "Official catalog falls back to the live main branch when the commit API is unreachable");
         // 验证旧宿主接口可发现新增的可选能力。 Verify optional capabilities are available through the original host interface.
         Action? queued = null;
         CMCLauncher.Plugin.IPluginHost host = new PluginHostContext(direct.Installed.Single(), direct,
@@ -486,13 +506,14 @@ internal static class PluginTests
     private sealed class RegistryHandler : HttpMessageHandler
     {
         public readonly Dictionary<Uri, byte[]> Payload = new();
+        public readonly HashSet<Uri> Failing = new();
         public bool Offline;
         public int ConditionalRequests;
         public void Json<T>(Uri uri, T value) => Payload[uri] = JsonSerializer.SerializeToUtf8Bytes(value, PluginRegistry.Json);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (Offline)
+            if (Offline || Failing.Contains(request.RequestUri!))
                 throw new HttpRequestException("Test network outage");
             var bytes = Payload[request.RequestUri!];
             var hash = $"\"{Convert.ToHexString(SHA256.HashData(bytes))}\"";
