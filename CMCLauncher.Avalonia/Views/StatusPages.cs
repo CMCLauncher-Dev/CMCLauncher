@@ -384,6 +384,7 @@ public sealed partial class MainWindow
         identity.Children.Add(details);
         return Stack(
             Card(identity),
+            BetaNotesCard(),
             LauncherUpdateSettings(),
             AcknowledgementCards(Ui("Contributors"), AboutAcknowledgements.Contributors, true),
             AcknowledgementCards(
@@ -392,6 +393,17 @@ public sealed partial class MainWindow
                 false
             )
         );
+    }
+
+    Control BetaNotesCard()
+    {
+        return Card(Stack(
+            T("Beta notes", 18, true),
+            T("What's new in this version", 14, true),
+            T("This version's updates", 13),
+            T("Known issues", 14, true),
+            T("Beta known issues", 13)
+        ));
     }
 
     Button AboutLink(string label, string url)

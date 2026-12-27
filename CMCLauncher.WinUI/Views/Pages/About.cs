@@ -80,6 +80,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(details, 1);
         identity.Children.Add(details);
         PageBody.Children.Add(Card(identity));
+        PageBody.Children.Add(BetaNotesCard());
         PageBody.Children.Add(BuildLauncherUpdateSettings());
         PageBody.Children.Add(
             AcknowledgementCards(
@@ -95,6 +96,17 @@ public sealed partial class MainWindow
                 false
             )
         );
+    }
+
+    Border BetaNotesCard()
+    {
+        var body = new StackPanel { Spacing = 12 };
+        body.Children.Add(Text("Beta notes", 18, true));
+        body.Children.Add(Text("What's new in this version", 14, true));
+        body.Children.Add(Text("This version's updates", 13));
+        body.Children.Add(Text("Known issues", 14, true));
+        body.Children.Add(Text("Beta known issues", 13));
+        return Card(body);
     }
 
     Border AcknowledgementCards(string title, IReadOnlyList<Acknowledgement> entries, bool compact)
