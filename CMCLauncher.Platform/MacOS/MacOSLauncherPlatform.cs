@@ -13,76 +13,11 @@ using CMCLauncher.Platform;
 
 namespace CMCLauncher;
 
-public sealed class MacOSLauncherPlatform : LauncherPlatform, ISeedMapNative
+public sealed class MacOSLauncherPlatform : LauncherPlatform
 {
     // 初始化 macOS 平台实例，将其设置为全局 Current 单例。
     // Initializes the macOS platform instance and sets it as the global Current singleton.
     public static void Initialize() => Current = new MacOSLauncherPlatform();
-
-    // 本类自身即种子地图原生渲染实现，直接返回 this。
-    // This class itself is the seed map native rendering implementation, so it returns this.
-    public override ISeedMapNative? SeedMapNative => this;
-
-    // P/Invoke 声明：调用原生库 cmc_seed_map 的 cmc_seed_render 入口，
-    // 渲染种子地图的像素、生物群系与结构位置。
-    // P/Invoke declaration: calls the cmc_seed_render entry point of the native
-    // library cmc_seed_map to render seed map pixels, biomes and structure positions.
-    [DllImport(
-        "cmc_seed_map",
-        EntryPoint = "cmc_seed_render",
-        CallingConvention = CallingConvention.Cdecl
-    )]
-    static extern int NativeRender(
-        int version,
-        ulong seed,
-        int x,
-        int z,
-        int scale,
-        int width,
-        int height,
-        int dimension,
-        int structureType,
-        [Out] byte[] pixels,
-        [Out] byte[] biomes,
-        [Out] SeedMapStructure[] positions,
-        int capacity
-    );
-
-    // P/Invoke 声明：调用原生库 cmc_seed_map 的 cmc_seed_biome_name 入口，
-    // 返回指定生物群系编号对应的名称字符串指针。
-    // P/Invoke declaration: calls the cmc_seed_biome_name entry point of the native
-    // library cmc_seed_map, returning a pointer to the name string for the given biome id.
-    [DllImport(
-        "cmc_seed_map",
-        EntryPoint = "cmc_seed_biome_name",
-        CallingConvention = CallingConvention.Cdecl
-    )]
-    static extern IntPtr NativeBiomeName(int version, int biome);
-
-    // 显式实现 ISeedMapNative.Render：直接转发到原生 NativeRender 调用。
-    // Explicit implementation of ISeedMapNative.Render: forwards directly to the native NativeRender call.
-    int ISeedMapNative.Render(
-        int version,
-        ulong seed,
-        int x,
-        int z,
-        int scale,
-        int width,
-        int height,
-        int dimension,
-        int structureType,
-        byte[] pixels,
-        byte[] biomes,
-        SeedMapStructure[] positions,
-        int capacity
-    ) => NativeRender(version, seed, x, z, scale, width, height, dimension, structureType, pixels, biomes, positions, capacity);
-
-    // 显式实现 ISeedMapNative.BiomeName：将原生返回的字符串指针转为托管字符串，
-    // 若为空则回退为 "Unknown biome"。
-    // Explicit implementation of ISeedMapNative.BiomeName: converts the native string
-    // pointer to a managed string, falling back to "Unknown biome" when null.
-    string ISeedMapNative.BiomeName(int version, int biome) =>
-        Marshal.PtrToStringAnsi(NativeBiomeName(version, biome)) ?? "Unknown biome";
 
     // Minecraft 在 macOS 上使用的操作系统名称标识。
     // The operating system name identifier that Minecraft uses on macOS.

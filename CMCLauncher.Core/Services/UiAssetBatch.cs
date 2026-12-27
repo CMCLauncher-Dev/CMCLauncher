@@ -23,8 +23,7 @@ public static class UiAssetBatch
         var routes = new[] { "home", "instances", "tasks", "logs" }
             .Concat(groups.SelectMany(group => group.Entries)
                 .Select(entry => winUi ? entry.WinUIRoute : entry.AvaloniaRoute))
-            .Concat(new[] { "frpc", "terracotta", winUi ? "minecraft-pfp" : "pfp", "datapack-generator",
-                "instance-transfer", "seed-map", "banner-designer", "command-generator" });
+            .Append("terracotta");
         if (hasInstance)
         {
             var sections = new[] { "overview", "worlds", "mod", "resourcepack", "datapack", "shader" };

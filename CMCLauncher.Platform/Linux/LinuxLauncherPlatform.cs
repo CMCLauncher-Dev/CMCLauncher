@@ -1,13 +1,10 @@
 ﻿// ============================================================================
 // 文件说明 / File Overview
 // ----------------------------------------------------------------------------
-// Linux  启动器平台实现：提供种子地图原生渲染、基于  NetworkManager  的  Wi-Fi  传输热点、基于 
-// systemd-inhibit  的空闲休眠抑制、基于  Secret  Service/KWallet  的凭据存储，以及来自  /proc 
+// Linux  启动器平台实现：提供基于 systemd-inhibit  的空闲休眠抑制、基于  Secret  Service/KWallet  的凭据存储，以及来自  /proc
 // 的系统信息查询。
 //
-// Linux  launcher  platform  implementation:  provides  seed-map  native 
-// rendering,  Wi-Fi  transfer  hotspot  via  NetworkManager,  idle-sleep 
-// inhibition  via  systemd-inhibit,  credential  storage  via  Secret 
+// Linux  launcher  platform  implementation:  provides idle-sleep inhibition  via  systemd-inhibit,  credential  storage  via  Secret
 // Service/Kwallet,  and  system  information  queries  from  /proc.
 // ============================================================================
 
@@ -21,136 +18,16 @@ namespace CMCLauncher;
 
 /// <summary>
 /// Linux launcher platform implementation.
-/// Provides seed-map native rendering, Wi-Fi transfer hotspot via NetworkManager,
-/// idle-sleep inhibition via systemd-inhibit, credential storage via Secret Service / KWallet,
+/// Provides idle-sleep inhibition via systemd-inhibit, credential storage via Secret Service / KWallet,
 /// and system information queries from /proc.
 /// </summary>
-public sealed class LinuxLauncherPlatform : LauncherPlatform, ISeedMapNative
+public sealed class LinuxLauncherPlatform : LauncherPlatform
 {
     /// <summary>Registers this platform as the current launcher platform.</summary>
     public static void Initialize() => Current = new LinuxLauncherPlatform();
 
-    /// <summary>This platform also serves as the seed-map native renderer.</summary>
-    public override ISeedMapNative? SeedMapNative => this;
-
-    /// <summary>Native entry point that renders a seed map into pixel/biome buffers.</summary>
-    [DllImport(
-        "cmc_seed_map",
-        EntryPoint = "cmc_seed_render",
-        CallingConvention = CallingConvention.Cdecl
-    )]
-    static extern int NativeRender(
-        int version,
-        ulong seed,
-        int x,
-        int z,
-        int scale,
-        int width,
-        int height,
-        int dimension,
-        int structureType,
-        [Out] byte[] pixels,
-        [Out] byte[] biomes,
-        [Out] SeedMapStructure[] positions,
-        int capacity
-    );
-
-    /// <summary>Native entry point that returns the display name of a biome.</summary>
-    [DllImport(
-        "cmc_seed_map",
-        EntryPoint = "cmc_seed_biome_name",
-        CallingConvention = CallingConvention.Cdecl
-    )]
-    static extern IntPtr NativeBiomeName(int version, int biome);
-
-    int ISeedMapNative.Render(
-        int version,
-        ulong seed,
-        int x,
-        int z,
-        int scale,
-        int width,
-        int height,
-        int dimension,
-        int structureType,
-        byte[] pixels,
-        byte[] biomes,
-        SeedMapStructure[] positions,
-        int capacity
-    ) => NativeRender(version, seed, x, z, scale, width, height, dimension, structureType, pixels, biomes, positions, capacity);
-
-    /// <summary>Resolves a biome id to its display name, falling back to a generic label.</summary>
-    string ISeedMapNative.BiomeName(int version, int biome) =>
-        Marshal.PtrToStringAnsi(NativeBiomeName(version, biome)) ?? "Unknown biome";
-
     /// <summary>The Minecraft OS identifier used on this platform.</summary>
     public override string MinecraftOsName => "linux";
-
-    /// <summary>
-    /// Creates a Wi-Fi hotspot through NetworkManager (nmcli) for instance transfer.
-    /// The hotspot is configured as an AP with WPA-PSK and a shared IPv4 address pool;
-    /// the returned hotspot carries a cleanup action that deletes the connection.
-    /// </summary>
-    public override async Task<TransferHotspot> StartTransferHotspot(CancellationToken ct)
-    {
-        var (name, password) = TransferHotspot.CreateCredentials();
-        // Deletes the hotspot connection; failures are ignored during cleanup.
-        async Task Remove()
-        {
-            try { await Nmcli(CancellationToken.None, "connection", "delete", "id", name); }
-            catch (Exception ex) when (ex is Win32Exception or IOException or TimeoutException) { }
-        }
-
-        try
-        {
-            // Registers the hotspot connection, then activates it.
-            await Nmcli(ct, "connection", "add", "type", "wifi", "ifname", "*", "con-name", name,
-                "ssid", name, "connection.autoconnect", "no", "802-11-wireless.mode", "ap",
-                "802-11-wireless-security.key-mgmt", "wpa-psk",
-                "802-11-wireless-security.psk", password, "ipv4.method", "shared", "ipv6.method", "disabled");
-            await Nmcli(ct, "connection", "up", "id", name);
-            return new TransferHotspot(name, password, Remove);
-        }
-        catch (Exception ex) when (ex is Win32Exception or IOException or TimeoutException or OperationCanceledException)
-        {
-            await Remove();
-            ct.ThrowIfCancellationRequested();
-            throw new IOException("Could not create a Wi-Fi hotspot. Check NetworkManager permissions and Wi-Fi adapter support.", ex);
-        }
-    }
-
-    /// <summary>
-    /// Runs an nmcli command with a bounded wait, killing the process on timeout
-    /// and throwing when NetworkManager exits with a non-zero code.
-    /// </summary>
-    static async Task Nmcli(CancellationToken ct, params string[] arguments)
-    {
-        var start = new ProcessStartInfo("/usr/bin/nmcli") { UseShellExecute = false };
-        start.RedirectStandardOutput = start.RedirectStandardError = true;
-        start.ArgumentList.Add("--wait");
-        start.ArgumentList.Add("12");
-        foreach (var argument in arguments)
-            start.ArgumentList.Add(argument);
-        ct.ThrowIfCancellationRequested();
-        using var process = Process.Start(PlatformCommand.SystemEnvironment(start))
-            ?? throw new IOException("Could not start NetworkManager.");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var errors = process.StandardError.ReadToEndAsync();
-        try
-        {
-            await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15), ct);
-        }
-        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
-        {
-            try { process.Kill(); }
-            catch (InvalidOperationException) { }
-            await process.WaitForExitAsync();
-            throw;
-        }
-        await Task.WhenAll(output, errors);
-        if (process.ExitCode != 0)
-            throw new IOException($"NetworkManager exited with code {process.ExitCode}.");
-    }
 
     /// <summary>
     /// Blocks idle sleep while instances are being received, using systemd-inhibit.

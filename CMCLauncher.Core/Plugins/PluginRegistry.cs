@@ -317,12 +317,22 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         // 先串行校验元数据路径格式与目录唯一性（纯本地校验，无网络开销）。
         // Validate metadata path format and directory uniqueness serially
         // first (purely local validation, no network cost).
+        // Preserve existing install and rollback paths when the catalog groups UI variants.
+        static string InstallDirectory(string[] path) => path switch
+        {
+            [var name, var ui, _] when name.StartsWith("tool-", StringComparison.Ordinal)
+                => name + "-" + ui.ToLowerInvariant(),
+            [var name, "WinUI", _] => name + "WinUI",
+            _ => path[0]
+        };
+
         var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in catalog.Plugins)
         {
             PluginFiles.Id(entry.Id);
             var path = PluginFiles.Relative(entry.Metadata).Split('/');
-            if (path.Length != 2 || path[1] != "info.json" || !directories.Add(path[0]))
+            if (path is not ([_, "info.json"] or [_, "WinUI" or "Avalonia", "info.json"]) ||
+                !directories.Add(InstallDirectory(path)))
                 throw new InvalidDataException("Invalid direct plugin metadata path");
         }
 
@@ -354,7 +364,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             var ep = info.EntryPoints[0];
             var package = new PluginPackage(ep.UiFramework, ep.Platforms, ep.Architectures,
                 new Uri(metadataUri, info.Download.Path), info.Download.Sha256, info.Download.Size)
-                { DirectInfo = info, DirectoryName = path[0] };
+                { DirectInfo = info, DirectoryName = InstallDirectory(path) };
             var changelog = await ReadAssetAsync(new Uri(metadataUri, info.Changelog), token).ConfigureAwait(false);
             var release = new PluginRelease(info.Version, info.ApiVersion, info.MinLauncherVersion, info.MaxLauncherVersion,
                 info.Preview, info.Channel, default, false, false, null,
@@ -365,7 +375,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 Path.GetExtension(logoPath).Equals(".png", StringComparison.OrdinalIgnoreCase))
                 logoUri = new Uri(metadataUri, PluginFiles.Relative(logoPath));
             var detail = new PluginDetails(1, info.Id, info.Name, info.Author, info.Description, info.Category,
-                path[0] + "/" + info.Icon, info.License, false, entry.Delisted || info.Delisted, new() { [info.Channel] = info.Version }, [release])
+                string.Join('/', path[..^1]) + "/" + info.Icon, info.License, false, entry.Delisted || info.Delisted, new() { [info.Channel] = info.Version }, [release])
             {
                 IsOfficial = info.Author == OfficialAuthor && hashes.ContainsKey(info.Id) &&
                     package.Size is > 0 and <= 256L * 1024 * 1024 &&

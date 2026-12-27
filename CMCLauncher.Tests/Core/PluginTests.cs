@@ -270,7 +270,7 @@ internal static class PluginTests
         var pinned = new Uri(PluginRegistry.OfficialIndex.AbsoluteUri.Replace("/main/", $"/{revision}/"));
         var directDll = await File.ReadAllBytesAsync(assembly);
         handler.Json(PluginRegistry.OfficialRevision, new { sha = revision });
-        var directMetadata = "FixturePlugin/info.json";
+        var directMetadata = "FixturePlugin/Avalonia/info.json";
         handler.Json(pinned, new DirectIndex(1, [new("fixture", manifest.Name, manifest.Category, manifest.Description,
             "2.0.0-alpha.1", directMetadata)]));
         var directInfo = new DirectPluginInfo(1, "fixture", manifest.Name, manifest.Author, manifest.Description, manifest.Category,
@@ -282,8 +282,8 @@ internal static class PluginTests
             Download = new("dll", entry.Assembly, Convert.ToHexString(SHA256.HashData(directDll)).ToLowerInvariant(), directDll.Length)
         };
         handler.Json(new Uri(pinned, directMetadata), directInfo);
-        handler.Payload[new Uri(pinned, "FixturePlugin/src/CHANGELOG.md")] = "Direct fixture changes"u8.ToArray();
-        handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] = directDll;
+        handler.Payload[new Uri(pinned, "FixturePlugin/Avalonia/src/CHANGELOG.md")] = "Direct fixture changes"u8.ToArray();
+        handler.Payload[new Uri(pinned, "FixturePlugin/Avalonia/" + entry.Assembly)] = directDll;
         var hashes = new Uri(pinned, "official-sha512.json");
         var digest = Convert.ToHexString(SHA512.HashData(directDll)).ToLowerInvariant();
         handler.Json(hashes, new { fixture = digest });
@@ -316,14 +316,14 @@ internal static class PluginTests
         Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial &&
             !await direct.IsOfficialAsync(direct.Installed.Single()), "Wrong hash stays community");
         handler.Json(hashes, new { fixture = digest });
-        handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] = directDll;
+        handler.Payload[new Uri(pinned, "FixturePlugin/Avalonia/" + entry.Assembly)] = directDll;
         handler.Json(new Uri(pinned, directMetadata), directInfo with
         {
             Download = directInfo.Download with { Size = directDll.Length + 123 }
         });
         Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial,
             "Sha512 list refusing oversized declared package size stays community");
-        handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] =
+        handler.Payload[new Uri(pinned, "FixturePlugin/Avalonia/" + entry.Assembly)] =
             directDll.Concat(new byte[] { 1 }).ToArray();
         handler.Json(new Uri(pinned, directMetadata), directInfo with
         {
@@ -331,7 +331,7 @@ internal static class PluginTests
         });
         Check(!(await direct.Registry.ReadAsync(ct)).Plugins.Single().IsOfficial,
             "Sha512 list refusing payload above declared package size stays community");
-        handler.Payload[new Uri(pinned, "FixturePlugin/" + entry.Assembly)] = directDll;
+        handler.Payload[new Uri(pinned, "FixturePlugin/Avalonia/" + entry.Assembly)] = directDll;
         handler.Json(new Uri(pinned, directMetadata), directInfo with
         {
             Download = directInfo.Download with { Size = 256L * 1024 * 1024 + 1 }

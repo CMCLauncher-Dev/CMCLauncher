@@ -41,19 +41,11 @@ public class LauncherPlatform : CMCLauncher.Platform.PlatformEnvironment
 
     public virtual Task<Action?> PreventIdleSleep(CancellationToken ct) => Task.FromResult<Action?>(null);
 
-    public virtual Task<TransferHotspot> StartTransferHotspot(CancellationToken ct) =>
-        throw new PlatformNotSupportedException("Automatic hotspot creation is unavailable on this system.");
-
     public virtual bool SupportsMemoryOptimization => false;
 
     public virtual MemoryOptimizationResult OptimizeMemory(CancellationToken ct) => default;
 
     public virtual MemoryOptimizationResult? OptimizeMemoryBeforeLaunch(CancellationToken ct) => OptimizeMemory(ct);
-
-    // 种子地图原生渲染实现（默认不可用，由平台宿主提供）。
-    // Native seed-map rendering implementation (unavailable by default;
-    // provided by the platform host).
-    public virtual ISeedMapNative? SeedMapNative => null;
 
     // 把 GPU 偏好设置应用到指定可执行文件（默认空实现，由平台宿主覆盖）。
     // Applies the GPU preference to the given executable (no-op by default;

@@ -72,6 +72,5 @@
       CopyToOutputDirectory="PreserveNewest"
     />
   </ItemGroup>
-  <Import Project="../native/seed-map/SeedMap.targets" />
   <Import Project="../ToolPlugins/Tools.targets" />
 </Project>

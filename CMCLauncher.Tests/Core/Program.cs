@@ -53,6 +53,14 @@ try
     OptionsBackupTests.Run(Path.Combine(root, "options-backups"));
     await ResourcePackDependencyTests.RunAsync(Path.Combine(root, "resource-pack-deps"), Check);
     OptiFineInstallationTests.Run(Check);
+    foreach (var winUi in new[] { false, true })
+    {
+        var routes = UiAssetBatch.Routes(winUi, ["test-tool"], false, false).ToArray();
+        Check(routes.Contains("terracotta") && routes.Contains("plugin:test-tool") &&
+            !routes.Intersect(["frpc", "pfp", "minecraft-pfp", "datapack-generator", "instance-transfer",
+                "seed-map", "banner-designer", "command-generator", "memory"]).Any(),
+            "Toolbox export includes Terracotta and installed plugins only");
+    }
     await PluginTests.RunAsync(Path.Combine(root, "plugins"));
     await LauncherLinkTests.RunAsync(Path.Combine(root, "protocol"), Check);
     await ModInstallationTests.Run(Path.Combine(root, "mod-installation"), Check);
