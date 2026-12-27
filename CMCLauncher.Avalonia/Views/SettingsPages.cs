@@ -659,6 +659,8 @@ public sealed partial class MainWindow
 
     Control LauncherUpdateSettings()
     {
+        if (!IsLauncherRelease)
+            return Card(Stack(T("Launcher updates", 18, true), T("You are up to date.", 13)));
         var settings = session.Store.Config.Settings;
         var checkUpdates = new CheckBox
         {

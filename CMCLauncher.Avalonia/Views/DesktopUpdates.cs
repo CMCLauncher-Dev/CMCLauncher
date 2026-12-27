@@ -11,11 +11,16 @@ namespace CMCLauncher.Avalonia.Views;
 
 public sealed partial class MainWindow
 {
+    static readonly bool IsLauncherRelease = typeof(MainWindow).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+        .OfType<System.Reflection.AssemblyMetadataAttribute>()
+        .Any(metadata => metadata.Key == "LauncherIsRelease" && metadata.Value == "true");
+
     bool checkingUpdate;
 
     async Task CheckDesktopUpdates(bool interactive)
     {
-        if (checkingUpdate || Verifying)
+        if (!IsLauncherRelease || checkingUpdate || Verifying)
             return;
         checkingUpdate = true;
         try

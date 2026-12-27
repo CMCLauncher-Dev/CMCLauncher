@@ -479,7 +479,7 @@ public sealed partial class MainWindow : Window
                     await SetupMinecraftDirectory();
                 await ShowStartupOptionsRecoveries();
                 // Check for launcher updates in the background.
-                if (store.Config.Settings.CheckLauncherUpdates)
+                if (CanCheckLauncherUpdates && store.Config.Settings.CheckLauncherUpdates)
                     _ = CheckLauncherUpdate(true);
             }
             // Navigate to the cached initial page now that the frame is ready.

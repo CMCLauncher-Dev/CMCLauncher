@@ -31,8 +31,10 @@ public sealed partial class MainWindow
     private bool MarketChinese => MarketLocale?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
     private TextBlock SafetyText()
     {
-        var warning = Text(PluginSafety, 13, true);
-        warning.Foreground = Brush(lightTheme ? "#B42328" : "#FF9090");
+        var warning = Text(PluginSafety, 14, true);
+        warning.Foreground = new SolidColorBrush(lightTheme
+            ? Windows.UI.Color.FromArgb(255, 196, 30, 40)
+            : Windows.UI.Color.FromArgb(255, 255, 107, 107));
         warning.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
         return warning;
     }
@@ -293,6 +295,7 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(marketCategory, Ui("Category"));
         categories.Children.Add(marketCategory);
         categories.Children.Add(incompatible);
+        top.Children.Add(SafetyText());
         top.Children.Add(categories);
         marketStatus = Text("", 13);
         marketCancel = MarketButton("Cancel", () => Market.Operation?.Cancel());
@@ -365,6 +368,15 @@ public sealed partial class MainWindow
             Market.Status = null;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { Market.Status = Ui("Canceled"); }
+        catch (PluginIntegrityException error)
+        {
+            var title = MarketChinese ? "插件校验失败，已阻止安装" : "Plugin verification failed. Installation blocked.";
+            Market.Status = title;
+            var message = MarketChinese
+                ? "下载的 DLL 未通过完整性校验。文件可能被修改或下载不完整，也可能是作者更新了 DLL，却没有同步更新校验信息。请联系作者核对后再下载。"
+                : "The DLL failed verification. It may have been modified or downloaded incompletely, or the author may have updated it without updating the checksum. Check with the author before downloading again.";
+            await ShowPluginIntegrityWarning(title, $"{error.PluginId}\n\n{message}\n\n{error.Reason}");
+        }
         catch (Exception error) { Market.Status = error.Message; }
         finally
         {
@@ -382,7 +394,6 @@ public sealed partial class MainWindow
             return;
         SyncMarketCategories();
         list.Children.Clear();
-        list.Children.Add(SafetyText());
         if (Market.Selected is { } id && Market.Catalog.FirstOrDefault(p => p.Id == id) is { } selected)
         {
             list.Children.Add(MarketButton("Back", () => { Market.Selected = null; DrawMarket(); }));
@@ -668,6 +679,31 @@ public sealed partial class MainWindow
                 // Keep the framework icon if decoding fails.
             }
         }
+    }
+
+    private async Task ShowPluginIntegrityWarning(string title, string message)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = PageSurface.XamlRoot,
+            RequestedTheme = lightTheme ? ElementTheme.Light : ElementTheme.Dark,
+            Title = title,
+            Content = Text(message, 14, selectable: true),
+            PrimaryButtonText = UiFormat("I understand ({0}s)", PluginIntegrityException.NoticeSeconds),
+            IsPrimaryButtonEnabled = false,
+        };
+        dialog.Closing += (_, e) => e.Cancel = !dialog.IsPrimaryButtonEnabled;
+        dialog.Opened += async (_, _) =>
+        {
+            for (var seconds = PluginIntegrityException.NoticeSeconds; seconds > 0; seconds--)
+            {
+                dialog.PrimaryButtonText = UiFormat("I understand ({0}s)", seconds);
+                await Task.Delay(1000);
+            }
+            dialog.PrimaryButtonText = Ui("I understand");
+            dialog.IsPrimaryButtonEnabled = true;
+        };
+        await dialog.ShowAsync();
     }
 
     private Task InstallFromMarketAsync(PluginDetails detail, PluginRelease release, CancellationToken token)

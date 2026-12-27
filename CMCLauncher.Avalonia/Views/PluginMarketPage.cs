@@ -38,8 +38,8 @@ public sealed partial class MainWindow
     private bool MarketChinese => MarketLocale?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
     private TextBlock SafetyText()
     {
-        var warning = T(PluginSafety, 13, true);
-        warning.Foreground = new SolidColorBrush(Color.Parse(Light ? "#B42328" : "#FF9090"));
+        var warning = T(PluginSafety, 14, true);
+        warning.Foreground = new SolidColorBrush(Color.Parse(Light ? "#C41E28" : "#FF6B6B"));
         warning.FontWeight = FontWeight.Bold;
         return warning;
     }
@@ -252,6 +252,7 @@ public sealed partial class MainWindow
         global::Avalonia.Automation.AutomationProperties.SetName(marketCategory, Ui("Category"));
         categories.Children.Add(marketCategory);
         categories.Children.Add(incompatible);
+        top.Children.Add(SafetyText());
         top.Children.Add(categories);
         marketStatus = T("", 13);
         marketCancel = MarketButton("Cancel", () => Market.Operation?.Cancel());
@@ -327,6 +328,15 @@ public sealed partial class MainWindow
             Market.Status = null;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { Market.Status = Ui("Canceled"); }
+        catch (PluginIntegrityException error)
+        {
+            var title = MarketChinese ? "插件校验失败，已阻止安装" : "Plugin verification failed. Installation blocked.";
+            Market.Status = title;
+            var message = MarketChinese
+                ? "下载的 DLL 未通过完整性校验。文件可能被修改或下载不完整，也可能是作者更新了 DLL，却没有同步更新校验信息。请联系作者核对后再下载。"
+                : "The DLL failed verification. It may have been modified or downloaded incompletely, or the author may have updated it without updating the checksum. Check with the author before downloading again.";
+            await ShowPluginIntegrityWarning(title, $"{error.PluginId}\n\n{message}\n\n{error.Reason}");
+        }
         catch (Exception error) { Market.Status = error.Message; }
         finally
         {
@@ -344,7 +354,6 @@ public sealed partial class MainWindow
             return;
         SyncMarketCategories();
         list.Children.Clear();
-        list.Children.Add(SafetyText());
         if (Market.Selected is { } id && Market.Catalog.FirstOrDefault(p => p.Id == id) is { } selected)
         {
             list.Children.Add(MarketButton("Back", () => { Market.Selected = null; DrawMarket(); }));
@@ -623,6 +632,9 @@ public sealed partial class MainWindow
             }
         }
     }
+
+    private Task ShowPluginIntegrityWarning(string title, string message) =>
+        ShowTimedNotice(title, message, PluginIntegrityException.NoticeSeconds);
 
     private Task InstallFromMarketAsync(PluginDetails detail, PluginRelease release, CancellationToken token)
     {

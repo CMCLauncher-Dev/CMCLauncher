@@ -307,11 +307,14 @@ public sealed partial class MainWindow
     // Shows the CMS access notice dialog: explains that CMS has no public API and frequent
     // requests may trigger 403/429 errors; the confirm button has a 3-second countdown
     // and is disabled until it finishes.
-    async Task<bool> CmsNotice()
+    Task<bool> CmsNotice() => ShowTimedNotice("Access notice",
+        "CMS does not currently provide a public API. Frequent requests may cause HTTP 403 or 429 errors. Please use search responsibly and avoid repeated requests in a short period.", 3);
+
+    async Task<bool> ShowTimedNotice(string title, string message, int seconds)
     {
         var window = new Window
         {
-            Title = Ui("Access notice"),
+            Title = Ui(title),
             Width = 540,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -319,7 +322,7 @@ public sealed partial class MainWindow
         };
         PrepareDialog(window);
         var accepted = Btn(
-            "I understand (3s)",
+            string.Format(Ui("I understand ({0}s)"), seconds),
             () =>
             {
                 window.Close(true);
@@ -332,10 +335,8 @@ public sealed partial class MainWindow
         {
             Padding = new Thickness(24),
             Child = Stack(
-                T("Access notice", 20, true),
-                T(
-                    "CMS does not currently provide a public API. Frequent requests may cause HTTP 403 or 429 errors. Please use search responsibly and avoid repeated requests in a short period."
-                ),
+                T(title, 20, true),
+                T(message, selectable: true),
                 accepted
             ),
         };
@@ -347,11 +348,11 @@ public sealed partial class MainWindow
             if (!ready)
                 e.Cancel = true;
         };
-        // 窗口打开后执行 3 秒倒计时，结束后启用确认按钮。
-        // Runs a 3-second countdown after the window opens, then enables the confirm button.
+        // 窗口打开后执行倒计时，结束后启用确认按钮。
+        // Runs the countdown after the window opens, then enables the confirm button.
         window.Opened += async (_, _) =>
         {
-            for (var remaining = 3; remaining > 0; remaining--)
+            for (var remaining = seconds; remaining > 0; remaining--)
             {
                 accepted.Content = Ui("I understand") + $" ({remaining}s)";
                 await Task.Delay(1000);

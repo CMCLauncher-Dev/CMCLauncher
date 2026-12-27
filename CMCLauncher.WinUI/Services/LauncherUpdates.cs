@@ -22,12 +22,19 @@ public sealed partial class MainWindow
     Button? launcherCheckButton;
     Button? launcherInstallButton;
     HyperlinkButton? launcherReleaseLink;
+    static bool CanCheckLauncherUpdates => LauncherBuildInfo.IsRelease;
     string launcherUpdateMessage = "";
 
     internal Border BuildLauncherUpdateSettings()
     {
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(Text("Launcher updates", 18, true));
+        if (!CanCheckLauncherUpdates)
+        {
+            panel.Children.Add(Text(UiFormat("Current version: {0}", LauncherUpdates.CurrentVersion), 12));
+            panel.Children.Add(Text("You are up to date.", 13));
+            return Card(panel);
+        }
         launcherCheckButton = Action(
             "Check for updates",
             async (_, _) => await CheckLauncherUpdate(false)
@@ -161,7 +168,8 @@ public sealed partial class MainWindow
     {
         // A channel change during a request causes a fresh request before publishing results.
         if (
-            checkingLauncherUpdate
+            !CanCheckLauncherUpdates
+            || checkingLauncherUpdate
             || installingLauncherUpdate
             || updateLifetime.IsCancellationRequested
         )

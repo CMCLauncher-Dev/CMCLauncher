@@ -16,6 +16,14 @@ using System.Text.Json;
 
 namespace CMCLauncher.Plugins;
 
+public sealed class PluginIntegrityException(string id, string reason)
+    : IOException($"Plugin verification failed ({id}): {reason}")
+{
+    public const int NoticeSeconds = 5;
+    public string PluginId { get; } = id;
+    public string Reason { get; } = reason;
+}
+
 public record InstalledPlugin(PluginManifest Manifest, string Folder, bool Enabled)
 {
     public string? DirectoryName { get; init; }
@@ -357,11 +365,38 @@ public sealed class PluginStore
         response.EnsureSuccessStatusCode();
         await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
         await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, useAsync: true);
-        var size = await PluginFiles.CopyAsync(input, output, package.Size, progress, timeout.Token).ConfigureAwait(false);
+        var info = package.DirectInfo;
+        long size;
+        try
+        {
+            size = await PluginFiles.CopyAsync(input, output, package.Size, progress, timeout.Token).ConfigureAwait(false);
+        }
+        catch (InvalidDataException) when (info is not null)
+        {
+            throw new PluginIntegrityException(info.Id, $"DLL > {package.Size} bytes");
+        }
         output.Position = 0;
         using var sha256 = SHA256.Create();
         var hash = await sha256.ComputeHashAsync(output, timeout.Token).ConfigureAwait(false);
-        if (size != package.Size || !Convert.ToHexString(hash).Equals(package.Sha256, StringComparison.OrdinalIgnoreCase))
+        var actual = Convert.ToHexString(hash);
+        if (info is not null)
+        {
+            if (!actual.Equals(info.Download.Sha256, StringComparison.OrdinalIgnoreCase) ||
+                !actual.Equals(package.Sha256, StringComparison.OrdinalIgnoreCase) ||
+                size != info.Download.Size || size != package.Size)
+                throw new PluginIntegrityException(info.Id,
+                    $"info.json · SHA-256 ({info.Download.Size} B)\n{info.Download.Sha256}\n\nDLL · SHA-256 ({size} B)\n{actual}");
+            if (package.OfficialSha512 is { } expected)
+            {
+                output.Position = 0;
+                using var sha512 = SHA512.Create();
+                var digest = await sha512.ComputeHashAsync(output, timeout.Token).ConfigureAwait(false);
+                if (!Convert.ToHexString(digest).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                    throw new PluginIntegrityException(info.Id, "SHA-512");
+            }
+            return;
+        }
+        if (size != package.Size || !actual.Equals(package.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Plugin size or SHA256 mismatch");
     }
 

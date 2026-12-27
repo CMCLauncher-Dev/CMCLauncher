@@ -365,7 +365,7 @@ public sealed partial class MainWindow : Window
                 if (!Verifying) await ShowStartupOptionsRecoveries();
                 if (!Verifying && Program.LinkActivation is { } activation)
                     _ = ReceiveLauncherLinksAsync(activation);
-                if (!Verifying && session.Store.Config.Settings.CheckLauncherUpdates)
+                if (IsLauncherRelease && !Verifying && session.Store.Config.Settings.CheckLauncherUpdates)
                     _ = CheckDesktopUpdates(false);
             }
             catch (Exception ex)

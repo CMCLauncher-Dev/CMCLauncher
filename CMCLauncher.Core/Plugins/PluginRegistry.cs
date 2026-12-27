@@ -241,11 +241,39 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
     // latest main-branch commit SHA to pin the snapshot version, then
     // parses the DirectIndex and validates each plugin's metadata
     // (info.json), assembling PluginDetails.
+    internal static readonly Uri DesktopCatalog = new("https://plugin.cmclauncher.org/plugins.json");
+    private sealed record CatalogItem(DirectPluginInfo Info, string Changelog);
+    private sealed record DesktopBundle(DirectIndex Index, Dictionary<string, CatalogItem> Details,
+        Dictionary<string, string> OfficialHashes);
+
     private async Task<Snapshot> ReadDirectAsync(CancellationToken token)
     {
-        var snapshotSource = source;
-        var offline = false;
         if (source == OfficialIndex)
+        {
+            try
+            {
+                var (bundle, cached) = await GetAsync<DesktopBundle>(DesktopCatalog, data =>
+                {
+                    if (data.Index?.Plugins is not { Length: > 0 } entries || data.Details is null ||
+                        data.OfficialHashes is null || entries.Any(e => e?.Id is null ||
+                            !data.Details.TryGetValue(e.Id, out var item) || item?.Info is null || item.Changelog is null))
+                        throw new InvalidDataException("Incomplete desktop plugin catalog");
+                }, token).ConfigureAwait(false);
+                return await ReadDirectSnapshotAsync(token, bundle, cached).ConfigureAwait(false);
+            }
+            catch (Exception error) when (!token.IsCancellationRequested &&
+                error is IOException or InvalidDataException or JsonException or ArgumentException or FormatException)
+            {
+                diagnostic?.Invoke($"Desktop catalog unavailable, using repository: {error.Message}");
+            }
+        }
+        return await ReadDirectSnapshotAsync(token, null, false).ConfigureAwait(false);
+    }
+
+    private async Task<Snapshot> ReadDirectSnapshotAsync(CancellationToken token, DesktopBundle? bundle, bool offline)
+    {
+        var snapshotSource = source;
+        if (bundle is null && source == OfficialIndex)
         {
             try
             {
@@ -288,31 +316,29 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 item.Plugins.Select(p => p.Id).Distinct().Count() != item.Plugins.Length)
                 throw new InvalidDataException("Invalid direct plugin index");
         }
-        // 官方索引与每个加速源（raw CDN、jsDelivr 镜像、GitHub 加速前缀）
-        // 并行发起请求，谁先成功返回就用谁的回复；raw CDN 被阻断时，
-        // jsDelivr/加速前缀会自动胜出。镜像与代理提供与仓库同一 ref 的
-        // 内容，因此 SHA-512 校验与官方徽标判定在胜出源上继续生效。
-        // The official index races against every accelerated source (raw CDN,
-        // jsDelivr mirror, GitHub acceleration prefixes) in parallel and the
-        // fastest successful reply wins; when the raw CDN is blocked the
-        // jsDelivr/acceleration prefixes win instead. Mirrors and proxies
-        // serve the same ref as the repository, so SHA-512 verification and
-        // the official badge stay intact on the winning source.
-        var indexCandidates = new List<Uri> { snapshotSource };
-        if (source == OfficialIndex)
+        if (bundle is not null)
         {
-            indexCandidates.Add(ToJsDelivrMirror(snapshotSource));
-            foreach (var prefix in LauncherUpdates.KnownMirrors)
-                indexCandidates.Add(WithAccelerationPrefix(snapshotSource, prefix));
+            catalog = bundle.Index;
+            ValidateIndex(catalog);
         }
-        (catalog, cachedIndex, snapshotSource) = await RaceGetAsync<DirectIndex>(indexCandidates, ValidateIndex, token).ConfigureAwait(false);
+        else
+        {
+            var indexCandidates = new List<Uri> { snapshotSource };
+            if (source == OfficialIndex)
+            {
+                indexCandidates.Add(ToJsDelivrMirror(snapshotSource));
+                foreach (var prefix in LauncherUpdates.KnownMirrors)
+                    indexCandidates.Add(WithAccelerationPrefix(snapshotSource, prefix));
+            }
+            (catalog, cachedIndex, snapshotSource) = await RaceGetAsync<DirectIndex>(indexCandidates, ValidateIndex, token).ConfigureAwait(false);
+        }
         // 竞速获胜的源基底一路传递：info.json、哈希清单、下载与图标等
         // 后续相对资源都从获胜源解析，避免直连 raw CDN 被阻断。
         // The winning source base propagates through: info.json, the hash
         // list, downloads, icons and later relative assets all resolve from
         // the winner, avoiding the blocked raw CDN.
         acceleratedSource = snapshotSource;
-        var hashes = await ReadHashesAsync(snapshotSource, token).ConfigureAwait(false);
+        var hashes = bundle?.OfficialHashes ?? await ReadHashesAsync(snapshotSource, token).ConfigureAwait(false);
 
         // 先串行校验元数据路径格式与目录唯一性（纯本地校验，无网络开销）。
         // Validate metadata path format and directory uniqueness serially
@@ -347,7 +373,7 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
         {
             var path = PluginFiles.Relative(entry.Metadata).Split('/');
             var metadataUri = new Uri(snapshotSource, entry.Metadata);
-            var (info, cached) = await GetAsync<DirectPluginInfo>(metadataUri, item =>
+            void ValidateInfo(DirectPluginInfo item)
             {
                 if (item.SchemaVersion != 1 || item.Id != entry.Id || item.Name != entry.Name ||
                     item.Version != entry.Version || item.Description != entry.Description || item.Category != entry.Category ||
@@ -360,15 +386,31 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
                 PluginFiles.Relative(item.Icon);
                 PluginFiles.Relative(item.Changelog);
                 PluginFiles.Relative(item.LicenseFile);
-            }, token).ConfigureAwait(false);
+            }
+            var embedded = bundle?.Details[entry.Id];
+            DirectPluginInfo info;
+            var cached = false;
+            if (embedded is not null)
+            {
+                info = embedded.Info;
+                ValidateInfo(info);
+            }
+            else
+                (info, cached) = await GetAsync<DirectPluginInfo>(metadataUri, ValidateInfo, token).ConfigureAwait(false);
             var ep = info.EntryPoints[0];
             var package = new PluginPackage(ep.UiFramework, ep.Platforms, ep.Architectures,
                 new Uri(metadataUri, info.Download.Path), info.Download.Sha256, info.Download.Size)
-                { DirectInfo = info, DirectoryName = InstallDirectory(path) };
-            var changelog = await ReadAssetAsync(new Uri(metadataUri, info.Changelog), token).ConfigureAwait(false);
+                {
+                    DirectInfo = info, DirectoryName = InstallDirectory(path),
+                    OfficialSha512 = embedded is not null && info.Author == OfficialAuthor
+                        ? hashes.GetValueOrDefault(info.Id) : null
+                };
+            var changelog = embedded?.Changelog;
+            if (changelog is null && await ReadAssetAsync(new Uri(metadataUri, info.Changelog), token).ConfigureAwait(false) is { } bytes)
+                changelog = System.Text.Encoding.UTF8.GetString(bytes);
             var release = new PluginRelease(info.Version, info.ApiVersion, info.MinLauncherVersion, info.MaxLauncherVersion,
                 info.Preview, info.Channel, default, false, false, null,
-                changelog is null ? info.Changelog : System.Text.Encoding.UTF8.GetString(changelog), [package], info.Dependencies);
+                changelog ?? info.Changelog, [package], info.Dependencies);
             var logo = info.Logo ?? entry.Logo;
             Uri? logoUri = null;
             if (logo is { Kind: "png", Path: { } logoPath } &&
@@ -377,10 +419,11 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
             var detail = new PluginDetails(1, info.Id, info.Name, info.Author, info.Description, info.Category,
                 string.Join('/', path[..^1]) + "/" + info.Icon, info.License, false, entry.Delisted || info.Delisted, new() { [info.Channel] = info.Version }, [release])
             {
-                IsOfficial = info.Author == OfficialAuthor && hashes.ContainsKey(info.Id) &&
+                IsOfficial = info.Author == OfficialAuthor && hashes.TryGetValue(info.Id, out var approved) &&
                     package.Size is > 0 and <= 256L * 1024 * 1024 &&
+                    (embedded is not null ? approved is { Length: 128 } && approved.All(Uri.IsHexDigit) :
                     await ReadAssetAsync(package.Url, token, package.Size).ConfigureAwait(false) is { } digest &&
-                    MatchesOfficial(hashes, info.Id, info.Author, digest),
+                    MatchesOfficial(hashes, info.Id, info.Author, digest)),
                 Localizations = info.Localizations ?? entry.Localizations, Logo = logo, LogoUri = logoUri
             };
             Validate(info.Id, null, detail);
@@ -586,12 +629,12 @@ public sealed class PluginRegistry(HttpClient http, string cacheDirectory, Uri? 
 
         Exception? failure = null;
         // 最多尝试 2 次网络请求。/ Up to 2 network request attempts.
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (var attempt = 0; attempt < (uri == DesktopCatalog ? 1 : 2); attempt++)
         {
             try
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                timeout.CancelAfter(TimeSpan.FromSeconds(uri == DesktopCatalog ? 3 : 12));
                 using var request = new HttpRequestMessage(HttpMethod.Get, uri);
                 if (uri == OfficialRevision)
                     request.Headers.UserAgent.ParseAdd("CMCLauncher/" + LauncherUpdates.CurrentVersion);

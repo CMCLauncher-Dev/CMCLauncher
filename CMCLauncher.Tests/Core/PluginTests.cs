@@ -287,6 +287,41 @@ internal static class PluginTests
         var hashes = new Uri(pinned, "official-sha512.json");
         var digest = Convert.ToHexString(SHA512.HashData(directDll)).ToLowerInvariant();
         handler.Json(hashes, new { fixture = digest });
+        var fastHandler = new RegistryHandler();
+        fastHandler.Json(PluginRegistry.DesktopCatalog, new
+        {
+            index = new DirectIndex(1, [new("fixture", manifest.Name, manifest.Category, manifest.Description,
+                directInfo.Version, directMetadata)]),
+            details = new { fixture = new { info = directInfo with { Author = "CMCLauncher-Dev" }, changelog = "Quick" } },
+            officialHashes = new { fixture = digest }
+        });
+        using var fastHttp = new HttpClient(fastHandler);
+        var fast = new PluginStore(Path.Combine(root, "fast"), fastHttp, environment);
+        var listed = (await fast.Registry.ReadAsync(ct)).Plugins.Single();
+        Check(listed.IsOfficial && fastHandler.Requests == 1, "Desktop catalog needs one request and no DLL downloads");
+        var fastRelease = listed.Versions.Single();
+        var fastUrl = fastRelease.Packages.Single().Url;
+        var altered = directDll.ToArray();
+        altered[0] ^= 1;
+        var staging = Path.Combine(root, "fast", "plugins", ".staging");
+        foreach (var bad in new[] { altered, directDll[..^1], directDll.Append((byte)0).ToArray() })
+        {
+            fastHandler.Payload[fastUrl] = bad;
+            await RejectAsync<PluginIntegrityException>(() => fast.InstallAsync(listed, fastRelease, null, ct));
+            Check(fast.Installed.Count == 0 && !Directory.EnumerateFileSystemEntries(staging).Any(),
+                "Rejected direct DLL leaves no installation or staged files");
+        }
+        fastHandler.Payload[fastUrl] = directDll;
+        await fast.InstallAsync(listed, fastRelease, null, ct);
+        Check(await fast.IsOfficialAsync(fast.Installed.Single()), "Bundled metadata verifies the downloaded DLL");
+        using (var cancelDownload = new CancellationTokenSource())
+        {
+            await RejectAsync<OperationCanceledException>(() =>
+                fast.InstallAsync(listed, fastRelease, new CancelOnProgress(cancelDownload), cancelDownload.Token));
+            Check(!Directory.EnumerateFileSystemEntries(staging).Any() &&
+                await fast.IsOfficialAsync(fast.Installed.Single()),
+                "Canceling a download removes the partial DLL and preserves the installed copy");
+        }
         var plain = new PluginStore(Path.Combine(root, "plain"), http, environment);
         var links = new PluginMarket<object>(plain, _ => throw new InvalidOperationException());
         Check(CMCLauncher.LauncherLink.TryParse("cmclauncher://plugin/install/fixture", out var installLink),
@@ -530,16 +565,25 @@ internal static class PluginTests
         public void Report(long value) => update(value);
     }
 
+    private sealed class CancelOnProgress(CancellationTokenSource cancellation) : IProgress<long>
+    {
+        public void Report(long value) => cancellation.Cancel();
+    }
+
     private sealed class RegistryHandler : HttpMessageHandler
     {
         public readonly Dictionary<Uri, byte[]> Payload = new();
         public readonly HashSet<Uri> Failing = new();
         public bool Offline;
         public int ConditionalRequests;
+        public int Requests;
         public void Json<T>(Uri uri, T value) => Payload[uri] = JsonSerializer.SerializeToUtf8Bytes(value, PluginRegistry.Json);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref Requests);
+            if (request.RequestUri == PluginRegistry.DesktopCatalog && !Payload.ContainsKey(request.RequestUri))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             if (Offline || Failing.Contains(request.RequestUri!))
                 throw new HttpRequestException("Test network outage");
             if (!Payload.TryGetValue(request.RequestUri!, out var bytes))

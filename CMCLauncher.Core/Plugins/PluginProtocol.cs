@@ -118,6 +118,7 @@ public record PluginPackage(string UiFramework, string[] Platforms, string[] Arc
 {
     // 直连插件信息（直连渠道）。/ Direct plugin info (direct channel).
     public DirectPluginInfo? DirectInfo { get; init; }
+    internal string? OfficialSha512 { get; init; }
     // 安装目录名。/ The install directory name.
     public string? DirectoryName { get; init; }
 }

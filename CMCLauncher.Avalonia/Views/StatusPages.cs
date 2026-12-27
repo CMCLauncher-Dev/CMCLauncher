@@ -343,10 +343,6 @@ public sealed partial class MainWindow
         };
         image.DetachedFromVisualTree += (_, _) => logo.Dispose();
         var assembly = typeof(MainWindow).Assembly;
-        var isRelease = assembly
-            .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
-            .OfType<System.Reflection.AssemblyMetadataAttribute>()
-            .Any(metadata => metadata.Key == "LauncherIsRelease" && metadata.Value == "true");
         var build = assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault();
@@ -356,7 +352,7 @@ public sealed partial class MainWindow
             T(
                 Ui("Version")
                     + "  "
-                    + (isRelease ? LauncherUpdates.CurrentVersion : Ui("In dev")),
+                    + (IsLauncherRelease ? LauncherUpdates.CurrentVersion : Ui("In dev")),
                 13,
                 selectable: true
             ),
