@@ -668,7 +668,17 @@ try
 }
 finally
 {
-    Directory.Delete(root, true);
+    // 临时目录清理是尽力而为：Windows 上短暂的文件锁（如 Defender 扫描
+    // 或刚结束的流）不应把一次通过的测试改写为失败退出码，更不应掩盖
+    // try 块中的真实断言异常。
+    // Temp-root cleanup is best-effort: a transient file lock on Windows
+    // (Defender scans or recently-closed streams) must not turn a passing
+    // run into a failing exit code, nor mask a genuine assertion failure.
+    try { Directory.Delete(root, true); }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine("WARN could not clean up temp root: " + error.Message);
+    }
 }
 
 sealed class MemoryPlatform : LauncherPlatform

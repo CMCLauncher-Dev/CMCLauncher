@@ -149,6 +149,10 @@ internal static class LauncherLinkTests
             && await decayLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
             && decayLinks.Current == plugin,
             "Decay baseline: the first install prompt is accepted and consumed");
+        check(decay.Enqueue(launch)
+            && await decayLinks.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))
+            && decayLinks.Current == instance,
+            "Decay baseline closes the prompt, releasing the single-flight gate");
         check(!decay.Enqueue(install) && !decay.Enqueue(install) && !decay.Enqueue(install),
             "Decay ramp: sustained retries escalate to the capped backoff window");
         await Task.Delay(300);
