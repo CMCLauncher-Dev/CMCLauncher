@@ -736,6 +736,7 @@
     "Players": "玩家列表",
     "Copied": "已複製",
     "Copy": "複製",
+    "Copy details": "複製詳細資訊",
     "Wait for the current Terracotta operation to finish.": "請等待當前陶瓦操作完成後再移除元件。",
     "Stopping Terracotta…": "正在停止陶瓦…",
     "Leaving room…": "正在退出房間…",
