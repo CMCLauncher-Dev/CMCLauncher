@@ -1460,22 +1460,29 @@ public sealed partial class MainWindow
         var codeText = Input();
         codeText.IsReadOnly = true;
         var verificationUrl = "";
+        var opened = false;
         async Task CopyCode()
         {
             if (Clipboard == null || string.IsNullOrEmpty(codeText.Text))
-                return;
+                throw new InvalidOperationException(Ui("Copy failed. Copy the device code above manually."));
             await Clipboard.SetTextAsync(codeText.Text);
-            loginStatus.Text = Ui("Device code copied. Paste it in your browser to continue.");
         }
         void OpenSignIn()
         {
             if (MicrosoftAuth.IsVerificationUrl(verificationUrl))
+            {
+                opened = true;
                 Open(verificationUrl);
+            }
         }
         var codeActions = Stack(
             T("请在浏览器中输入设备代码："),
             codeText,
-            Row(Btn("复制设备代码", CopyCode), Btn("重新打开浏览器", () =>
+            Row(Btn("复制设备代码", async () =>
+            {
+                await CopyCode();
+                ShowToast(Ui("Device code copied. Paste it in your browser to continue."));
+            }), Btn("重新打开浏览器", () =>
             {
                 OpenSignIn();
                 return Task.CompletedTask;
@@ -1492,9 +1499,8 @@ public sealed partial class MainWindow
         {
             loginStatus.IsVisible = true;
             loginStatus.Text = Ui("Requesting a device code…");
-            codeActions.IsVisible = false;
-            verificationUrl = "";
-            codeText.Text = "";
+            var active = true;
+            opened = false;
             try
             {
                 var completed = await session.Run("Microsoft sign-in", async ct =>
@@ -1503,18 +1509,32 @@ public sealed partial class MainWindow
                         MicrosoftAuth.ConfiguredClientId,
                         (value, url) => Dispatcher.UIThread.Post(async () =>
                         {
-                            if (ct.IsCancellationRequested || route != "accounts")
+                            if (!active || ct.IsCancellationRequested || route != "accounts")
                                 return;
                             codeText.Text = value;
                             verificationUrl = url;
                             codeActions.IsVisible = true;
-                            try { await CopyCode(); }
-                            catch { loginStatus.Text = Ui("Could not copy automatically. Copy the device code above manually."); }
+                            var copied = false;
+                            try { await CopyCode(); copied = true; }
+                            catch { /* Keep the code available for manual copying. */ }
+                            if (!active || ct.IsCancellationRequested || route != "accounts")
+                                return;
+                            ShowToast(Ui(copied
+                                ? "Device code copied automatically. Paste it in your browser to continue."
+                                : "Could not copy automatically. Copy the device code above manually."));
+                            try { await Task.Delay(TimeSpan.FromSeconds(3), ct); }
+                            catch (OperationCanceledException) { return; }
+                            if (!active || opened || ct.IsCancellationRequested || route != "accounts")
+                                return;
                             try { OpenSignIn(); }
                             catch { loginStatus.Text = Ui("The browser did not open automatically. Use the sign-in link below."); }
                         }),
                         ct,
-                        stage => Dispatcher.UIThread.Post(() => loginStatus.Text = Ui(stage))
+                        stage => Dispatcher.UIThread.Post(() =>
+                        {
+                            if (active && !ct.IsCancellationRequested)
+                                loginStatus.Text = Ui(stage);
+                        })
                     );
                     await SaveAccount(identity);
                 });
@@ -1527,6 +1547,13 @@ public sealed partial class MainWindow
             {
                 loginStatus.Text = Ui("Sign-in incomplete. See the error details; browser authorization must still be verified by Xbox and Minecraft services.");
                 throw;
+            }
+            finally
+            {
+                active = false;
+                codeActions.IsVisible = false;
+                verificationUrl = "";
+                codeText.Text = "";
             }
         }, true);
         add.Children.Add(Card(Stack(T("Microsoft", 16, true),

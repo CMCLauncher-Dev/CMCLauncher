@@ -2383,7 +2383,7 @@
     "License": "许可证",
     "GNU AGPL v3": "GNU Affero 通用公共许可证（AGPL v3）",
     "Device code copied. Paste it in your browser to continue.": "设备代码已复制，请在浏览器中粘贴并提交。",
-    "Device code copied automatically. Paste it in your browser to continue.": "设备代码已自动复制，请在浏览器中粘贴并提交。",
+    "Device code copied automatically. Paste it in your browser to continue.": "已复制设备码，请在打开的网页中粘贴。",
     "Available system memory": "设备可用内存",
     "System memory": "设备总内存",
     "Used system memory": "设备已用内存",

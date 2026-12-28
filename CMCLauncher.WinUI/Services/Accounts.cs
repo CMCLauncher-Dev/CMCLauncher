@@ -53,8 +53,8 @@ public sealed partial class MainWindow
                 "Microsoft 设备代码登录",
                 async (_, _) =>
                 {
-                    codePanel.Children.Clear();
-                    codePanel.Children.Add(loginStatus);
+                    var active = true;
+                    var opened = false;
                     loginStatus.Text = Ui("Requesting a device code…");
                     try
                     {
@@ -64,15 +64,13 @@ public sealed partial class MainWindow
                                 MicrosoftAuth.ConfiguredClientId,
                                 (code, url) =>
                                 {
-                                    var copied = DesktopClipboard.TrySetText(
-                                        WinRT.Interop.WindowNative.GetWindowHandle(this),
-                                        code,
-                                        out var copyError
-                                    );
-                                    DispatcherQueue.TryEnqueue(() =>
+                                    DispatcherQueue.TryEnqueue(async () =>
                                     {
-                                        codePanel.Children.Clear();
-                                        codePanel.Children.Add(loginStatus);
+                                        if (!active || ct.IsCancellationRequested)
+                                            return;
+                                        var copied = DesktopClipboard.TrySetText(
+                                            WindowNative.GetWindowHandle(this), code, out var copyError
+                                        );
                                         codePanel.Children.Add(Text("请在浏览器中输入设备代码："));
                                         codePanel.Children.Add(
                                             new TextBox { Text = code, IsReadOnly = true }
@@ -93,10 +91,11 @@ public sealed partial class MainWindow
                                         }
                                         void OpenBrowser()
                                         {
-                                            if (!MicrosoftAuth.IsVerificationUrl(url))
+                                            if (!active || ct.IsCancellationRequested || !MicrosoftAuth.IsVerificationUrl(url))
                                                 return;
                                             try
                                             {
+                                                opened = true;
                                                 Process.Start(
                                                     new ProcessStartInfo(url)
                                                     {
@@ -118,30 +117,31 @@ public sealed partial class MainWindow
                                             )
                                         );
                                         if (MicrosoftAuth.IsVerificationUrl(url))
-                                            codePanel.Children.Add(
-                                                new HyperlinkButton
-                                                {
-                                                    Content = Ui("Open sign-in page"),
-                                                    NavigateUri = new Uri(url),
-                                                }
-                                            );
+                                        {
+                                            var link = new HyperlinkButton { Content = Ui("Open sign-in page") };
+                                            link.Click += (_, _) => OpenBrowser();
+                                            codePanel.Children.Add(link);
+                                        }
                                         if (copied)
-                                            loginStatus.Text = Ui(
-                                                "Device code copied automatically. Paste it in your browser to continue."
-                                            );
+                                            ShowToast(Ui("Device code copied automatically. Paste it in your browser to continue."));
                                         else
                                         {
                                             AddLog(UiFormat("Auto-copy device code failed: {0}", copyError));
-                                            loginStatus.Text = Ui(
-                                                "Could not copy automatically. Copy the device code above manually."
-                                            );
+                                            ShowToast(Ui("Could not copy automatically. Copy the device code above manually."), InfoBarSeverity.Warning);
                                         }
-                                        OpenBrowser();
+                                        try { await Task.Delay(TimeSpan.FromSeconds(3), ct); }
+                                        catch (OperationCanceledException) { return; }
+                                        if (!opened)
+                                            OpenBrowser();
                                     });
                                 },
                                 ct,
                                 stage =>
-                                    DispatcherQueue.TryEnqueue(() => loginStatus.Text = Ui(stage))
+                                    DispatcherQueue.TryEnqueue(() =>
+                                    {
+                                        if (active && !ct.IsCancellationRequested)
+                                            loginStatus.Text = Ui(stage);
+                                    })
                             );
                             await SaveAccount(a);
                         });
@@ -159,10 +159,16 @@ public sealed partial class MainWindow
                         );
                         throw;
                     }
+                    finally
+                    {
+                        active = false;
+                        codePanel.Children.Clear();
+                    }
                 },
                 true
             )
         );
+        microsoft.Children.Add(loginStatus);
         microsoft.Children.Add(codePanel);
         var otherAccounts = new Grid { ColumnSpacing = 14 };
         otherAccounts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
