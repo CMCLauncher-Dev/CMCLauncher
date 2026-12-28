@@ -38,22 +38,11 @@ public sealed partial class MainWindow
     // 视频层是 Grid 子元素但被锁定为根 Grid 的真实尺寸，且 MediaPlayerElement 不把
     // 媒体原始尺寸上报为 DesiredSize，因此不会像大图那样压缩侧边栏等 Star 列。
     MediaPlayer? wallpaperPlayer;
+    string? autoWallpaperPath;
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? wallpaperSwitchTimer;
 
     // 支持的动态壁纸视频扩展名（含点）。与静态图一样，仅本地文件路径生效。
-    static readonly HashSet<string> WallpaperVideoExtensions = new(
-        StringComparer.OrdinalIgnoreCase
-    )
-    {
-        ".mp4",
-        ".mkv",
-        ".webm",
-        ".mov",
-        ".m4v",
-        ".avi",
-        ".wmv",
-        ".mpg",
-        ".mpeg",
-    };
+    static readonly IReadOnlySet<string> WallpaperVideoExtensions = BackgroundSlideshow.VideoExtensions;
 
     // 系统通知不保证在 UI 线程触发，先排回窗口线程再操作控件。
     void SystemThemeChanged(UISettings sender, object args) =>
@@ -218,11 +207,91 @@ public sealed partial class MainWindow
         }
     }
 
+    internal void SyncWallpaperSlideshow(bool advanceNow = false, bool resetSelection = false)
+    {
+        var settings = store.Config.Settings;
+        if (resetSelection)
+            autoWallpaperPath = null;
+        if (
+            !settings.AutoSwitchBackground
+            || string.IsNullOrWhiteSpace(settings.AutoSwitchBackgroundFolder)
+        )
+        {
+            wallpaperSwitchTimer?.Stop();
+            return;
+        }
+
+        if (advanceNow)
+        {
+            autoWallpaperPath = BackgroundSlideshow.NextBackground(
+                settings.AutoSwitchBackgroundFolder,
+                autoWallpaperPath,
+                includeVideos: true
+            );
+        }
+        else
+        {
+            autoWallpaperPath = BackgroundSlideshow.ResolveActiveBackground(
+                settings,
+                autoWallpaperPath,
+                includeVideos: true
+            );
+        }
+
+        if (wallpaperSwitchTimer == null)
+        {
+            wallpaperSwitchTimer = DispatcherQueue.CreateTimer();
+            wallpaperSwitchTimer.IsRepeating = true;
+            wallpaperSwitchTimer.Tick += (_, _) =>
+            {
+                var currentSettings = store.Config.Settings;
+                if (!currentSettings.AutoSwitchBackground)
+                {
+                    wallpaperSwitchTimer?.Stop();
+                    return;
+                }
+                var next = BackgroundSlideshow.NextBackground(
+                    currentSettings.AutoSwitchBackgroundFolder,
+                    autoWallpaperPath,
+                    includeVideos: true
+                );
+                if (string.Equals(next, autoWallpaperPath, StringComparison.OrdinalIgnoreCase))
+                    return;
+                autoWallpaperPath = next;
+                ApplyTheme();
+            };
+        }
+
+        var interval = TimeSpan.FromSeconds(
+            BackgroundSlideshow.ClampIntervalSeconds(settings.AutoSwitchBackgroundIntervalSeconds)
+        );
+        var intervalChanged = wallpaperSwitchTimer.Interval != interval;
+        if (intervalChanged)
+            wallpaperSwitchTimer.Interval = interval;
+        if (advanceNow || intervalChanged || !wallpaperSwitchTimer.IsRunning)
+        {
+            wallpaperSwitchTimer.Stop();
+            wallpaperSwitchTimer.Start();
+        }
+    }
+
     bool RefreshWallpaper()
     {
         // 自定义背景图：设置中选择了图片路径就显示，并在底色与侧边栏上降低不透明度，
         // 让图片从内容区下方透出；同时保持文字/卡片前景不透明以保证可读性。
-        var customBackground = store.Config.Settings.CustomBackground;
+        var settings = store.Config.Settings;
+        var customBackground =
+            (
+                settings.AutoSwitchBackground
+                    ? (
+                        autoWallpaperPath = BackgroundSlideshow.ResolveActiveBackground(
+                            settings,
+                            autoWallpaperPath,
+                            includeVideos: true
+                        )
+                    )
+                    : settings.CustomBackground
+            ) ?? "";
         var hasCustomBackground = !string.IsNullOrWhiteSpace(customBackground) && File.Exists(customBackground);
         var videoWallpaper =
             hasCustomBackground

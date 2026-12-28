@@ -564,6 +564,7 @@ public sealed partial class MainWindow : Window
 
         // --- Initial render and window placement ---
         ApplyTheme();
+        SyncWallpaperSlideshow();
         Render();
         RestoreWindowSize();
 
@@ -602,6 +603,7 @@ public sealed partial class MainWindow : Window
             // Cancel all in-flight background work items.
             foreach (var entry in backgroundWork.Values.ToArray())
                 entry.Cancellation.Cancel();
+            wallpaperSwitchTimer?.Stop();
             StopWallpaperVideo();
             core.Dispose();
             curseforge.Dispose();

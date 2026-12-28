@@ -888,6 +888,64 @@ public sealed partial class MainWindow
                 ? Ui("No background selected")
                 : Path.GetFileName(settings.CustomBackground);
         UpdateBackgroundLabel();
+        var autoSwitchFolderName = T("No folder selected", 12);
+        void UpdateAutoSwitchFolderLabel() =>
+            autoSwitchFolderName.Text = string.IsNullOrWhiteSpace(settings.AutoSwitchBackgroundFolder)
+                ? Ui("No folder selected")
+                : settings.AutoSwitchBackgroundFolder;
+        UpdateAutoSwitchFolderLabel();
+        var autoSwitchInterval = Number(
+            BackgroundSlideshow.ClampIntervalSeconds(settings.AutoSwitchBackgroundIntervalSeconds),
+            BackgroundSlideshow.MinIntervalSeconds,
+            BackgroundSlideshow.MaxIntervalSeconds
+        );
+        autoSwitchInterval.Increment = 5;
+        autoSwitchInterval.ValueChanged += (_, _) =>
+        {
+            if (autoSwitchInterval.Value is not decimal value)
+                return;
+            var clamped = BackgroundSlideshow.ClampIntervalSeconds((int)Math.Round(value));
+            if (settings.AutoSwitchBackgroundIntervalSeconds == clamped)
+                return;
+            settings.AutoSwitchBackgroundIntervalSeconds = clamped;
+            SyncWallpaperSlideshow();
+            opacitySave.Stop();
+            opacitySave.Start();
+        };
+        var autoSwitchOptions = Stack(
+            Row(
+                Btn("Choose background folder", async () =>
+                {
+                    var folder = await Folder();
+                    if (string.IsNullOrWhiteSpace(folder))
+                        return;
+                    settings.AutoSwitchBackgroundFolder = folder;
+                    UpdateAutoSwitchFolderLabel();
+                    SyncWallpaperSlideshow(resetSelection: true);
+                    await SavePalette();
+                }),
+                Btn("Next background", () =>
+                {
+                    SyncWallpaperSlideshow(advanceNow: true);
+                    RefreshWallpaper();
+                    RefreshGlassSurfaces();
+                    return Task.CompletedTask;
+                })
+            ),
+            autoSwitchFolderName,
+            Field("Switch interval (seconds)", autoSwitchInterval)
+        );
+        autoSwitchOptions.IsVisible = settings.AutoSwitchBackground;
+        var autoSwitchToggle = AppearanceToggle(
+            "Auto-switch background",
+            settings.AutoSwitchBackground,
+            value =>
+            {
+                settings.AutoSwitchBackground = value;
+                autoSwitchOptions.IsVisible = value;
+                SyncWallpaperSlideshow();
+            }
+        );
         var backgroundControls = Stack(
             Row(
                 Btn("Choose background", async () =>
@@ -895,6 +953,13 @@ public sealed partial class MainWindow
                     var path = await OpenFile("*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.gif");
                     if (path == null)
                         return;
+                    if (settings.AutoSwitchBackground)
+                    {
+                        settings.AutoSwitchBackground = false;
+                        autoSwitchToggle.IsChecked = false;
+                        autoSwitchOptions.IsVisible = false;
+                        SyncWallpaperSlideshow();
+                    }
                     var writeTime = File.GetLastWriteTimeUtc(path);
                     SetWallpaper(new global::Avalonia.Media.Imaging.Bitmap(path));
                     loadedWallpaperWriteTime = writeTime;
@@ -909,7 +974,9 @@ public sealed partial class MainWindow
                     await SavePalette();
                 })
             ),
-            backgroundName
+            backgroundName,
+            autoSwitchToggle,
+            autoSwitchOptions
         );
         var sizingPanel = Stack(
             Field("Control size / %", scale),

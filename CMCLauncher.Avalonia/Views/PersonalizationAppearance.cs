@@ -14,6 +14,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace CMCLauncher.Avalonia.Views;
@@ -123,15 +124,94 @@ public sealed partial class MainWindow
 
     string? loadedWallpaper;
     DateTime loadedWallpaperWriteTime;
+    string? autoWallpaperPath;
+    DispatcherTimer? wallpaperSwitchTimer;
     readonly Image wallpaper = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
     readonly SolidColorBrush wallpaperTint = new(Colors.Transparent);
     readonly SolidColorBrush cardBorderBrush = new();
     readonly SolidColorBrush sidebarBorderBrush = new();
     string? selectedAppearancePreset;
 
+    void SyncWallpaperSlideshow(bool advanceNow = false, bool resetSelection = false)
+    {
+        var settings = session.Store.Config.Settings;
+        if (resetSelection)
+            autoWallpaperPath = null;
+        if (
+            !settings.AutoSwitchBackground
+            || string.IsNullOrWhiteSpace(settings.AutoSwitchBackgroundFolder)
+        )
+        {
+            wallpaperSwitchTimer?.Stop();
+            return;
+        }
+
+        if (advanceNow)
+        {
+            autoWallpaperPath = BackgroundSlideshow.NextBackground(
+                settings.AutoSwitchBackgroundFolder,
+                autoWallpaperPath,
+                includeVideos: false
+            );
+        }
+        else
+        {
+            autoWallpaperPath = BackgroundSlideshow.ResolveActiveBackground(
+                settings,
+                autoWallpaperPath,
+                includeVideos: false
+            );
+        }
+
+        if (wallpaperSwitchTimer == null)
+        {
+            wallpaperSwitchTimer = new DispatcherTimer();
+            wallpaperSwitchTimer.Tick += (_, _) =>
+            {
+                var currentSettings = session.Store.Config.Settings;
+                if (!currentSettings.AutoSwitchBackground)
+                {
+                    wallpaperSwitchTimer?.Stop();
+                    return;
+                }
+                var next = BackgroundSlideshow.NextBackground(
+                    currentSettings.AutoSwitchBackgroundFolder,
+                    autoWallpaperPath,
+                    includeVideos: false
+                );
+                if (string.Equals(next, autoWallpaperPath, StringComparison.OrdinalIgnoreCase))
+                    return;
+                autoWallpaperPath = next;
+                RefreshWallpaper();
+                RefreshGlassSurfaces();
+            };
+        }
+
+        var interval = TimeSpan.FromSeconds(
+            BackgroundSlideshow.ClampIntervalSeconds(settings.AutoSwitchBackgroundIntervalSeconds)
+        );
+        var intervalChanged = wallpaperSwitchTimer.Interval != interval;
+        if (intervalChanged)
+            wallpaperSwitchTimer.Interval = interval;
+        if (advanceNow || intervalChanged || !wallpaperSwitchTimer.IsEnabled)
+        {
+            wallpaperSwitchTimer.Stop();
+            wallpaperSwitchTimer.Start();
+        }
+    }
+
     void RefreshWallpaper()
     {
-        var path = session.Store.Config.Settings.CustomBackground;
+        var settings = session.Store.Config.Settings;
+        var path = settings.AutoSwitchBackground
+            ? (
+                autoWallpaperPath = BackgroundSlideshow.ResolveActiveBackground(
+                    settings,
+                    autoWallpaperPath,
+                    includeVideos: false
+                )
+            )
+            : settings.CustomBackground;
         var writeTime = DateTime.MinValue;
         try
         {

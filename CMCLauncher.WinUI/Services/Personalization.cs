@@ -805,13 +805,100 @@ public sealed partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
             Opacity = 0.8,
         };
+        var autoSwitchBackground = new ToggleSwitch
+        {
+            OnContent = Ui("context.settingspage.on"),
+            OffContent = Ui("Off"),
+            Header = Ui("Auto-switch background"),
+            IsOn = settings.AutoSwitchBackground,
+            Tag = "auto-switch-background",
+        };
+        var autoSwitchFolderText = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(settings.AutoSwitchBackgroundFolder)
+                ? Ui("No folder selected")
+                : settings.AutoSwitchBackgroundFolder,
+            FontSize = 12,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = 0.8,
+        };
+        var chooseBackgroundFolder = Action(
+            Ui("Choose background folder"),
+            async (_, _) =>
+            {
+                var folder = await Task.FromResult(FolderPickerNative.PickFolder(this));
+                if (string.IsNullOrWhiteSpace(folder))
+                    return;
+                settings.AutoSwitchBackgroundFolder = folder;
+                autoSwitchFolderText.Text = folder;
+                SyncWallpaperSlideshow(resetSelection: true);
+                ApplyTheme();
+                await SaveAppearance(applyPersonalization: false);
+            }
+        );
+        var nextBackground = Action(
+            Ui("Next background"),
+            (_, _) =>
+            {
+                SyncWallpaperSlideshow(advanceNow: true);
+                ApplyTheme();
+            }
+        );
+        var autoSwitchInterval = new NumberBox
+        {
+            Header = Ui("Switch interval (seconds)"),
+            Value = BackgroundSlideshow.ClampIntervalSeconds(
+                settings.AutoSwitchBackgroundIntervalSeconds
+            ),
+            Minimum = BackgroundSlideshow.MinIntervalSeconds,
+            Maximum = BackgroundSlideshow.MaxIntervalSeconds,
+            SmallChange = 5,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+        };
+        autoSwitchInterval.ValueChanged += async (_, _) =>
+        {
+            if (syncingAppearanceControls || !double.IsFinite(autoSwitchInterval.Value))
+                return;
+            var clamped = BackgroundSlideshow.ClampIntervalSeconds(
+                (int)Math.Round(autoSwitchInterval.Value)
+            );
+            if (settings.AutoSwitchBackgroundIntervalSeconds == clamped)
+                return;
+            settings.AutoSwitchBackgroundIntervalSeconds = clamped;
+            SyncWallpaperSlideshow();
+            await SaveAppearance(applyPersonalization: false);
+        };
+        var autoSwitchOptions = new StackPanel
+        {
+            Spacing = 8,
+            Visibility = settings.AutoSwitchBackground ? Visibility.Visible : Visibility.Collapsed,
+            Children =
+            {
+                Buttons(chooseBackgroundFolder, nextBackground),
+                autoSwitchFolderText,
+                autoSwitchInterval,
+            },
+        };
+        autoSwitchBackground.Toggled += async (_, _) =>
+        {
+            if (syncingAppearanceControls)
+                return;
+            settings.AutoSwitchBackground = autoSwitchBackground.IsOn;
+            autoSwitchOptions.Visibility = settings.AutoSwitchBackground
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            SyncWallpaperSlideshow();
+            ApplyTheme();
+            await SaveAppearance(applyPersonalization: false);
+        };
         var chooseBackground = Action(
             Ui("Choose background"),
             async (_, _) =>
             {
                 var picker = new DesktopFileOpenPicker();
                 DesktopPicker.Initialize(picker, WindowNative.GetWindowHandle(this));
-                foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif" })
+                foreach (var ext in BackgroundSlideshow.ImageExtensions)
                     picker.FileTypeFilter.Add(ext);
                 foreach (var ext in WallpaperVideoExtensions)
                     picker.FileTypeFilter.Add(ext);
@@ -821,6 +908,21 @@ public sealed partial class MainWindow
                 try
                 {
                     settings.CustomBackground = file.Path;
+                    if (settings.AutoSwitchBackground)
+                    {
+                        settings.AutoSwitchBackground = false;
+                        syncingAppearanceControls = true;
+                        try
+                        {
+                            autoSwitchBackground.IsOn = false;
+                            autoSwitchOptions.Visibility = Visibility.Collapsed;
+                        }
+                        finally
+                        {
+                            syncingAppearanceControls = false;
+                        }
+                        SyncWallpaperSlideshow();
+                    }
                     // 强制重载图片源以便切换图片后立刻生效。
                     backgroundFileName.Text = BackgroundLabel(settings.CustomBackground);
                     ApplyTheme();
@@ -845,7 +947,13 @@ public sealed partial class MainWindow
         var backgroundControls = new StackPanel
         {
             Spacing = 6,
-            Children = { Buttons(chooseBackground, removeBackground), backgroundFileName },
+            Children =
+            {
+                Buttons(chooseBackground, removeBackground),
+                backgroundFileName,
+                autoSwitchBackground,
+                autoSwitchOptions,
+            },
         };
         var scale = new NumberBox
         {

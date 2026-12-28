@@ -51,6 +51,7 @@ try
             flag + " PCL ignores the actual client JAR exactly once without modifying the source");
     }
     OptionsBackupTests.Run(Path.Combine(root, "options-backups"));
+    BackgroundSlideshowTests.Run(Path.Combine(root, "background-slideshow"), Check);
     await ResourcePackDependencyTests.RunAsync(Path.Combine(root, "resource-pack-deps"), Check);
     OptiFineInstallationTests.Run(Check);
     foreach (var winUi in new[] { false, true })

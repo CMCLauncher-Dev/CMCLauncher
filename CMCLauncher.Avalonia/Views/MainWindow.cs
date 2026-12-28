@@ -193,7 +193,11 @@ public sealed partial class MainWindow : Window
         Grid.SetColumnSpan(tint, 2);
         shell.Children.Add(wallpaper);
         shell.Children.Add(tint);
-        Closed += (_, _) => SetWallpaper(null);
+        Closed += (_, _) =>
+        {
+            wallpaperSwitchTimer?.Stop();
+            SetWallpaper(null);
+        };
         Closed += async (_, _) => await ReleaseTools();
         Grid.SetColumnSpan(aeroHighlight, 2);
         shell.Children.Add(sidebar);
@@ -713,6 +717,7 @@ public sealed partial class MainWindow : Window
                 Palette(Light ? "LightBorder" : "DarkBorder", Light ? "#E6E8F0" : "#30313E")
             );
             sidebar.BorderBrush = sidebarBorderBrush;
+            SyncWallpaperSlideshow();
             RefreshWallpaper();
             ApplyGlassAppearance();
             if (

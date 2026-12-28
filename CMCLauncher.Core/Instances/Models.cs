@@ -120,6 +120,9 @@ public sealed class Settings
     // 图片由启动器读取，不影响已安装模组或游戏文件。
     public string CustomBackground { get; set; } = "";
     public string CustomBackgroundFit { get; set; } = "cover";
+    public bool AutoSwitchBackground { get; set; }
+    public string AutoSwitchBackgroundFolder { get; set; } = "";
+    public int AutoSwitchBackgroundIntervalSeconds { get; set; } = BackgroundSlideshow.DefaultIntervalSeconds;
     public double UiScale { get; set; } = 1;
     public double UiButtonScale { get; set; } = 1;
     public double UiMenuScale { get; set; } = 1;
