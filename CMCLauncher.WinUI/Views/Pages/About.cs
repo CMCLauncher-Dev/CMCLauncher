@@ -8,6 +8,7 @@
 // ============================================================================
 
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 
@@ -40,20 +41,57 @@ public sealed partial class MainWindow
         var version = LauncherBuildInfo.IsRelease
             ? LauncherUpdates.CurrentVersion
             : Ui("In dev");
+        var build = LauncherBuildInfo.IsRelease ? Ui("Release build") : Ui("Development build");
         details.Children.Add(Text(Labeled("Version", version), 13, selectable: true));
-        details.Children.Add(
-            Text(
-                Labeled(
-                    "Build",
-                    LauncherBuildInfo.IsRelease ? Ui("Release build") : Ui("Development build")
-                ),
-                13,
-                selectable: true
-            )
-        );
+        details.Children.Add(Text(Labeled("Build", build), 13, selectable: true));
         details.Children.Add(Text(Labeled("Build time", LauncherBuildInfo.BuildTime), 12));
         details.Children.Add(Text(Labeled("Commit", LauncherBuildInfo.GitCommit), 12));
         details.Children.Add(Text(Labeled("License", Ui("GNU AGPL v3")), 12));
+        var copyInfo = string.Join(
+            Environment.NewLine,
+            $"{Ui("Version")}: {version}",
+            $"{Ui("Build")}: {build}",
+            $"{Ui("Build time")}: {LauncherBuildInfo.BuildTime}",
+            $"{Ui("Commit")}: {LauncherBuildInfo.GitCommit}"
+        );
+        var copyButton = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Children =
+                {
+                    new FontIcon { Glyph = "\uE8C8", FontSize = 12 },
+                    new TextBlock { Text = Ui("Copy details") },
+                },
+            },
+            FontSize = 12,
+            Padding = new Thickness(8, 2, 8, 2),
+            MinHeight = 0,
+            MinWidth = 0,
+            CornerRadius = new CornerRadius(5),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTipService.SetToolTip(copyButton, Ui("Copy details"));
+        AutomationProperties.SetName(copyButton, Ui("Copy details"));
+        copyButton.Click += async (_, _) =>
+        {
+            try
+            {
+                if (!DesktopClipboard.TrySetText(
+                    WinRT.Interop.WindowNative.GetWindowHandle(this),
+                    copyInfo,
+                    out var failure
+                ))
+                    throw new IOException(failure);
+                ShowToast(Ui("Copied"));
+            }
+            catch (Exception ex)
+            {
+                await Error(ex);
+            }
+        };
         var github = new HyperlinkButton
         {
             Content = Ui("Project repository"),
@@ -63,6 +101,7 @@ public sealed partial class MainWindow
         };
         github.FontSize = 12;
         var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+        links.Children.Add(copyButton);
         links.Children.Add(github);
         links.Children.Add(
             new HyperlinkButton
