@@ -4,50 +4,103 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#eff5fc">
-  <meta name="description" content="Explore CMCLauncher instance imports, modpack exports, mod translation, plugins, and more.">
-  <title>Features · CMCLauncher</title>
+  <meta data-i18n="featuresMeta" name="description" content="Explore CMCLauncher instance imports, modpack exports, mod translation, plugins, and more.">
+  <title data-i18n="featuresTitle">Features · CMCLauncher</title>
   <link rel="icon" href="assets/cmc-logo.png" type="image/png">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
+  <script src="languages.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" data-i18n="skip" href="#main">Skip to content</a>
   <header class="masthead">
     <div class="container header-inner">
       <a class="brand" href="index.html"><img src="assets/cmc-logo.png" alt="" width="36" height="36">CMCLauncher</a>
-      <button class="menu-toggle" hidden type="button" aria-controls="main-nav" aria-expanded="false">Menu</button>
+      <button class="menu-toggle" data-i18n="menu" hidden type="button" aria-controls="main-nav" aria-expanded="false">Menu</button>
       <nav id="main-nav" aria-label="Main navigation">
-        <a href="index.html">Home</a>
-        <a href="features.html" aria-current="page">Features</a>
-        <a href="downloads.html">Downloads</a>
-        <a href="support.html">Support</a>
-        <a href="https://plugin.cmclauncher.org/">Plugins <span aria-hidden="true">&#8599;</span></a>
+        <a href="index.html" data-i18n="home">Home</a>
+        <a href="features.html" aria-current="page" data-i18n="features">Features</a>
+        <a href="downloads.html" data-i18n="downloads">Downloads</a>
+        <a href="support.html" data-i18n="support">Support</a>
+        <a href="https://plugin.cmclauncher.org/"><span data-i18n="plugins">Plugins</span> <span aria-hidden="true">&#8599;</span></a>
         <a class="nav-repository" href="https://github.com/CMCLauncher-Dev/CMCLauncher">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
+      <label class="theme-picker" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="system-icon" d="M3 4h18v13H3zM12 17v4m-4 0h8"/>
+          <path class="light-icon" d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>
+          <path class="dark-icon" d="M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"/>
+        </svg>
+        <select id="theme" aria-label="Appearance">
+          <option value="system" data-i18n="system">Use system setting</option>
+          <option value="light" data-i18n="light">Light</option>
+          <option value="dark" data-i18n="dark">Dark</option>
+        </select>
+      </label>
+      <select id="language" aria-label="Language" hidden>
+        <option value="zh" lang="zh-Hans">简体中文</option>
+        <option value="en" lang="en">English</option>
+        <option value="ja" lang="ja">日本語</option>
+      </select>
     </div>
   </header>
 
   <main id="main">
-<header class="hero-band"><div class="container page-intro"><p class="kicker">What’s inside</p><h1>Tools for a modded game.</h1><p class="lede">Bring over an existing setup, share it as a modpack, and solve problems without leaving the launcher.</p></div></header>
-    <section class="container section" aria-labelledby="highlights-title">
-      <div class="section-intro"><p class="kicker">Highlights</p><h2 id="highlights-title">More than a launch button.</h2></div>
+    <header class="page-intro">
+      <h1 data-i18n="features">Features</h1>
+      <p data-i18n="featuresIntro">Manage instances, discover mods and share your setup.</p>
+    </header>
+    <div class="container content">
       <div class="feature-grid">
-        <article class="feature"><span class="feature-number" aria-hidden="true">01</span><h3>Move an existing setup</h3><p>Import a Minecraft folder or compatible instances from other launchers, and keep modded and vanilla setups in separate game directories.</p></article>
-        <article class="feature"><span class="feature-number" aria-hidden="true">02</span><h3>Make a modpack from your instance</h3><p>Pick which mods, configs, resource packs, and other instance files to include before exporting a shareable archive.</p></article>
-        <article class="feature"><span class="feature-number" aria-hidden="true">03</span><h3>Translate mods without repacking them</h3><p>Generate a Minecraft resource pack for a mod’s language strings. Enable it in-game; the original mod JAR stays untouched.</p></article>
-        <article class="feature"><span class="feature-number" aria-hidden="true">04</span><h3>Find content for your build</h3><p>Browse Modrinth and CurseForge for mods, resource packs, shaders, and modpacks, with filters for game version and loader.</p></article>
-        <article class="feature"><span class="feature-number" aria-hidden="true">05</span><h3>Switch loaders in place</h3><p>Change supported Fabric, Forge, or NeoForge versions on an existing instance while keeping its game data.</p></article>
-        <article class="feature"><span class="feature-number" aria-hidden="true">06</span><h3>Review game crashes</h3><p>Use the built-in crash reporting and analysis screen to see what failed and gather details for troubleshooting.</p></article>
-        <article class="feature"><span class="feature-number" aria-hidden="true">07</span><h3>Add tools with plugins</h3><p>Compatible plugins can add pages inside CMCLauncher. Browse the plugin marketplace or install a compatible DLL from a source you trust.</p></article>
-        <article class="feature"><span class="feature-number" aria-hidden="true">08</span><h3>Connect an AI client locally</h3><p>The launcher’s optional MCP server lets compatible clients interact with CMCLauncher. Turn off agent control to block further calls.</p></article>
+        <article>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z M12 10v7m-3-3 3 3 3-3"/></svg>
+          <h2 data-i18n="importTitle">Import instances</h2>
+          <p data-i18n="importText">Import a Minecraft folder or compatible instances from other launchers, and keep modded and vanilla setups in separate game directories.</p>
+        </article>
+        <article>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4m-9 4v10"/></svg>
+          <h2 data-i18n="exportTitle">Export modpacks</h2>
+          <p data-i18n="exportText">Pick which mods, configs, resource packs, and other instance files to include before exporting a shareable archive.</p>
+        </article>
+        <article>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0Q10 14 3 17M5 9l6 6m1 6 5-12 5 12m-8-4h6"/></svg>
+          <h2 data-i18n="translateTitle">Translate mods</h2>
+          <p data-i18n="translateText">Generate a Minecraft resource pack for a mod’s language strings. Enable it in-game; the original mod JAR stays untouched.</p>
+        </article>
+        <article>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0"/></svg>
+          <h2 data-i18n="browseTitle">Browse mods</h2>
+          <p data-i18n="browseText">Browse Modrinth and CurseForge for mods, resource packs, shaders, and modpacks, with filters for game version and loader.</p>
+        </article>
+        <article>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 7h17l-4-4m5 14H4l4 4"/></svg>
+          <h2 data-i18n="loaderTitle">Switch loaders</h2>
+          <p data-i18n="loaderText">Change supported Fabric, Forge, or NeoForge versions on an existing instance while keeping its game data.</p>
+        </article>
+        <article>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
+          <h2 data-i18n="crashTitle">Analyze crashes</h2>
+          <p data-i18n="crashText">Use the built-in crash reporting and analysis screen to see what failed and gather details for troubleshooting.</p>
+        </article>
+        <article>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 3v6m8-6v6M5 9h14v2a7 7 0 0 1-14 0zM12 18v4"/></svg>
+          <h2 data-i18n="pluginTitle">Install plugins</h2>
+          <p data-i18n="pluginText">Compatible plugins can add pages inside CMCLauncher. Browse the plugin marketplace or install a compatible DLL from a source you trust.</p>
+        </article>
+        <article>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 7l-5 5 5 5m6-10 5 5-5 5"/></svg>
+          <h2 data-i18n="aiTitle">Connect AI tools</h2>
+          <p data-i18n="aiText">The launcher’s optional MCP server lets compatible clients interact with CMCLauncher. Turn off agent control to block further calls.</p>
+        </article>
       </div>
-      <p class="section-link">Availability may vary by build or frontend. Check <a href="downloads.html">platform support</a> and the <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases">release notes</a>.</p>
-    </section>
+      <p data-i18n="availability" class="section-link">Availability may vary by build or frontend. Check <a href="downloads.html">platform support</a> and the <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases">release notes</a>.</p>
+    </div>
   </main>
   <footer class="footer">
     <div class="container footer-inner">
       <div><a class="footer-brand" href="index.html">CMCLauncher</a><a href="LICENSE">AGPL-3.0</a></div>
-      <p>Not an official Minecraft product. Not affiliated with Mojang or Microsoft.</p>
+      <p data-i18n="footer">Not an official Minecraft product. Not affiliated with Mojang or Microsoft.</p>
     </div>
   </footer>
 </body>

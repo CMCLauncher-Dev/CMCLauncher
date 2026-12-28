@@ -4,57 +4,97 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#eff5fc">
-  <meta name="description" content="Compare CMCLauncher builds for Windows, Linux, macOS, and Android.">
-  <title>Downloads · CMCLauncher</title>
+  <meta data-i18n="downloadsMeta" name="description" content="Compare CMCLauncher builds for Windows, Linux, macOS, and Android.">
+  <title data-i18n="downloadsTitle">Downloads · CMCLauncher</title>
   <link rel="icon" href="assets/cmc-logo.png" type="image/png">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
+  <script src="languages.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" data-i18n="skip" href="#main">Skip to content</a>
   <header class="masthead">
     <div class="container header-inner">
       <a class="brand" href="index.html"><img src="assets/cmc-logo.png" alt="" width="36" height="36">CMCLauncher</a>
-      <button class="menu-toggle" hidden type="button" aria-controls="main-nav" aria-expanded="false">Menu</button>
+      <button class="menu-toggle" data-i18n="menu" hidden type="button" aria-controls="main-nav" aria-expanded="false">Menu</button>
       <nav id="main-nav" aria-label="Main navigation">
-        <a href="index.html">Home</a>
-        <a href="features.html">Features</a>
-        <a href="downloads.html" aria-current="page">Downloads</a>
-        <a href="support.html">Support</a>
-        <a href="https://plugin.cmclauncher.org/">Plugins <span aria-hidden="true">&#8599;</span></a>
+        <a href="index.html" data-i18n="home">Home</a>
+        <a href="features.html" data-i18n="features">Features</a>
+        <a href="downloads.html" aria-current="page" data-i18n="downloads">Downloads</a>
+        <a href="support.html" data-i18n="support">Support</a>
+        <a href="https://plugin.cmclauncher.org/"><span data-i18n="plugins">Plugins</span> <span aria-hidden="true">&#8599;</span></a>
         <a class="nav-repository" href="https://github.com/CMCLauncher-Dev/CMCLauncher">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
+      <label class="theme-picker" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="system-icon" d="M3 4h18v13H3zM12 17v4m-4 0h8"/>
+          <path class="light-icon" d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>
+          <path class="dark-icon" d="M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"/>
+        </svg>
+        <select id="theme" aria-label="Appearance">
+          <option value="system" data-i18n="system">Use system setting</option>
+          <option value="light" data-i18n="light">Light</option>
+          <option value="dark" data-i18n="dark">Dark</option>
+        </select>
+      </label>
+      <select id="language" aria-label="Language" hidden>
+        <option value="zh" lang="zh-Hans">简体中文</option>
+        <option value="en" lang="en">English</option>
+        <option value="ja" lang="ja">日本語</option>
+      </select>
     </div>
   </header>
 
   <main id="main">
-<header class="hero-band"><div class="container page-intro"><p class="kicker">Desktop downloads</p><h1>Choose your platform.</h1><p class="lede">Builds are published on GitHub. Check the filename, architecture, and release notes before downloading.</p></div></header>
-    <section class="container section platform-grid" aria-label="Desktop platforms">
-      <article class="feature platform-card" id="windows"><p class="platform-status">Actively maintained</p><h2>Windows 10 / 11</h2><p class="platform-spec">WinUI 3 · x64 · Windows 10 version 2004 or newer</p><p>Choose the native Windows package. Fully extract the ZIP before running CMCLauncher.exe, or follow the instructions for the package listed in the release.</p><div class="platform-links"><a class="button primary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases/latest">Latest stable release</a></div></article>
-      <article class="feature platform-card" id="linux"><p class="platform-status">Experimental</p><h2>Linux</h2><p class="platform-spec">Avalonia · x64</p><p>Look for Debian and RPM packages, Arch packages, or portable formats depending on the release. Back up your instances before testing.</p><div class="platform-links"><a class="button secondary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases">Find Linux builds</a></div></article>
-      <article class="feature platform-card" id="macos"><p class="platform-status">Early preview · limited testing</p><h2>macOS</h2><p class="platform-spec">Avalonia · Apple silicon (ARM64) or Intel (x64)</p><p>Choose the archive for your Mac. Builds are not signed or notarized, so macOS may block them. These builds are for testing.</p><div class="platform-links"><a class="button secondary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases">Find macOS builds</a></div></article>
-      <article class="feature platform-card" id="windows-81"><p class="platform-status">Experimental compatibility build</p><h2>Windows 8.1</h2><p class="platform-spec">Avalonia · x64</p><p>Look for the Avalonia Windows ZIP and extract the complete archive before opening CMCLauncher.Avalonia.exe. It includes .NET 6, which is no longer supported. Windows 8.1 testing is limited.</p><div class="platform-links"><a class="button secondary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases">See compatibility builds</a></div></article>
-    </section>
-    <section class="container section prerelease" id="pre-release" aria-labelledby="prerelease-title">
-      <div class="prerelease-panel">
-        <div class="section-intro">
-          <p class="kicker">Experimental build · Pre-release</p>
-          <h2 id="prerelease-title">Try the latest pre-release.</h2>
-          <p>On GitHub, look for releases marked Pre-release. Back up your instances before trying an experimental build.</p>
+    <header class="page-intro">
+      <h1 data-i18n="downloads">Downloads</h1>
+      <p data-i18n="windows">Windows 10 (2004+) and Windows 11 · x64</p>
+    </header>
+    <div class="container content">
+      <div class="channels">
+        <section id="windows">
+          <h2><b data-i18n="stable">Stable</b> <span data-version>v1.0.7</span></h2>
+          <p data-i18n="stableNote">Run the single EXE or extract the full ZIP first.</p>
+          <div class="actions">
+          <a data-build="exe" class="button primary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases/download/CMCL-v1.0.7-release/CMCLauncher-1.0.7-win-x64.exe">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-6-6 6 6 6-6M4 16v5h16v-5"/></svg>
+            <span data-i18n="exe">Download EXE</span>
+          </a>
+          <a data-build="zip" class="button secondary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases/download/CMCL-v1.0.7-release/CMCLauncher-1.0.7-win-x64.zip">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 4h18v5H3zM5 9v11h14V9m-10 4h6"/></svg>
+            <span data-i18n="zip">Full ZIP</span>
+          </a>
         </div>
-
-        <p class="section-link"><a class="button secondary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases">Find pre-releases on GitHub ↗</a></p>
+        </section>
+        <section id="pre-release">
+          <h2><b data-i18n="beta">Beta</b> <span data-beta-version>v1.1.0-beta3</span></h2>
+          <p data-i18n="betaNote">Try upcoming features. Back up your saves first.</p>
+          <div class="actions">
+          <a data-build="beta-exe" class="button secondary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases/download/CMCL-v1.1.0-beta3/CMCLauncher-1.1.0-beta3-win-x64.exe">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-6-6 6 6 6-6M4 16v5h16v-5"/></svg>
+            <span data-i18n="beta-exe">Beta EXE</span>
+          </a>
+          <a data-build="beta-zip" class="button secondary" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases/download/CMCL-v1.1.0-beta3/CMCLauncher-1.1.0-beta3-win-x64.zip">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 4h18v5H3zM5 9v11h14V9m-10 4h6"/></svg>
+            <span data-i18n="beta-zip">Beta ZIP</span>
+          </a>
+        </div>
+        </section>
       </div>
-    </section>
-    <section class="container section platform-strip" aria-labelledby="android-title">
-      <div><p class="kicker">Separate project</p><h2 id="android-title">Playing on Android?</h2><p>CMCLauncher PE is a separate project for Android 8.0+ on ARM64 devices.</p></div>
-      <a class="button secondary" href="https://github.com/CMCLauncher-Dev/CMCLauncher-PE">Explore CMCLauncher PE</a>
-    </section>
+      <section id="platforms">
+        <h2 data-i18n="platforms">Other platforms</h2>
+        <a class="platform" id="linux" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases"><strong>Linux</strong><span data-i18n="linux">Experimental · x64 · AppImage, DEB, RPM and Arch</span> ↗</a>
+        <a class="platform" id="macos" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases"><strong>macOS</strong><span data-i18n="mac">Preview · Apple silicon and Intel · Unsigned builds</span> ↗</a>
+        <a class="platform" id="windows-81" href="https://github.com/CMCLauncher-Dev/CMCLauncher/releases"><strong>Windows 8.1</strong><span data-i18n="legacy">Experimental · x64 · Avalonia ZIP with unsupported .NET 6</span> ↗</a>
+        <a class="platform" id="android-title" href="https://github.com/CMCLauncher-Dev/CMCLauncher-PE"><strong>Android</strong><span>CMCLauncher PE · Android 8.0+ · ARM64</span> ↗</a>
+      </section>
+    </div>
   </main>
   <footer class="footer">
     <div class="container footer-inner">
       <div><a class="footer-brand" href="index.html">CMCLauncher</a><a href="LICENSE">AGPL-3.0</a></div>
-      <p>Not an official Minecraft product. Not affiliated with Mojang or Microsoft.</p>
+      <p data-i18n="footer">Not an official Minecraft product. Not affiliated with Mojang or Microsoft.</p>
     </div>
   </footer>
 </body>

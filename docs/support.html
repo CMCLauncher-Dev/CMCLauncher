@@ -4,45 +4,77 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#eff5fc">
-  <meta name="description" content="Find CMCLauncher setup help, platform notes, and where to report bugs.">
-  <title>Support · CMCLauncher</title>
+  <meta data-i18n="supportMeta" name="description" content="Find CMCLauncher setup help, platform notes, and where to report bugs.">
+  <title data-i18n="supportTitle">Support · CMCLauncher</title>
   <link rel="icon" href="assets/cmc-logo.png" type="image/png">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
+  <script src="languages.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" data-i18n="skip" href="#main">Skip to content</a>
   <header class="masthead">
     <div class="container header-inner">
       <a class="brand" href="index.html"><img src="assets/cmc-logo.png" alt="" width="36" height="36">CMCLauncher</a>
-      <button class="menu-toggle" hidden type="button" aria-controls="main-nav" aria-expanded="false">Menu</button>
+      <button class="menu-toggle" data-i18n="menu" hidden type="button" aria-controls="main-nav" aria-expanded="false">Menu</button>
       <nav id="main-nav" aria-label="Main navigation">
-        <a href="index.html">Home</a>
-        <a href="features.html">Features</a>
-        <a href="downloads.html">Downloads</a>
-        <a href="support.html" aria-current="page">Support</a>
-        <a href="https://plugin.cmclauncher.org/">Plugins <span aria-hidden="true">&#8599;</span></a>
+        <a href="index.html" data-i18n="home">Home</a>
+        <a href="features.html" data-i18n="features">Features</a>
+        <a href="downloads.html" data-i18n="downloads">Downloads</a>
+        <a href="support.html" aria-current="page" data-i18n="support">Support</a>
+        <a href="https://plugin.cmclauncher.org/"><span data-i18n="plugins">Plugins</span> <span aria-hidden="true">&#8599;</span></a>
         <a class="nav-repository" href="https://github.com/CMCLauncher-Dev/CMCLauncher">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
+      <label class="theme-picker" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="system-icon" d="M3 4h18v13H3zM12 17v4m-4 0h8"/>
+          <path class="light-icon" d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>
+          <path class="dark-icon" d="M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"/>
+        </svg>
+        <select id="theme" aria-label="Appearance">
+          <option value="system" data-i18n="system">Use system setting</option>
+          <option value="light" data-i18n="light">Light</option>
+          <option value="dark" data-i18n="dark">Dark</option>
+        </select>
+      </label>
+      <select id="language" aria-label="Language" hidden>
+        <option value="zh" lang="zh-Hans">简体中文</option>
+        <option value="en" lang="en">English</option>
+        <option value="ja" lang="ja">日本語</option>
+      </select>
     </div>
   </header>
 
   <main id="main">
-<header class="hero-band"><div class="container page-intro"><p class="kicker">Setup &amp; troubleshooting</p><h1>Get into the game.</h1><p class="lede">Start with the build for your platform, then connect your account and choose a Java installation.</p></div></header>
-    <section class="container section faq support-faq" id="faq" aria-labelledby="setup-title">
-      <div class="section-intro"><p class="kicker">Common questions</p><h2 id="setup-title">First launch.</h2></div>
-      <div class="questions">
-        <details><summary>Which build should I download?</summary><p>Check <a href="downloads.html">Downloads</a> for version, architecture, and testing status. WinUI 3 and Avalonia packages are not interchangeable.</p></details>
-        <details><summary>Do I need .NET or Java?</summary><p>Follow the notes for your package. The standard Windows ZIP includes .NET and the Windows App SDK. Minecraft needs Java; download or select it inside the launcher.</p></details>
-        <details><summary>Can I use my existing Minecraft installations?</summary><p>Yes. Import your installations or a supported modpack archive. Back up important saves before moving instances or trying an experimental build.</p></details>
-        <details><summary>How do I report a problem?</summary><p>Use <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/issues">GitHub Issues</a>. Include your operating system, launcher build, frontend, and steps to reproduce. Remove secrets or personal information from logs before attaching them.</p></details>
-      </div>
-    </section>
+    <header class="page-intro">
+      <h1 data-i18n="support">Support</h1>
+      <p data-i18n="supportIntro">Get started with CMCLauncher or troubleshoot a game crash.</p>
+    </header>
+    <div class="container content">
+      <section class="steps">
+        <h2 data-i18n="first">First launch</h2>
+        <ol>
+          <li data-i18n="stepDownload"><a href="downloads.html">Download CMCLauncher</a> for your system.</li>
+          <li data-i18n="stepJava">Sign in and select or download Java.</li>
+          <li data-i18n="stepPlay">Import an instance or create one, then launch the game.</li>
+        </ol>
+      </section>
+      <section class="questions" id="faq">
+        <h2 data-i18n="faq">Common questions</h2>
+        <details><summary data-i18n="which">Which build should I download?</summary><p data-i18n="whichAnswer">Check <a href="downloads.html" data-i18n="downloads">Downloads</a> for version, architecture, and testing status. WinUI 3 and Avalonia packages are not interchangeable.</p></details>
+        <details><summary data-i18n="java">Do I need .NET or Java?</summary><p data-i18n="javaAnswer">Follow the notes for your package. The standard Windows ZIP includes .NET and the Windows App SDK. Minecraft needs Java; download or select it inside the launcher.</p></details>
+        <details><summary data-i18n="existing">Can I use my existing Minecraft installations?</summary><p data-i18n="existingAnswer">Yes. Import your installations or a supported modpack archive. Back up important saves before moving instances or trying an experimental build.</p></details>
+        <details><summary data-i18n="report">How do I report a problem?</summary><p data-i18n="reportAnswer">Use <a href="https://github.com/CMCLauncher-Dev/CMCLauncher/issues">GitHub Issues</a>. Include your operating system, launcher build, frontend, and steps to reproduce. Remove secrets or personal information from logs before attaching them.</p></details>
+        <details><summary data-i18n="crash">What if Minecraft crashes?</summary><p data-i18n="crashAnswer">Open the launcher’s crash analysis screen. Check the report for incompatible mods and verify the Java version for your instance.</p></details>
+      </section>
+      <a class="button secondary" data-i18n="issue" href="https://github.com/CMCLauncher-Dev/CMCLauncher/issues">Report a problem ↗</a>
+    </div>
   </main>
   <footer class="footer">
     <div class="container footer-inner">
       <div><a class="footer-brand" href="index.html">CMCLauncher</a><a href="LICENSE">AGPL-3.0</a></div>
-      <p>Not an official Minecraft product. Not affiliated with Mojang or Microsoft.</p>
+      <p data-i18n="footer">Not an official Minecraft product. Not affiliated with Mojang or Microsoft.</p>
     </div>
   </footer>
 </body>
