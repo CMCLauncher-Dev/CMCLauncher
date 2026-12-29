@@ -2,6 +2,14 @@
 
 This stable release brings incremental modpack updates, OptiFine installation, crash analysis, and local MCP controls to CMCLauncher. The changes below cover everything since 1.0.7, including the 1.1.0 betas.
 
+## What's new in this 1.1.1 rebuild
+
+**Already using 1.1.1?** Download the package for your platform from this page to get the new build. The in-app updater only offers higher version numbers.
+
+- Start another instance while the first is launching, provided they use separate game directories.
+- Install multiple community projects in the same instance at once. Mod installs merge their records and reuse identical dependencies when committing changes.
+- Run up to 32 managed tasks per window. Additional tasks wait in the queue. Track progress or cancel individual tasks from the task panel.
+
 ## Upgrading from 1.0.7
 
 **Terracotta remains built in.** The other nine toolbox tools are now installed on demand from the plugin marketplace. You will need an internet connection the first time you install each tool.
