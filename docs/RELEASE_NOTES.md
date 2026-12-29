@@ -1,41 +1,75 @@
-# CMCLauncher 1.1.0 Beta 3
+# CMCLauncher 1.1.1
 
-This beta turns the toolbox into plugin-hosted tools with a plugin marketplace and SHA-512 verified installs, and adds a Beta notes card on the About page.
+This stable release brings incremental modpack updates, OptiFine installation, crash analysis, and local MCP controls to CMCLauncher. The changes below cover everything since 1.0.7, including the 1.1.0 betas.
 
-## Toolbox pluginization and plugin marketplace
+## Upgrading from 1.0.7
 
-- The toolbox now loads tools as plugins: only ToraTile is built in, while the other 9 tools (Memory optimization, Data pack generator, Instance transfer, Seed map, Banner designer, Command generator, frpc, Avatar, and Developer UI) install on demand from the plugin marketplace.
-- The plugin marketplace page lets you install, enable, disable, and update tool plugins. Official plugins are listed by author, and install links are validated against the DLL's SHA-512 hash.
-- Old toolbox navigation entries stay compatible: if a plugin cannot be loaded, you are returned to the toolbox page instead of a hard error.
-- Plugin install activations are now throttled with exponential backoff and silent decay, and queued/active install prompts are limited.
+**Terracotta remains built in.** The other nine toolbox tools are now installed on demand from the plugin marketplace. You will need an internet connection the first time you install each tool.
 
-## About page, navigation, and UI
+The optional tools are Memory Optimization, Data Pack Generator, Instance Transfer, Seed Map, Banner Designer, Command Generator, frpc, Avatar, and Developer UI.
 
-- Added a Beta notes card on the About page describing this release's updates and known issues, localized across 10 languages.
-- Added the ability to create desktop shortcuts, with updated multilingual support. (#73)
-- Refactored navigation expanded-group state into a set and improved sidebar logo behavior during collapse. (#93, #94)
-- Implemented window resizing handles and enhanced hit testing for the borderless window close button. (#92)
-- Localized game launch progress and toggle states, and refreshed related launcher texts.
+## Local AI and MCP controls
 
-## Instances, downloads, and services
+- Added a local Model Context Protocol (MCP) server. AI assistants can open launcher pages, settings, and download catalogs for mods, modpacks, worlds, shaders, and resource packs.
+- Added `request_instance_selection` and `request_runtime_logs`. **Switching the selected instance, launching a game, and displaying runtime logs each require your confirmation.**
+- Added the `cmclauncher://` protocol so browsers and scripts can open launcher pages and request plugin installation. (#60)
 
-- New game instances default to the selected Minecraft directory (PCL-style). (#1)
-- More modpacks apply their bundled icon automatically after installation.
-- Fixed overlapping download category filters. (#113)
-- Enhanced Modrinth dependency marking and improved local instance discovery for shared pack dependencies.
-- CurseForge: allow a user-supplied API key with encrypted storage, and follow whitelisted CDN redirects during downloads. (#114, #115)
-- Fixed an install-throttle backoff bug so decay releases the gate between assertions.
+## Games and instances
 
-## Build and stability
+- Added an Instances sidebar entry with quick access to game launches. (#69)
+- Refresh the instance list when you open it, using the selected Minecraft directory. (#77)
+- New installations now default to the selected Minecraft directory.
+- Hide instances from the library, repair a selected instance, or change its mod loader version. (#23)
+- Install OptiFine directly from the launcher and identify OptiFine instances by their icon. (#104)
+- Find early Minecraft builds in the new Ancient Edition category. (#70)
+- Review a crash report and analysis after a game exits unexpectedly. (#72)
+- Create a desktop shortcut for the launcher. (#73)
+- Export JVM arguments for use in other launchers.
 
-- Resolved the remaining compiler warnings across Download and Windows tests.
-- Local instance auto-refresh and tests (temp-root cleanup and decay) are more robust on all platforms.
+## Downloads and mod management
 
-## Known issues
+- Update modpacks incrementally and apply bundled icons automatically after installation.
+- Review resource pack dependencies before installing. (#22)
+- Improved Modrinth dependency labels and detection of dependencies shared across local instances.
+- Choose a target language and confirm before translating mod language files. (#21, #33)
+- Use your own CurseForge API key, stored locally with encryption. (#115)
+- Improved CurseForge file availability checks and download handling.
+- Fixed downloads that failed when CurseForge redirected a request to an approved CDN. (#114)
+- Added a fallback for modpack downloads on Windows 8.1. (#86)
+- Aligned the default and maximum download thread counts across settings. (#75)
+- Fixed overlapping April Fools and Ancient Edition filters. (#113)
 
-- Because this is a Beta, the toolbox depends on the plugin marketplace connection. On the first use of an uninstalled tool, or when entering the marketplace offline, the related tool may be unavailable or shown as missing.
-- If a tool is not yet published in the marketplace, or the plugin directory is damaged or disabled, a tool entry may temporarily disappear; it returns after reconnecting or reinstalling the plugin.
-- This Beta may behave unstably in places; please back up important data and report issues.
-- Translations in other languages are not fully complete yet; some new texts temporarily appear in English.
+## Plugins and toolbox
 
-[Full changelog from 1.1.0 Beta 2 to 1.1.0 Beta 3](https://github.com/CMCLauncher-Dev/CMCLauncher/compare/CMCL-v1.1.0-beta2...CMCL-v1.1.0-beta3)
+- Install, configure, enable, disable, and update plugins from the marketplace. Plugin catalogs now match the launcher framework.
+- Added Banner Designer and improved Seed Map. (#32)
+- Added diagnostic APIs for plugins to integrate with crash analysis.
+- Added official plugin identification, SHA-512 integrity checks, and clearer verification messages.
+- Validate installation links and limit repeated installation prompts.
+- Load marketplace metadata in parallel and try alternate sources when GitHub or its CDN is unavailable. Fixed a race that could report a successful request as a failure.
+
+## Appearance and navigation
+
+- Collapse the sidebar, hide its toggle, and open submenus from the collapsed view. Fixed logo alignment during transitions. (#94)
+- Keep multiple navigation groups expanded at once. (#93)
+- Rotate wallpapers automatically using a folder and interval of your choice.
+- Preview card and selection opacity changes in real time. Improved background blur and Aero effects and reduced flicker when adjusting sliders. (#88)
+- Added an option to use the native system title bar on Linux.
+- Added Traditional Chinese and expanded translations for launch progress, diagnostics, and settings.
+- Copy version and build information from the About page. (#76)
+- Updated the Support page and added contributor information to About.
+- Added batch export for UI assets.
+
+## Performance and fixes
+
+- Improved memory management, system monitoring, download scheduling, and long-list scrolling.
+- Fixed a crash when scrolling through mods on Linux. (#110)
+- Fixed instance deletion leaving files behind and a display issue with the launch button.
+- Restored resizing from window edges and corners. (#92)
+- Fixed conflicts between window controls and the resize area. (#102)
+- Fixed a one-pixel gap between the title bar and sidebar. (#89)
+- Fixed stale page colors after switching between light and dark system themes.
+- Improved Microsoft device-code sign-in instructions and feedback.
+- Prevented Windows native libraries from being included in Linux packages.
+
+[Full comparison with 1.0.7](https://github.com/CMCLauncher-Dev/CMCLauncher/compare/CMCL-v1.0.7-release...CMCL-v1.1.1-release)
