@@ -765,7 +765,7 @@ public sealed class SettingsPage : CMCPage
         string McpStatus() => Window.LinkActivation?.McpEndpoint?.AbsoluteUri ??
             Ui(settings.AllowAiAgentControl ? "MCP unavailable" : "MCP stopped");
         Section("AI agent", mcpRow,
-            Text(Ui("Allow local MCP clients to focus the launcher, open download options, and request instance launches."), 12));
+            Text(Ui("Local MCP clients can show launcher pages and download options. Switching or launching an instance and displaying logs require your confirmation."), 12));
         Section(
             "Game launch",
             localizedGameLanguage,

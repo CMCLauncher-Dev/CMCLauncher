@@ -228,14 +228,78 @@ internal static class LauncherLinkTests
             .Select(line => JsonNode.Parse(line)!).ToArray();
         check(replies.Length == 4 &&
             replies[0]["result"]?["protocolVersion"]?.GetValue<string>() == "2025-11-25" &&
-            replies[1]["result"]?["tools"]?.AsArray().Count == 3 &&
+            replies[1]["result"]?["tools"]?.AsArray().Count == 21 &&
             replies[2]["result"]?["isError"]?.GetValue<bool>() == false &&
             replies[3]["result"]?["isError"]?.GetValue<bool>() == true &&
             await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) &&
             links.Current is { FromAiAgent: true, Target: "测试 Fabric" },
             "MCP discovers tools and dispatches typed requests only while the live launcher switch is enabled");
 
+        check(!secondary.TryForward(agentPrefix + "open_home") &&
+            !secondary.TryForward(agentPrefix + "request_instance_selection Test"),
+            "Revocation blocks navigation and selection");
         settings.AllowAiAgentControl = true;
+        var catalog = replies[1]["result"]!["tools"]!.AsArray();
+        foreach (var tool in catalog)
+        {
+            var name = tool!["name"]!.ToString();
+            object args = name switch
+            {
+                "request_instance_launch" or "request_instance_selection" => new { instance = "测试 Fabric" },
+                "open_minecraft_download" => new { version = "1.21.1" },
+                _ => new { },
+            };
+            var request = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0", id = 5, method = "tools/call", @params = new { name, arguments = args },
+            });
+            var reply = LauncherMcpServer.ProcessMessage(request, value => secondary.TryForward(agentPrefix + value));
+            var expected = name switch
+            {
+                "request_instance_launch" => LauncherLinkAction.Launch,
+                "request_instance_selection" => LauncherLinkAction.SelectInstance,
+                "request_runtime_logs" => LauncherLinkAction.ShowLogs,
+                "focus_launcher" => LauncherLinkAction.Focus,
+                "open_minecraft_download" => LauncherLinkAction.Download,
+                _ => LauncherLinkAction.OpenPage,
+            };
+            check(JsonNode.Parse(reply!)!["result"]?["isError"]?.GetValue<bool>() == false &&
+                await links.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)) &&
+                links.Current.FromAiAgent && links.Current.Action == expected &&
+                (expected != LauncherLinkAction.OpenPage || links.Current.Target == name) &&
+                (expected != LauncherLinkAction.SelectInstance || links.Current.Target == "测试 Fabric"),
+                $"MCP dispatches {name} through the gated pipe");
+        }
+        foreach (var action in new[] { LauncherLinkAction.SelectInstance, LauncherLinkAction.Launch, LauncherLinkAction.ShowLogs })
+        {
+            var agentRequest = new LauncherLink(action, "Test") { FromAiAgent = true };
+            var allowed = true;
+            check(!await agentRequest.ConfirmAsync(() => allowed, () => Task.FromResult(false)) &&
+                await agentRequest.ConfirmAsync(() => allowed, () => Task.FromResult(true)) &&
+                !await agentRequest.ConfirmAsync(() => allowed, () => { allowed = false; return Task.FromResult(true); }) &&
+                !await agentRequest.ConfirmAsync(() => allowed, () => throw new Exception("Unexpected prompt")),
+                $"MCP {action} requires consent and live permission before and after confirmation");
+        }
+        foreach (var invalidCall in new[]
+        {
+            """{"name":"open_settings"}""",
+            """{"name":"install_plugin"}""",
+            """{"name":"delete_instance"}""",
+            """{"name":"open_home","arguments":{"page":"plugin:test"}}""",
+            """{"name":"request_instance_selection","arguments":{"instance":"../test"}}""",
+            """{"name":"request_instance_selection","arguments":{"instance":"A","instance":"B"}}""",
+            """{"name":"request_runtime_logs","arguments":{"path":"test"}}""",
+        })
+        {
+            var request = $$$"""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{{{invalidCall}}}}""";
+            var reply = LauncherMcpServer.ProcessMessage(request, _ => throw new Exception("Unexpected forward"));
+            check(JsonNode.Parse(reply!)!["error"]?["code"]?.GetValue<int>() == -32602,
+                $"MCP rejects {invalidCall}");
+        }
+        check(!secondary.TryForward(agentPrefix + install) &&
+            !secondary.TryForward(agentPrefix + "open_home/../plugin") &&
+            !LauncherLink.TryParse("cmclauncher://request_instance_selection/Test", out _),
+            "Private MCP actions and public protocol links stay separate");
         var endpoint = primary.SetMcpEnabled(true) ?? throw new InvalidOperationException("MCP did not start");
         check(endpoint.IsLoopback && primary.SetMcpEnabled(true) == endpoint,
             "The MCP endpoint uses loopback and its address is stable while enabled");

@@ -8,9 +8,9 @@
 
 桌面工具使用 API 0.2 的 `ILauncherToolFactory`，通过 `CreateTool` 创建窗口级实例。ID 采用 `tool-<工具名>-winui` 或 `tool-<工具名>-avalonia`。工具使用对应宿主的内部控件接口，需要与宿主一起验证兼容性。普通页面插件继续使用 API 0.1。两种插件共用安装记录、下载校验、回滚与安全模式。
 
-便携版优先使用程序目录下的 `plugins`，Windows 单文件版以外层 EXE 所在目录为准。Linux 系统安装版（DEB、RPM、Arch）和 AppImage 直接使用启动器用户数据目录下的 `plugins`。其他版本无法创建或写入程序旁的插件目录时，也使用用户数据目录。无需以管理员身份运行启动器。旧版用户数据目录中有安装记录的插件仍可使用。
+便携版优先使用程序目录下的 `plugins`，Windows 单文件版使用已有的 `cmcl/plugins`，与 `cmcl/locales` 和 `cmcl/themes` 同级。外层 EXE 所在目录不可写时，使用 `%LOCALAPPDATA%/CMCLauncher/cmcl/plugins`。Linux 系统安装版（DEB、RPM、Arch）和 AppImage 直接使用启动器用户数据目录下的 `plugins`。其他版本无法创建或写入程序旁的插件目录时，也使用用户数据目录。无需以管理员身份运行启动器。旧版用户数据目录中有安装记录的插件仍可使用。
 
-Portable builds prefer `plugins` beside the executable. Windows single-file builds use the outer EXE's directory. Linux packages (DEB, RPM, Arch) and AppImages use `plugins` in the launcher's per-user data directory. Other builds fall back to that location if they cannot create or write to the program's plugin directory. Previously indexed plugins in the user profile remain available.
+Portable builds prefer `plugins` beside the executable. Windows single-file builds use `cmcl/plugins` alongside `cmcl/locales` and `cmcl/themes`, falling back to `%LOCALAPPDATA%/CMCLauncher/cmcl/plugins` when the outer EXE directory is read-only. Linux packages (DEB, RPM, Arch) and AppImages use `plugins` in the launcher's per-user data directory. Other builds fall back to that location if they cannot create or write to the program's plugin directory. Previously indexed plugins in the user profile remain available.
 
 工具的核心回归测试可通过 `-p:ToolSources=<插件仓库绝对路径>/tools/Shared` 启用。
 

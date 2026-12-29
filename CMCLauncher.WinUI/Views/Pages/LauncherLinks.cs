@@ -73,6 +73,21 @@ public sealed partial class MainWindow
         await launcherLinkStartupReady.Task.WaitAsync(updateLifetime.Token);
         if (link.FromAiAgent && !store.Config.Settings.AllowAiAgentControl)
             return;
+        bool ControlAllowed() => store.Config.Settings.AllowAiAgentControl;
+        if (link.Action is LauncherLinkAction.OpenPage or LauncherLinkAction.ShowLogs)
+        {
+            if (!link.FromAiAgent)
+                return;
+            var logs = link.Action == LauncherLinkAction.ShowLogs;
+            if (logs && !await link.ConfirmAsync(ControlAllowed,
+                () => ConfirmLinkAsync(Ui("Runtime logs"), "MCP · " + Ui("Runtime logs"), true)))
+                return;
+            if (!store.Config.Settings.AllowAiAgentControl)
+                return;
+            page = logs ? "logs" : LauncherMcpServer.PageRoute(link.Target, winUI: true);
+            await RenderAsync();
+            return;
+        }
         // 将安装请求交给市场处理，避免把插件 ID 误当成游戏实例名。
         // Dispatch installation to the market before resolving a game instance by name.
         if (link.Action == LauncherLinkAction.InstallPlugin)
@@ -97,21 +112,35 @@ public sealed partial class MainWindow
                 ": " + link.Target);
             return;
         }
-        while (dialogOpen)
-            await Task.Delay(150);
-        if (link.FromAiAgent && !store.Config.Settings.AllowAiAgentControl)
+        if (link.Action is not (LauncherLinkAction.Launch or LauncherLinkAction.SelectInstance))
             return;
         var instance = matches[0];
-        bool confirmed;
-        dialogOpen = true;
-        try
+        var select = link.Action == LauncherLinkAction.SelectInstance;
+        var title = select ? "Switch selected instance" : "Launch Minecraft";
+        var message = (link.FromAiAgent ? "MCP · " : "") + $"{instance.Name} · {instance.GameVersion}";
+        if (!await link.ConfirmAsync(ControlAllowed, () => ConfirmLinkAsync(Ui(title), message, link.FromAiAgent)) ||
+            !store.Config.Instances.Contains(instance))
+            return;
+        if (select)
         {
-            confirmed = await ConfirmPluginAsync(Ui("Launch Minecraft"), $"{instance.Name} · {instance.GameVersion}", default);
+            if (AnyGameLaunching)
+                return;
+            await SelectInstance(instance);
+            page = "home";
+            await RenderAsync();
         }
-        finally { dialogOpen = false; }
-
-        if (confirmed && (!link.FromAiAgent || store.Config.Settings.AllowAiAgentControl) &&
-            store.Config.Instances.Contains(instance))
+        else
             await Launch(instance);
+    }
+
+    private async Task<bool> ConfirmLinkAsync(string title, string message, bool fromAgent)
+    {
+        while (dialogOpen)
+            await Task.Delay(150, updateLifetime.Token);
+        if (fromAgent && !store.Config.Settings.AllowAiAgentControl)
+            return false;
+        dialogOpen = true;
+        try { return await ConfirmPluginAsync(title, message, default); }
+        finally { dialogOpen = false; }
     }
 }

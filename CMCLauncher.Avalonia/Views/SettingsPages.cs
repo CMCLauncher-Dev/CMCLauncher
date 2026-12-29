@@ -649,7 +649,7 @@ public sealed partial class MainWindow
             Section(
                 "AI agent",
                 mcpRow,
-                T(Ui("Allow local MCP clients to focus the launcher, open download options, and request instance launches."), 12)
+                T(Ui("Local MCP clients can show launcher pages and download options. Switching or launching an instance and displaying logs require your confirmation."), 12)
             ),
             LauncherUpdateSettings(),
             ThirdPartyApplicationsCard(),

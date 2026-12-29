@@ -49,6 +49,19 @@ public sealed partial class MainWindow
 #endif
         if (link.Action == LauncherLinkAction.Focus)
             return;
+        bool ControlAllowed() => session.Store.Config.Settings.AllowAiAgentControl;
+        if (link.Action is LauncherLinkAction.OpenPage or LauncherLinkAction.ShowLogs)
+        {
+            if (!link.FromAiAgent)
+                return;
+            var logs = link.Action == LauncherLinkAction.ShowLogs;
+            if (logs && !await link.ConfirmAsync(ControlAllowed,
+                () => Confirm("Runtime logs", "MCP · " + Ui("Runtime logs"))))
+                return;
+            if (session.Store.Config.Settings.AllowAiAgentControl)
+                await Navigate(logs ? "logs" : LauncherMcpServer.PageRoute(link.Target, winUI: false));
+            return;
+        }
         // 将安装请求交给市场处理，避免把插件 ID 误当成游戏实例名。
         // Dispatch installation to the market before resolving a game instance by name.
         if (link.Action == LauncherLinkAction.InstallPlugin)
@@ -76,10 +89,24 @@ public sealed partial class MainWindow
                 ": " + link.Target);
             return;
         }
+        if (link.Action is not (LauncherLinkAction.Launch or LauncherLinkAction.SelectInstance))
+            return;
         var instance = matches[0];
-        if (await Confirm("Launch Minecraft", $"{instance.Name} · {instance.GameVersion}") &&
-            (!link.FromAiAgent || session.Store.Config.Settings.AllowAiAgentControl) &&
-            session.Store.Config.Instances.Contains(instance))
+        var select = link.Action == LauncherLinkAction.SelectInstance;
+        var title = select ? "Switch selected instance" : "Launch Minecraft";
+        var message = (link.FromAiAgent ? "MCP · " : "") + $"{instance.Name} · {instance.GameVersion}";
+        if (!await link.ConfirmAsync(ControlAllowed, () => Confirm(title, message)) ||
+            !session.Store.Config.Instances.Contains(instance))
+            return;
+        if (select)
+        {
+            if (session.Launching)
+                return;
+            session.Selected = instance;
+            await session.Save();
+            await Navigate("home");
+        }
+        else
             await session.LaunchInstance(instance);
     }
 }

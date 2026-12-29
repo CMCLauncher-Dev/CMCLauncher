@@ -82,7 +82,7 @@ public sealed partial class MainWindow
     private Action? refreshPluginCards;
 
     private PluginMarket<Microsoft.UI.Xaml.Controls.Control> Market => pluginMarket ??= new(
-        new PluginStore(store.Root, LauncherUpdates.CreateClient(store.Config.Settings), PluginEnvironment.Current("winui"), programDirectory: Program.PluginBaseDirectory, diagnostic: RuntimeLog.Debug),
+        new PluginStore(store.Root, LauncherUpdates.CreateClient(store.Config.Settings), PluginEnvironment.Current("winui"), programDirectory: Program.UserDirectory, diagnostic: RuntimeLog.Debug),
         plugin => new PluginHostContext(plugin, Market.Store,
             () => store.Config.Settings.LauncherLanguage ?? "en_us",
             () => lightTheme ? "light" : "dark", ReturnToToolbox, Report, ConfirmPluginAsync,

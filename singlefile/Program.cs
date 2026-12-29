@@ -121,8 +121,8 @@ internal static class Program
                 extraction.ReleaseMutex();
             }
 
-            // 以外层可执行文件所在目录为插件安装基准，避免把插件写入运行时解压缓存。
-            // Resolve plugins relative to the outer executable to keep them outside the extracted runtime cache.
+            // 插件、语言包和主题共用 cmcl 目录。
+            // Keep plugins, locales and themes together in the resolved cmcl directory.
             var rootDirectory =
                 Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
             var userDirectory = PortableDataDirectory.Resolve(

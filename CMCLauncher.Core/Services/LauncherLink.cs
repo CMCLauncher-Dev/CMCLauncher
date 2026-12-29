@@ -31,7 +31,10 @@ public enum LauncherLinkAction
     OAuthCallback,
     /// <summary>替换本地构建窗口 / Replace local build window.</summary>
     ReplaceLocalWindow,
-    InstallPlugin
+    InstallPlugin,
+    OpenPage,
+    ShowLogs,
+    SelectInstance
 }
 
 /// <summary>
@@ -48,11 +51,34 @@ public sealed record LauncherLink(LauncherLinkAction Action, string Target, Uri?
     /// <summary>URL 最大长度 / Maximum URL length.</summary>
     public const int MaximumLength = 4096;
 
-    /// <summary>
-    /// 解析 AI 代理链接，仅允许 Focus/Launch/Download 动作。
-    /// Parses an AI agent link, allowing only Focus/Launch/Download actions.
-    /// </summary>
+    // The control switch may be revoked while the local dialog is open.
+    public async Task<bool> ConfirmAsync(Func<bool> controlAllowed, Func<Task<bool>> prompt)
+    {
+        if (Action is not (LauncherLinkAction.Launch or LauncherLinkAction.SelectInstance or LauncherLinkAction.ShowLogs))
+            return false;
+        if (!FromAiAgent && Action != LauncherLinkAction.Launch)
+            return false;
+        return (!FromAiAgent || controlAllowed()) && await prompt() && (!FromAiAgent || controlAllowed());
+    }
+
+    private static bool TryAgentAction(string message, out LauncherLink? link)
+    {
+        const string prefix = LauncherMcpServer.Select + " ";
+        link = message switch
+        {
+            LauncherMcpServer.Logs => new(LauncherLinkAction.ShowLogs, ""),
+            _ when LauncherMcpServer.IsPage(message) => new(LauncherLinkAction.OpenPage, message),
+            _ when message.StartsWith(prefix, StringComparison.Ordinal) &&
+                LauncherMcpServer.ValidTarget(message[prefix.Length..]) =>
+                new(LauncherLinkAction.SelectInstance, message[prefix.Length..]),
+            _ => null,
+        };
+        return link != null;
+    }
+
+    // MCP-only actions are deliberately unavailable to public protocol links.
     internal static bool TryParseAiAgentLink(string url, out LauncherLink? link) =>
+        TryAgentAction(url, out link) ||
         TryParse(url, out link) &&
         link!.Action is LauncherLinkAction.Focus or LauncherLinkAction.Launch or LauncherLinkAction.Download;
 
