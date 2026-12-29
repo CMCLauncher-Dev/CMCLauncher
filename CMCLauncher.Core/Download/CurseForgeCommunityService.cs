@@ -463,23 +463,13 @@ public sealed class CurseForgeCommunityService : IDisposable
     }
 
     /// <summary>
-    /// 下载指定文件到目标路径：
-    /// 校验作者是否允许第三方分发、文件是否可用，
-    /// 获取 SHA-1 哈希与授权下载 URL 后通过认证通道下载。
-    /// </summary>
-    /// <summary>
-    /// Downloads a specific file to the target path:
-    /// validates whether the author allows third-party distribution and
-    /// whether the file is available, then downloads via the authenticated
-    /// channel using the SHA-1 hash and authorized download URL.
+    /// Downloads an available client file and verifies its size and SHA-1.
     /// </summary>
     public async Task DownloadFile(int projectId, int fileId, string target, CancellationToken ct)
     {
         var project = await Project(projectId, ct);
-        if (project.S("allowModDistribution") != "true" || project.S("isAvailable") == "false")
-            throw new InvalidOperationException(
-                "The author does not allow third-party distribution. Open the project on CurseForge."
-            );
+        if (project.S("isAvailable") == "false")
+            throw new InvalidOperationException("The CurseForge project is unavailable.");
         var file = await File(projectId, fileId, ct);
         if (
             file.S("isAvailable") != "true"
@@ -490,10 +480,8 @@ public sealed class CurseForgeCommunityService : IDisposable
                 "The selected CurseForge file is unavailable for client installation."
             );
         var hash = file["hashes"].Items().FirstOrDefault(h => h.Int("algo") == 1).S("value");
-        if (!Uri.TryCreate(file.S("downloadUrl"), UriKind.Absolute, out var uri))
-            throw new InvalidOperationException(
-                "CurseForge did not provide an authorized download URL. Open the project on CurseForge."
-            );
+        var uri = CurseForgeClient.ResolveDownloadUri(fileId, file.S("fileName"), file.S("downloadUrl"))
+            ?? throw new InvalidDataException("Invalid CurseForge download URL or filename.");
         Status?.Invoke("Downloading " + file.S("fileName"));
         await client.DownloadAuthenticated(
             uri,

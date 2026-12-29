@@ -224,27 +224,25 @@ internal static class CurseForgeClientTests
 
         foreach (var project in new[] { Project(false), Project(null), Project(available: false) })
         {
-            var requests = 0;
-            using var denied = new CurseForgeClient(
+            using var client = new CurseForgeClient(
                 () => TestKey,
                 true,
-                new Handler(_ =>
-                {
-                    requests++;
-                    return Json(new { data = project });
-                })
+                new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("/files/9")
+                    ? Json(new { data = File(null) })
+                    : Json(new { data = project }))
             );
-            var access = await denied.GetFileAccessAsync(7, 9);
-            Check(
-                !access.IsAllowed && access.DownloadUri == null && requests == 1,
-                "Denied/unknown distribution must not query files or expose downloads"
-            );
+            var access = await client.GetFileAccessAsync(7, 9);
+            Check(access.IsAllowed == project.IsAvailable, "Unexpected project availability");
         }
 
+        Check(
+            CurseForgeClient.ResolveDownloadUri(1234007, "A + B#.jar", "")?.AbsoluteUri
+                == "https://mediafilez.forgecdn.net/files/1234/7/A%20%2B%20B%23.jar",
+            "Incorrect CDN path or filename escaping"
+        );
         var deniedFiles = new[]
         {
-            File(null),
-            File(""),
+            File(null) with { FileName = "../bad.jar" },
             File(available: false),
             File(earlyAccess: true),
             File("http://edge.forgecdn.net/files/1/2/f.jar"),

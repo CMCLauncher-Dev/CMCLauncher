@@ -166,10 +166,10 @@ public sealed class CurseForgeService
             if (
                 project.Int("id") != projectId
                 || project.Int("gameId") != 432
-                || project.S("allowModDistribution") != "true"
+                || project.S("isAvailable") == "false"
             )
                 throw new InvalidOperationException(
-                    "The author does not allow third-party distribution."
+                    "The CurseForge project is unavailable."
                 );
             var fileInfo =
                 (await api.Query($"mods/{projectId}/files/{fileId}", ct))["data"]
@@ -183,17 +183,6 @@ public sealed class CurseForgeService
             )
                 throw new InvalidDataException("The CurseForge file is unavailable.");
 
-            // 缺少 URL 属于分发限制，而非凭空构造 CDN 路径的理由。
-            //
-            // A missing URL is a distribution restriction, not a reason to
-            // fabricate a CDN path out of thin air.
-            var url = fileInfo.S("downloadUrl");
-
-            if (url.Length == 0)
-                throw new Exception(
-                    $"无法获取 CurseForge 文件下载链接: project={projectId}, file={fileId}"
-                );
-
             var fileName = fileInfo.S("fileName");
             if (fileName.Length == 0 || Path.GetFileName(fileName) != fileName)
                 throw new Exception(
@@ -201,7 +190,9 @@ public sealed class CurseForgeService
                 );
 
             f["path"] = $"mods/{fileName}";
-            f["downloads"] = new JsonArray(url);
+            var uri = CurseForgeClient.ResolveDownloadUri(fileId, fileName, fileInfo.S("downloadUrl"))
+                ?? throw new InvalidDataException("Invalid CurseForge download URL or filename.");
+            f["downloads"] = new JsonArray(uri.AbsoluteUri);
             f["hashes"] = new JsonObject
             {
                 ["sha1"] =

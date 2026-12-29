@@ -200,7 +200,7 @@ static class CurseForgeCommunityTests
                         new JsonObject { ["modId"] = 7, ["relationType"] = 3 }
                     ),
                     ["fileLength"] = 3,
-                    ["downloadUrl"] = "https://edge.forgecdn.net/files/1/2/fixture.jar",
+                    ["downloadUrl"] = denied ? null : "https://edge.forgecdn.net/files/1/2/fixture.jar",
                     ["gameVersions"] = new JsonArray("1.21.1", "NeoForge"),
                     ["hashes"] = new JsonArray(
                         new JsonObject
@@ -342,12 +342,13 @@ static class CurseForgeCommunityTests
         );
         redirectTarget = null;
         denied = true;
-        var before = calls.Count(u => u.Host == "edge.forgecdn.net");
-        await Reject(() => service.DownloadFile(7, 9, target, default));
+        await service.DownloadFile(7, 9, target, default);
         Check(
-            calls.Count(u => u.Host == "edge.forgecdn.net") == before,
-            "Distribution denial reached CDN"
+            calls.Last().AbsoluteUri == "https://mediafilez.forgecdn.net/files/0/9/fixture.jar"
+                && System.IO.File.ReadAllText(target) == "abc",
+            "Missing API link did not download from the public CDN"
         );
+        System.IO.File.Delete(target);
         denied = false;
         badHash = true;
         await Reject(() => service.DownloadFile(7, 9, target, default));

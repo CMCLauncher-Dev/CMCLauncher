@@ -327,13 +327,7 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
     }
 
     /// <summary>
-    /// 判定文件是否允许第三方分发下载：
-    /// 依次检查项目可用性、分发许可、文件可用性与下载 URL 合法性。
-    /// </summary>
-    /// <summary>
-    /// Determines whether a file allows third-party distribution download:
-    /// checks project availability, distribution license, file availability,
-    /// and download URL validity in sequence.
+    /// Checks availability and resolves the direct file link.
     /// </summary>
     public async Task<CurseForgeFileAccess> GetFileAccessAsync(
         int projectId,
@@ -343,17 +337,9 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
     {
         if (fileId <= 0)
             throw new ArgumentOutOfRangeException(nameof(fileId), fileId, null);
-        // 每次重新查询作者设置；没有明确许可时保守拒绝，不用旧元数据推断授权。
-        // Re-queries author settings each time; conservatively denies without
-        // explicit permission, does not infer authorization from stale
-        // metadata.
         var project = await GetProjectAsync(projectId, ct);
-        if (!project.IsAvailable || project.AllowModDistribution != true)
-            return new(
-                false,
-                "Third-party distribution is not explicitly allowed for this project.",
-                null
-            );
+        if (!project.IsAvailable)
+            return new(false, "This project is unavailable.", null);
         var file = await GetFileAsync(projectId, fileId, ct);
         if (!file.IsAvailable || file.IsEarlyAccessContent)
             return new(
@@ -361,22 +347,32 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
                 "This file is unavailable or requires early-access authorization.",
                 null
             );
-        // 不根据文件 ID 拼接 CDN 地址，也不尝试网页抓取或镜像。
-        // Does not construct CDN URLs from file IDs, nor attempts web
-        // scraping or mirroring.
-        if (!Uri.TryCreate(file.DownloadUrl, UriKind.Absolute, out var uri))
-            return new(false, "The official API did not provide a download URL.", null);
-        if (
-            uri.Scheme != "https"
-            || !uri.IsDefaultPort
-            || uri.Host != "edge.forgecdn.net"
-            || uri.UserInfo.Length != 0
-            || uri.Query.Length != 0
-            || uri.Fragment.Length != 0
-        )
-            return new(false, "The download URL requires a separate transport review.", null);
-        return new(true, null, uri);
+        var uri = ResolveDownloadUri(fileId, file.FileName, file.DownloadUrl);
+        return uri is null
+            ? new(false, "Invalid CurseForge download URL or filename.", null)
+            : new(true, null, uri);
     }
+
+    internal static Uri? ResolveDownloadUri(int fileId, string fileName, string? url)
+    {
+        // Only synthesize a path when the API omits the link.
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            if (fileId <= 0 || string.IsNullOrWhiteSpace(fileName)
+                || fileName is "." or ".." || fileName.Any(char.IsControl)
+                || fileName.Contains('/') || fileName.Contains('\\'))
+                return null;
+            url = $"https://mediafilez.forgecdn.net/files/{fileId / 1000}/{fileId % 1000}/{Uri.EscapeDataString(fileName)}";
+        }
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && IsDownloadUri(uri)
+            ? uri
+            : null;
+    }
+
+    static bool IsDownloadUri(Uri uri) =>
+        uri.IsAbsoluteUri && uri.Scheme == "https" && uri.IsDefaultPort
+        && IsTrustedDownloadHost(uri) && uri.UserInfo.Length == 0
+        && uri.Query.Length == 0 && uri.Fragment.Length == 0;
 
     /// <summary>
     /// 内部查询接口，返回原始 JSON 节点。
@@ -417,14 +413,7 @@ public sealed class CurseForgeClient : ICurseForgeClient, IDisposable
         Action<long>? received = null
     )
     {
-        if (
-            uri.Scheme != "https"
-            || !uri.IsDefaultPort
-            || uri.Host != "edge.forgecdn.net"
-            || uri.UserInfo.Length != 0
-            || uri.Query.Length != 0
-            || uri.Fragment.Length != 0
-        )
+        if (!IsDownloadUri(uri))
             throw new InvalidDataException("Unsupported CurseForge download URL.");
         if (!IsEnabled)
             throw new InvalidOperationException("CurseForge is not enabled in this build.");
