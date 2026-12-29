@@ -119,7 +119,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(details, 1);
         identity.Children.Add(details);
         PageBody.Children.Add(Card(identity));
-        PageBody.Children.Add(BetaNotesCard());
+        PageBody.Children.Add(ReleaseNotesCard());
         PageBody.Children.Add(BuildLauncherUpdateSettings());
         PageBody.Children.Add(
             AcknowledgementCards(
@@ -137,14 +137,14 @@ public sealed partial class MainWindow
         );
     }
 
-    Border BetaNotesCard()
+    Border ReleaseNotesCard()
     {
         var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(Text("Beta notes", 18, true));
+        body.Children.Add(Text("Release notes", 18, true));
         body.Children.Add(Text("What's new in this version", 14, true));
         body.Children.Add(Text("This version's updates", 13));
-        body.Children.Add(Text("Known issues", 14, true));
-        body.Children.Add(Text("Beta known issues", 13));
+        body.Children.Add(Text("Upgrade notes", 14, true));
+        body.Children.Add(Text("Version upgrade notes", 13));
         return Card(body);
     }
 

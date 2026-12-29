@@ -380,7 +380,7 @@ public sealed partial class MainWindow
         identity.Children.Add(details);
         return Stack(
             Card(identity),
-            BetaNotesCard(),
+            ReleaseNotesCard(),
             LauncherUpdateSettings(),
             AcknowledgementCards(Ui("Contributors"), AboutAcknowledgements.Contributors, true),
             AcknowledgementCards(
@@ -391,14 +391,14 @@ public sealed partial class MainWindow
         );
     }
 
-    Control BetaNotesCard()
+    Control ReleaseNotesCard()
     {
         return Card(Stack(
-            T("Beta notes", 18, true),
+            T("Release notes", 18, true),
             T("What's new in this version", 14, true),
             T("This version's updates", 13),
-            T("Known issues", 14, true),
-            T("Beta known issues", 13)
+            T("Upgrade notes", 14, true),
+            T("Version upgrade notes", 13)
         ));
     }
 

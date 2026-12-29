@@ -918,7 +918,6 @@
                     "About":  "About",
                     "Beta notes":  "Beta notes",
                     "What's new in this version":  "What's new in dis version",
-                    "This version's updates":  "• Dis big update turns teh toolbox into plugins: only ToraTile iz built in; teh othr 9 tools (Memory optimization, Data pack generator, Instance transfer, Seed map, Banner designer, Command generator, frpc, Avatar an Developer UI) load on demand from teh plugin market.\n\n• Openin a tool fur a first time downloads its plugin from teh market; after dat u can use it offline.\n\n• Teh plugin market page lets u install, enable, disable an update tool plugins.\n\n• Old nav entries stay compatible: if a plugin can't load, u go back to teh toolbox page instead of an error.",
                     "Known issues":  "Known issues",
                     "Beta known issues":  "• Since dis iz a Beta, teh toolbox needs teh plugin market online 2 load plugins. Usin an uninstalled tool or openin teh market without internet may make teh tool unavailable or show it az missing.\n\n• If teh tool iz not published yet in teh market, or teh plugin folder iz broken/disabled, teh tool's entry may disappear temporarily; it comes back after reconnecting or reinstalling teh plugin.\n\n• Dis version iz a Beta an may be unstable; back up ur important data an report issues.\n\n• Translations in othr languages r not complete yet; sum new text shows in English temporarily.",
                     "Version and build details":  "Version an build details",

@@ -1,83 +1,119 @@
-# CMCLauncher 1.1.1
+# CMCLauncher 1.1.1 更新日志
 
-This stable release brings incremental modpack updates, OptiFine installation, crash analysis, and local MCP controls to CMCLauncher. The changes below cover everything since 1.0.7, including the 1.1.0 betas.
+相较于 1.0.7 正式版，本次更新涵盖工具箱插件化、实例管理、游戏下载、性能优化与个性化体验等方面。
 
-## What's new in this 1.1.1 rebuild
+## ✨ 新增功能
 
-**Already using 1.1.1?** Download the package for your platform from this page to get the new build. The in-app updater only offers higher version numbers.
+### 插件系统与工具箱
+- 新增插件市场，支持在线安装、更新、启用及禁用插件。
+- 工具箱全面插件化，仅保留陶瓦联机（Terracotta）内置，其余 9 款工具均可通过插件市场按需安装。
+- 新增旗帜设计器，增强种子地图功能。
+- 新增插件独立配置界面。
+- 新增官方插件标识及 SHA-512 完整性校验。
+- 新增启动器专属链接协议，支持通过外部链接安装插件。
+- 新增 MCP Server，支持 AI Agent 与本地命令控制启动器。
+- 新增插件诊断 API，支持接入崩溃分析。
 
-- Start another instance while the first is launching, provided they use separate game directories.
-- Install multiple community projects in the same instance at once. Mod installs merge their records and reuse identical dependencies when committing changes.
-- Run up to 32 managed tasks per window. Additional tasks wait in the queue. Track progress or cancel individual tasks from the task panel.
+### 游戏与实例管理
+- 新增 OptiFine 安装支持及专属版本图标。
+- 新增远古版本（Ancient Edition）分类。
+- 支持更换已安装实例的模组加载器版本。
+- 支持隐藏游戏实例。
+- 支持刷新本地实例列表及修复指定实例。
+- 支持创建桌面快捷方式。
+- 支持向外部启动器导出 JVM 参数。
+- 新增游戏崩溃报告与分析界面。
+- 新建实例默认使用当前选中的 Minecraft 目录。
 
-## Upgrading from 1.0.7
+### 下载与资源管理
+- 新增整合包增量更新功能。
+- 安装整合包后自动应用整合包自带的图标。
+- 新增资源包依赖检测与安装确认。
+- 增强 Modrinth 依赖标记及共享资源依赖识别。
+- 支持自定义 CurseForge API Key，并加密存储。
+- 增强 Mod 管理功能。
+- Mod 翻译支持选择目标语言及操作确认。
 
-**Terracotta remains built in.** The other nine toolbox tools are now installed on demand from the plugin marketplace. You will need an internet connection the first time you install each tool.
+### 界面与个性化
+- 新增侧边栏折叠功能，支持同时展开多个导航分组。
+- 新增自动切换背景功能，支持自定义壁纸文件夹及切换间隔。
+- 新增卡片与选中项透明度设置，支持实时预览。
+- 新增侧边栏折叠按钮显示设置。
+- 新增 Linux 系统原生标题栏选项。
+- 新增繁体中文（繁體中文）语言支持。
+- 关于页面新增贡献者信息及版本更新说明。
+- 支持复制启动器版本及构建信息。
+- 新增 UI 资源导出及批量处理功能。
 
-The optional tools are Memory Optimization, Data Pack Generator, Instance Transfer, Seed Map, Banner Designer, Command Generator, frpc, Avatar, and Developer UI.
+## ⚡ 优化改进
 
-## Local AI and MCP controls
+### 性能优化
+- 优化启动器整体运行性能及内存管理。
+- 优化下载任务调度与并发下载机制。
+- 优化长列表渲染及屏幕外元素回收，提升滚动流畅度。
+- 优化插件市场加载速度，采用多源并行请求机制。
+- 优化整合包更新时的文件处理逻辑。
+- 增强系统性能监控功能。
 
-- Added a local Model Context Protocol (MCP) server. AI assistants can open launcher pages, settings, and download catalogs for mods, modpacks, worlds, shaders, and resource packs.
-- Added `request_instance_selection` and `request_runtime_logs`. **Switching the selected instance, launching a game, and displaying runtime logs each require your confirmation.**
-- Added the `cmclauncher://` protocol so browsers and scripts can open launcher pages and request plugin installation. (#60)
+### 下载与网络
+- 优化 CurseForge 文件可用性检测及下载流程。
+- 新增 CDN 镜像回退机制，提升网络异常时的可用性。
+- 增强 Windows 8.1 下的 CDN 下载兼容性。
+- 优化微软账户设备代码登录流程及操作提示。
+- 优化插件更新流程，减少更新期间的功能中断。
 
-## Games and instances
+### 界面与交互
+- 增强毛玻璃背景模糊效果与 Aero 质感。
+- 优化侧边栏折叠动画、图标对齐及子菜单布局。
+- 优化无边框窗口的缩放与操作体验。
+- 优化任务数量角标的尺寸与显示效果。
+- 优化支持页面布局及多语言体验。
+- 优化壁纸加载及个性化预设校验逻辑。
+- 完善游戏启动进度、诊断信息及开关状态的本地化。
+- 更新多语言翻译，补充部分缺失文本。
 
-- Added an Instances sidebar entry with quick access to game launches. (#69)
-- Refresh the instance list when you open it, using the selected Minecraft directory. (#77)
-- New installations now default to the selected Minecraft directory.
-- Hide instances from the library, repair a selected instance, or change its mod loader version. (#23)
-- Install OptiFine directly from the launcher and identify OptiFine instances by their icon. (#104)
-- Find early Minecraft builds in the new Ancient Edition category. (#70)
-- Review a crash report and analysis after a game exits unexpectedly. (#72)
-- Create a desktop shortcut for the launcher. (#73)
-- Export JVM arguments for use in other launchers.
+## 🐛 问题修复
 
-## Downloads and mod management
+### 游戏与下载
+- 修复部分情况下启动按钮显示异常的问题。
+- 修复删除实例时相关文件未被正确删除的问题。
+- 修复本地游戏实例列表未及时刷新的问题。
+- 修复下载页面分类筛选项重叠的问题。
+- 修复部分 CurseForge 文件因 CDN 重定向导致下载失败的问题。
+- 修复下载线程默认值与最大值设置不一致的问题。
 
-- Update modpacks incrementally and apply bundled icons automatically after installation.
-- Review resource pack dependencies before installing. (#22)
-- Improved Modrinth dependency labels and detection of dependencies shared across local instances.
-- Choose a target language and confirm before translating mod language files. (#21, #33)
-- Use your own CurseForge API key, stored locally with encryption. (#115)
-- Improved CurseForge file availability checks and download handling.
-- Fixed downloads that failed when CurseForge redirected a request to an approved CDN. (#114)
-- Added a fallback for modpack downloads on Windows 8.1. (#86)
-- Aligned the default and maximum download thread counts across settings. (#75)
-- Fixed overlapping April Fools and Ancient Edition filters. (#113)
+### 界面与交互
+- 修复列表滚动时部分内容被意外清空的问题。
+- 修复无边框窗口无法正常调整大小的问题。
+- 修复标题栏按钮点击区域与窗口拖动区域冲突的问题。
+- 修复标题栏与侧边栏之间的像素错位。
+- 修复系统切换深浅色模式后界面未正确刷新的问题。
+- 修复调整毛玻璃效果时出现的闪屏问题。
+- 修复侧边栏折叠时部分图标及 Logo 显示异常的问题。
 
-## Plugins and toolbox
+### 插件与平台
+- 修复插件市场在部分网络环境下无法加载的问题。
+- 修复部分插件安装请求重复触发的问题。
+- 修复插件市场并行加载时可能误判请求失败的问题。
+- 修复 Linux 发布包混入 Windows 原生依赖的问题。
+- 修复部分跨平台构建及兼容性问题。
 
-- Install, configure, enable, disable, and update plugins from the marketplace. Plugin catalogs now match the launcher framework.
-- Added Banner Designer and improved Seed Map. (#32)
-- Added diagnostic APIs for plugins to integrate with crash analysis.
-- Added official plugin identification, SHA-512 integrity checks, and clearer verification messages.
-- Validate installation links and limit repeated installation prompts.
-- Load marketplace metadata in parallel and try alternate sources when GitHub or its CDN is unavailable. Fixed a race that could report a successful request as a failure.
+## 🔒 安全性改进
+- 加强官方插件身份识别及文件完整性验证。
+- 加强插件安装链接合法性检查。
+- 新增插件安装请求频率限制及退避机制，防止重复弹窗。
+- 加强 CurseForge 下载重定向安全检查。
+- 加密存储用户自定义的 CurseForge API Key。
 
-## Appearance and navigation
+## ⚠️ 升级须知
 
-- Collapse the sidebar, hide its toggle, and open submenus from the collapsed view. Fixed logo alignment during transitions. (#94)
-- Keep multiple navigation groups expanded at once. (#93)
-- Rotate wallpapers automatically using a folder and interval of your choice.
-- Preview card and selection opacity changes in real time. Improved background blur and Aero effects and reduced flicker when adjusting sliders. (#88)
-- Added an option to use the native system title bar on Linux.
-- Added Traditional Chinese and expanded translations for launch progress, diagnostics, and settings.
-- Copy version and build information from the About page. (#76)
-- Updated the Support page and added contributor information to About.
-- Added batch export for UI assets.
-
-## Performance and fixes
-
-- Improved memory management, system monitoring, download scheduling, and long-list scrolling.
-- Fixed a crash when scrolling through mods on Linux. (#110)
-- Fixed instance deletion leaving files behind and a display issue with the launch button.
-- Restored resizing from window edges and corners. (#92)
-- Fixed conflicts between window controls and the resize area. (#102)
-- Fixed a one-pixel gap between the title bar and sidebar. (#89)
-- Fixed stale page colors after switching between light and dark system themes.
-- Improved Microsoft device-code sign-in instructions and feedback.
-- Prevented Windows native libraries from being included in Linux packages.
-
-[Full comparison with 1.0.7](https://github.com/CMCLauncher-Dev/CMCLauncher/compare/CMCL-v1.0.7-release...CMCL-v1.1.1-release)
+工具箱现已采用插件化架构，以下工具调整为通过插件市场按需安装：
+- 内存优化
+- 数据包生成器
+- 实例迁移
+- 种子地图
+- 旗帜设计器
+- 命令生成器
+- 内网穿透（frpc）
+- 头像工具
+- 开发者 UI
