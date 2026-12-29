@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') || github.ref_name == 'CMCL-v1.1.1-release' }}
 
 jobs:
   avalonia:
@@ -24,15 +24,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            rid: win-x64
-          - os: ubuntu-22.04
-            rid: linux-x64
-          - os: macos-latest
-            rid: osx-arm64
-          - os: macos-15-intel
-            rid: osx-x64
+        # Only the 1.1.1 rebuild omits macOS runners.
+        include: >-
+          ${{ fromJSON(github.ref_name == 'CMCL-v1.1.1-release'
+            && '[{"os":"windows-latest","rid":"win-x64"},{"os":"ubuntu-22.04","rid":"linux-x64"}]'
+            || '[{"os":"windows-latest","rid":"win-x64"},{"os":"ubuntu-22.04","rid":"linux-x64"},{"os":"macos-latest","rid":"osx-arm64"},{"os":"macos-15-intel","rid":"osx-x64"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -353,7 +349,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-15-intel]
+        os: ${{ fromJSON(github.ref_name == 'CMCL-v1.1.1-release' && '["windows-latest","ubuntu-latest"]' || '["windows-latest","ubuntu-latest","macos-15-intel"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
