@@ -36,6 +36,11 @@ public sealed partial class LauncherCore : IDisposable
     // instantaneous download bytes
     public event Action<string>? Status;
     public event Action<string>? Log;
+
+    // 桌面前端可在汇总日志中标注实例名。默认保留脱敏后的原始游戏输出，供逐行解析。
+    // Desktop clients can label combined logs. Keep redacted game output unprefixed by default for line parsers.
+    public bool IncludeInstanceNameInGameLog { get; init; }
+
     public event Action<string>? DebugLog;
     public event Action<double?>? DownloadProgress;
     public event Action<long>? DownloadBytes;
@@ -2145,7 +2150,7 @@ public sealed partial class LauncherCore : IDisposable
                     try { OptionsBackups.Observe(optionsInstance, optionsSnapshot.Id, text); }
                     catch (Exception ex) { Log?.Invoke("Could not record options reload failure: " + ex.Message); }
                 }
-                Log?.Invoke($"[{instance.Name}] {text}");
+                Log?.Invoke(IncludeInstanceNameInGameLog ? $"[{instance.Name}] {text}" : text);
                 gameOutput?.Invoke(text);
             }
         }

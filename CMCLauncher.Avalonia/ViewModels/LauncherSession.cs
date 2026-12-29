@@ -303,7 +303,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
         account = Store.Config.Accounts.FirstOrDefault(a => a.Key == Store.Config.SelectedAccount);
         // 创建核心启动引擎和各平台服务
         // Creates the core launch engine and platform-specific services.
-        Core = new LauncherCore(Store, handler);
+        Core = new LauncherCore(Store, handler) { IncludeInstanceNameInGameLog = true };
         Modrinth = new ModrinthService(Core, Store);
         CurseForge = new CurseForgeCommunityService(Core, Store, Modrinth);
         Community = new CommunityService(Modrinth, CurseForge);

@@ -504,7 +504,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "assets", "cmc-logo.ico"));
 
         // --- Core service instantiation and wiring ---
-        core = new LauncherCore(store);
+        core = new LauncherCore(store) { IncludeInstanceNameInGameLog = true };
         InitializeTerracotta();
         importedMetadataLoad = LoadImportedMetadata();
         FrpcConfigurationRoot = args.Length == 2 && (args[0] is "--verify-ui" or "--verify-cms-ui" or "--verify-datapack-ui")
