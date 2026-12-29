@@ -18,6 +18,8 @@ namespace CMCLauncher.Avalonia.Views;
 
 public sealed partial class MainWindow
 {
+    Task instanceLayoutSave = Task.CompletedTask;
+
     Task<Control> InstancesPage()
     {
         // 进入页面时静默重扫本地目录，其他启动器或手动放入的版本无需手动刷新。
@@ -329,7 +331,8 @@ public sealed partial class MainWindow
         view.SelectionChanged += async (_, _) =>
         {
             session.Store.Config.Settings.InstanceView = view.SelectedIndex == 1 ? "tile" : "list";
-            await session.Save();
+            instanceLayoutSave = session.Save();
+            await instanceLayoutSave;
             Draw();
         };
         search.MinWidth = loader.MinWidth = sort.MinWidth = view.MinWidth = 0;

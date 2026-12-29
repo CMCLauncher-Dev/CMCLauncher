@@ -338,6 +338,8 @@ public sealed partial class MainWindow
                 throw new IOException("WinUI tile layout was not restored by Avalonia.");
             async Task WaitForSavedInstanceLayout(string expected)
             {
+                // Wait for the selection handler to replace settings.json before opening it on Windows.
+                await instanceLayoutSave.WaitAsync(TimeSpan.FromSeconds(5));
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 string actual;
                 do
