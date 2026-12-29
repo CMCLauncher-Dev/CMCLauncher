@@ -25,6 +25,7 @@ public static class WorldArchive
         CancellationToken ct
     )
     {
+        await new BackgroundWork(ct);
         if (Directory.Exists(destination))
             throw new IOException("存档目标目录已存在。");
         var parent = Path.GetDirectoryName(Path.GetFullPath(destination))!;

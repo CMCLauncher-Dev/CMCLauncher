@@ -534,12 +534,12 @@ public sealed partial class MainWindow : Window
         // Accumulate downloaded bytes into the active work item for progress display.
         curseforge.DownloadBytes += bytes =>
         {
-            if (activeWork is { } work)
+            if (CurrentWork is { } work)
                 Interlocked.Add(ref work.Bytes, bytes);
         };
         core.DownloadBytes += bytes =>
         {
-            if (activeWork is { } work)
+            if (CurrentWork is { } work)
                 Interlocked.Add(ref work.Bytes, bytes);
         };
 
@@ -552,7 +552,7 @@ public sealed partial class MainWindow : Window
         // Sample download progress on the UI timer instead of scheduling layout for each downloaded file.
         core.DownloadProgress += value =>
         {
-            if (activeWork is { Launch: false } work)
+            if (CurrentWork is { Launch: false } work)
                 Interlocked.Exchange(ref work.PendingDownloadProgress, new DownloadProgressSample(Volatile.Read(ref work.Phase), value));
         };
 
@@ -585,8 +585,8 @@ public sealed partial class MainWindow : Window
         Closed += async (_, _) => await ReleaseTools();
         Closed += (_, _) =>
         {
-            debugWindow?.CloseSafe();
-            debugWindow = null;
+            foreach (var log in gameLogs.ToArray())
+                log.CloseSafe();
             updateLifetime.Cancel();
             statsTimer?.Stop();
             homePerformanceTimer?.Stop();
@@ -618,7 +618,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     internal void Report(string message)
     {
-        if (activeWork is { } work && task != null)
+        if (CurrentWork is { } work)
         {
             var sample = new TaskStageSample(Interlocked.Increment(ref work.Phase), message);
             var previous = Volatile.Read(ref work.PendingStage);

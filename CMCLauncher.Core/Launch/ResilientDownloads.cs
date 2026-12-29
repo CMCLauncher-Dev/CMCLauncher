@@ -30,6 +30,7 @@ public sealed partial class LauncherCore
         CancellationToken ct
     )
     {
+        await new BackgroundWork(ct);
         await DigestSlots.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -401,6 +402,7 @@ public sealed partial class LauncherCore
         AssetVerificationCache? assets
     )
     {
+        await new BackgroundWork(ct);
         var hasHash = !string.IsNullOrWhiteSpace(hash);
 
         // 校验文件是否完整：存在、大小匹配、自定义校验通过且哈希一致。

@@ -218,16 +218,12 @@ public sealed partial class MainWindow
 
     internal async Task SelectInstance(Instance instance)
     {
-        if (AnyGameLaunching)
-            return;
         SetSelectedInstance(instance);
         await store.Save();
     }
 
     void SetSelectedInstance(Instance instance)
     {
-        if (AnyGameLaunching)
-            return;
         selected = instance;
         store.Config.SelectedInstanceId = instance.Id;
         world = null;
@@ -240,7 +236,6 @@ public sealed partial class MainWindow
             ItemsSource = store.Config.Instances,
             DisplayMemberPath = nameof(Instance.Name),
             SelectedItem = selected,
-            IsEnabled = !AnyGameLaunching,
             PlaceholderText = Ui("Select an instance"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
@@ -426,16 +421,9 @@ public sealed partial class MainWindow
             foreach (var file in files)
                 if (!await ConfirmLocalResourcePackAsync(game, instance, file.Path))
                     return;
-        await Run(_ =>
-        {
-            ContentManager.Import(
-                store.GameDirectory(instance),
-                type,
-                world,
-                files.Select(f => f.Path)
-            );
-            return Task.CompletedTask;
-        });
+        var paths = files.Select(f => f.Path).ToArray();
+        await Run(ct => Task.Run(() => ContentManager.Import(game, type, world, paths), ct),
+            targets: WorkTargets.Files(game));
         Render();
     }
 

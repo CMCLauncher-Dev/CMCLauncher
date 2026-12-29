@@ -230,6 +230,7 @@ public static class ContentManager
         string? systemLocale = null
     )
     {
+        await new BackgroundWork();
         if (preference == "preserve")
             return;
         var language =

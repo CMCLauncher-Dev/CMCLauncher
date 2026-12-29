@@ -55,6 +55,7 @@ public static class RuntimeArchive
         CancellationToken ct
     )
     {
+        await new BackgroundWork(ct);
         if (
             Directory.Exists(destination)
             && (

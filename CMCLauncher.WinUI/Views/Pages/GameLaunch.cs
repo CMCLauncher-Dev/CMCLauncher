@@ -25,14 +25,15 @@ namespace CMCLauncher.WinUI;
 
 public sealed partial class MainWindow
 {
-    void StartInstanceDebugLog(Instance instance)
+    GameDebugWindow? StartInstanceDebugLog(Instance instance)
     {
-        debugWindow?.CloseSafe();
-        debugWindow = null;
         if (!instance.DebugMode)
-            return;
-        debugWindow = new GameDebugWindow(lightTheme, PrimaryColor, instance.Name, Ui);
-        debugWindow.Activate();
+            return null;
+        var log = new GameDebugWindow(lightTheme, PrimaryColor, instance.Name, Ui);
+        gameLogs.Add(log);
+        log.Closed += (_, _) => gameLogs.Remove(log);
+        log.Activate();
+        return log;
     }
 
     // 修改任意窗口标题；游戏主窗口出现后按设置重命名。
@@ -40,13 +41,16 @@ public sealed partial class MainWindow
     static extern bool SetWindowText(IntPtr hWnd, string text);
 
     readonly RunningGames runningGames = new();
-    Instance? startingInstance;
+    // 按实例跟踪排队和启动中的任务。一个实例完成时只移除自己的标识。
+    // Track queued and starting launches by instance. Each launch removes only its own key on completion.
+    readonly HashSet<string> startingInstances = new();
+    readonly HashSet<GameDebugWindow> gameLogs = new();
+    readonly AsyncGate launchAuthentication = new();
     static string LaunchKey(Instance instance) => "game-launch:" + instance.Id;
-    bool AnyGameLaunching => launching || startingInstance != null;
+    bool AnyGameLaunching => launching || startingInstances.Count != 0;
     Button? launchCardStop;
     bool launching;
     string? launcherExitBehavior;
-    GameDebugWindow? debugWindow;
     TextBlock? launchStatusText;
     ProgressBar? launchCardProgress;
     Button? launchCardCancel;
@@ -56,16 +60,17 @@ public sealed partial class MainWindow
     {
         if (updatingModpack)
             throw new IOException(Ui("Wait for the modpack update to finish."));
-        if (AnyGameLaunching)
-            throw new IOException(Ui("Wait for the current game to finish starting."));
         var key = LaunchKey(instance);
-        startingInstance = instance;
-        SetTaskButtonsEnabled(task == null);
-        StartInstanceDebugLog(instance);
-        var launchDebugWindow = debugWindow;
+        if (!startingInstances.Add(key))
+            throw new IOException(Ui("Wait for the current game to finish starting."));
+        var accountKey = store.Config.SelectedAccount;
+        GameDebugWindow? launchDebugWindow = null;
+        WorkItem? ownWork = null;
         void ReportLaunch(double value, string stage)
         {
-            if (!backgroundWork.TryGetValue(key, out var work))
+            // 同一实例重试时会复用键，丢弃上一次启动延迟送达的进度。
+            // A retry reuses the key. Ignore late progress from the previous launch.
+            if (!backgroundWork.TryGetValue(key, out var work) || work.Work != ownWork)
                 return;
             work.Work.Progress = Math.Max(work.Work.Progress ?? 0, value);
             work.Work.Stage = stage;
@@ -76,53 +81,66 @@ public sealed partial class MainWindow
             ReportLaunch(update.Value, update.Stage));
         try
         {
+            SetTaskButtonsEnabled(task == null);
             await Run(
                 async ct =>
                 {
+                    ownWork = CurrentWork;
+                    launchDebugWindow = StartInstanceDebugLog(instance);
                     var launchStarted = DateTimeOffset.UtcNow;
-                    var account =
-                        store.Config.Accounts.FirstOrDefault(a =>
-                            a.Key == store.Config.SelectedAccount
-                        )
-                        ?? throw new Exception(Ui("Add an account first."));
-                    MicrosoftAuth.EnsureAccountAllowed(store.Config.Accounts, account);
-                    ReportLaunch(0, "Verifying account…");
-                    if (account.Type == "yggdrasil")
+                    Account account;
+                    System.Text.Json.Nodes.JsonNode credentials;
+                    // 串行刷新账号并读取最新凭据，随后释放锁，让不同实例并行准备文件和启动游戏。
+                    // Serialize account refresh and credential reads, then release the gate before file preparation and launch.
+                    using (await launchAuthentication.EnterAsync(ct))
                     {
-                        // Refresh the ownership account before sending any third-party token.
-                        var owner = store.Config.Accounts.First(
-                            MicrosoftAuth.IsVerifiedMinecraftPlayer
-                        );
-                        var verified = await auth.Refresh(
-                            owner,
-                            MicrosoftAuth.ConfiguredClientId,
-                            ct
-                        );
-                        store.Config.Accounts[store.Config.Accounts.IndexOf(owner)] = verified;
-                        using var external = new ExternalAuth(store.Config.Settings);
-                        var refreshed = await external.Refresh(store.Config.Accounts, account, ct);
-                        store.Config.Accounts[store.Config.Accounts.IndexOf(account)] = refreshed;
-                        account = refreshed;
-                        await store.Save();
-                    }
-                    if (account.Type == "microsoft")
-                    {
-                        var refreshed = await auth.Refresh(
-                            account,
-                            MicrosoftAuth.ConfiguredClientId,
-                            ct
-                        );
-                        store.Config.Accounts[store.Config.Accounts.IndexOf(account)] = refreshed;
-                        account = refreshed;
-                        await store.Save();
+                        account =
+                            store.Config.Accounts.FirstOrDefault(a =>
+                                a.Key == accountKey
+                            )
+                            ?? throw new Exception(Ui("Add an account first."));
+                        MicrosoftAuth.EnsureAccountAllowed(store.Config.Accounts, account);
+                        ReportLaunch(0, "Verifying account…");
+                        if (account.Type == "yggdrasil")
+                        {
+                            // 发送第三方令牌前，先刷新用于验证游戏所有权的账号。
+                            // Refresh the ownership account before sending any third-party token.
+                            var owner = store.Config.Accounts.First(
+                                MicrosoftAuth.IsVerifiedMinecraftPlayer
+                            );
+                            var verified = await auth.Refresh(
+                                owner,
+                                MicrosoftAuth.ConfiguredClientId,
+                                ct
+                            );
+                            store.Config.Accounts[store.Config.Accounts.IndexOf(owner)] = verified;
+                            using var external = new ExternalAuth(store.Config.Settings);
+                            var refreshed = await external.Refresh(store.Config.Accounts, account, ct);
+                            store.Config.Accounts[store.Config.Accounts.IndexOf(account)] = refreshed;
+                            account = refreshed;
+                            await store.Save();
+                        }
+                        if (account.Type == "microsoft")
+                        {
+                            var refreshed = await auth.Refresh(
+                                account,
+                                MicrosoftAuth.ConfiguredClientId,
+                                ct
+                            );
+                            store.Config.Accounts[store.Config.Accounts.IndexOf(account)] = refreshed;
+                            account = refreshed;
+                            await store.Save();
+                        }
+                        credentials = CredentialVault.Read(account);
                     }
                     var launchedGame = await core.Launch(
                         instance,
                         account,
-                        CredentialVault.Read(account),
+                        credentials,
                         ct,
                         progress,
-                        localization
+                        localization,
+                        launchDebugWindow == null ? null : launchDebugWindow.GameOutput
                     );
                     var visibilityOnLaunch = store.Config.Settings.LauncherVisibility;
                     var acknowledgeExit = visibilityOnLaunch is "close" or "hide_close"
@@ -232,10 +250,12 @@ public sealed partial class MainWindow
                         monitoringDone.TrySetResult();
                     }
                 },
-                Ui("Launch game · ") + instance.Name, backgroundKey: key, isLaunch: true
+                Ui("Launch game · ") + instance.Name, backgroundKey: key, isLaunch: true,
+                targets: WorkTargets.Launch(store.GameDirectory(instance))
             );
             Report("Game is running");
-            ApplyLaunchVisibility();
+            if (startingInstances.Count == 1)
+                ApplyLaunchVisibility();
         }
         catch (OperationCanceledException)
         {
@@ -249,7 +269,7 @@ public sealed partial class MainWindow
         }
         finally
         {
-            startingInstance = null;
+            startingInstances.Remove(key);
             SetTaskButtonsEnabled(task == null);
             RefreshLaunchCard();
             if (!runningGames.Any && !AnyGameLaunching)

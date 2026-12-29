@@ -94,7 +94,7 @@ public sealed partial class MainWindow
                 await core.ChangeInstanceRuntime(instance, game, loader, build, ct);
             }, ct);
             applied = true;
-        }, Ui("Edit instance"));
+        }, Ui("Edit instance"), targets: WorkTargets.Runtime(store.GameDirectory(instance)));
         if (applied && selected == instance && page == "version-settings" && kind == "overview")
             await RenderAsync();
 

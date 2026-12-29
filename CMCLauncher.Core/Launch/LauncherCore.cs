@@ -462,6 +462,7 @@ public sealed partial class LauncherCore : IDisposable
     /// <returns>解析后的 JSON 节点。/ The parsed JSON node.</returns>
     public async Task<JsonNode> Json(string url, CancellationToken ct = default)
     {
+        await new BackgroundWork(ct);
         if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             throw new Exception("服务地址必须使用 HTTPS");
         using var response = await http.GetAsync(url, ct);
@@ -614,6 +615,7 @@ public sealed partial class LauncherCore : IDisposable
     /// <returns>版本目录列表。/ The version catalog list.</returns>
     public async Task<List<GameRelease>> VersionCatalog(CancellationToken ct = default)
     {
+        await new BackgroundWork(ct);
         var manifest = await Json(
             "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
             ct
@@ -648,6 +650,7 @@ public sealed partial class LauncherCore : IDisposable
         Func<JsonObject, bool>? shape = null
     )
     {
+        await new BackgroundWork(ct);
         JsonObject? parsed = null;
         await DownloadChecked(
             url,
@@ -1237,6 +1240,9 @@ public sealed partial class LauncherCore : IDisposable
             );
         Status?.Invoke("Preparing installer dependencies");
         await PrefetchInstallerLibraries(installer, storage, baseProfile, ct);
+        // Forge 和 NeoForge 安装器会改写共享配置和依赖库。预下载结束后再串行执行安装。
+        // Forge installers mutate shared profiles and libraries in the storage root.
+        using var loaderLease = await store.LoaderInstaller.EnterAsync(ct);
         var profiles = Path.Combine(storage, "launcher_profiles.json");
         if (!File.Exists(profiles))
             await Store.AtomicJson(profiles, new JsonObject { ["profiles"] = new JsonObject() });
@@ -1484,6 +1490,7 @@ public sealed partial class LauncherCore : IDisposable
                 "Only new isolated instances can be installed here."
             );
         store.EnsureUniqueInstanceName(instance);
+        using var install = store.ReserveInstall(instance);
         if (instance.Loader == "optifine")
         {
             // Reserve the vanilla version directory before choosing an isolated instance path.
@@ -1603,6 +1610,7 @@ public sealed partial class LauncherCore : IDisposable
         Action<string>? transferFile = null
     )
     {
+        await new BackgroundWork(ct);
         var jarId = version.S("jar", instance.ImportRoot != null ? instance.VersionId! : instance.GameVersion);
         var jar = Store.SafePath(storage, $"versions/{jarId}/{jarId}.jar");
         if (version["downloads"]?["client"] is JsonNode client)
@@ -1821,6 +1829,7 @@ public sealed partial class LauncherCore : IDisposable
         Func<string, bool>? include = null
     )
     {
+        await new BackgroundWork(ct);
         long total = 0;
         foreach (var entry in zip.Entries)
         {
@@ -1877,7 +1886,8 @@ public sealed partial class LauncherCore : IDisposable
         JsonNode credentials,
         CancellationToken ct,
         IProgress<(double Value, string Stage)>? progress = null,
-        LocalizationCatalog? locales = null
+        LocalizationCatalog? locales = null,
+        Action<string>? gameOutput = null
     )
     {
         var language = store.Config.Settings.LauncherLanguage;
@@ -2135,7 +2145,8 @@ public sealed partial class LauncherCore : IDisposable
                     try { OptionsBackups.Observe(optionsInstance, optionsSnapshot.Id, text); }
                     catch (Exception ex) { Log?.Invoke("Could not record options reload failure: " + ex.Message); }
                 }
-                Log?.Invoke(text);
+                Log?.Invoke($"[{instance.Name}] {text}");
+                gameOutput?.Invoke(text);
             }
         }
         process.OutputDataReceived += Output;

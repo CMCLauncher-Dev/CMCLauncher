@@ -232,6 +232,7 @@ public sealed class MinecraftDirectoryManager(Store store)
         if (!Directory.Exists(path))
             throw new DirectoryNotFoundException(path);
         var previous = store.Config.Settings.MinecraftRoot;
+        var pinned = store.PinCurrentStorage();
         store.Config.Settings.MinecraftRoot = path;
         try
         {
@@ -240,6 +241,8 @@ public sealed class MinecraftDirectoryManager(Store store)
         catch
         {
             store.Config.Settings.MinecraftRoot = previous;
+            foreach (var instance in pinned)
+                instance.StorageRoot = null;
             throw;
         }
     }

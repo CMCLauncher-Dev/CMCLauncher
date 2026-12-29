@@ -140,7 +140,8 @@ public sealed partial class MainWindow
                                     RecyclePath(Store.SafePath(root, "saves/" + name));
                                     return Task.CompletedTask;
                                 },
-                                Ui("Delete world")
+                                Ui("Delete world"),
+                                targets: WorkTargets.Files(root)
                             );
                             Render();
                         }
@@ -177,7 +178,8 @@ public sealed partial class MainWindow
                     Path.GetFileNameWithoutExtension(file.Name),
                     ct
                 ),
-            "导入存档 · " + name
+            "导入存档 · " + name,
+            targets: WorkTargets.Files(destination, file.Path)
         );
         if (page == "version-settings")
             Render();
@@ -192,6 +194,6 @@ public sealed partial class MainWindow
         var file = await picker.PickSaveFileAsync();
         if (file == null)
             return;
-        await Run(ct => WorldArchive.Export(folder, file.Path, ct), "导出存档 · " + name);
+        await Run(ct => WorldArchive.Export(folder, file.Path, ct), "导出存档 · " + name, targets: WorkTargets.Files(folder, file.Path));
     }
 }

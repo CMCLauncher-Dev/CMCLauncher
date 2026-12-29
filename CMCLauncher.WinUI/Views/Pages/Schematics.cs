@@ -51,7 +51,8 @@ public sealed partial class MainWindow
                                     files.Select(f => f.Path).ToArray(),
                                     ct
                                 ),
-                            Ui("Import schematics")
+                            Ui("Import schematics"),
+                            targets: WorkTargets.Files(store.GameDirectory(instance), directory)
                         );
                         Render();
                     },
@@ -195,7 +196,8 @@ public sealed partial class MainWindow
                                             output.Path,
                                             ct
                                         ),
-                                    Ui("Export schematic")
+                                    Ui("Export schematic"),
+                                    targets: WorkTargets.Files(store.GameDirectory(instance), directory, output.Path)
                                 );
                             }
                         ),
@@ -228,7 +230,8 @@ public sealed partial class MainWindow
                                         );
                                         return Task.CompletedTask;
                                     },
-                                    Ui("Rename schematic")
+                                    Ui("Rename schematic"),
+                                    targets: WorkTargets.Files(store.GameDirectory(instance), directory)
                                 );
                                 Render();
                             }
@@ -257,7 +260,8 @@ public sealed partial class MainWindow
                                         );
                                         return Task.CompletedTask;
                                     },
-                                    Ui("Delete schematic")
+                                    Ui("Delete schematic"),
+                                    targets: WorkTargets.Files(store.GameDirectory(instance), directory)
                                 );
                                 Render();
                             }

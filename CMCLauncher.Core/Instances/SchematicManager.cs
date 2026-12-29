@@ -135,6 +135,8 @@ public static class SchematicManager
         CancellationToken ct
     )
     {
+        sources = sources.ToArray();
+        await new BackgroundWork(ct);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in sources)
         {
@@ -218,6 +220,7 @@ public static class SchematicManager
         CancellationToken ct
     )
     {
+        await new BackgroundWork(ct);
         var source = ExistingFile(directory, relative);
         if (
             string.Equals(

@@ -48,6 +48,10 @@ public sealed partial class LauncherCore
         Action<string>? diagnostic = null
     )
     {
+        // 切换到后台前先复制识别实例所需的字段，避免扫描时遍历可变的界面集合。
+        // Snapshot instance identifiers before leaving the UI thread so the scan never enumerates a changing collection.
+        var known = store.AllInstances.Select(i => (i.ImportRoot, i.VersionId, i.Directory)).ToArray();
+        await new BackgroundWork(ct);
         var selection = LauncherInstanceFormat.Locate(path);
         var root = selection.Root;
         var versions = Path.Combine(root, "versions");
@@ -62,13 +66,13 @@ public sealed partial class LauncherCore
         {
             ct.ThrowIfCancellationRequested();
             var id = Path.GetFileName(folder);
-            if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+            if (store.Installing(folder) || File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
                 continue;
             // Keep explicit single-version imports available for shared pack dependencies.
             if (selection.VersionId == null && File.Exists(Path.Combine(folder, ModrinthService.PackRuntimeMarker)))
                 continue;
             if (
-                store.AllInstances.Any(i =>
+                known.Any(i =>
                     string.Equals(
                         i.ImportRoot == null ? null : Path.GetFullPath(i.ImportRoot),
                         root,

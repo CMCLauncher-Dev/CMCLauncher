@@ -293,6 +293,7 @@ public static class ModpackExporter
         // --- Classify selected files ---
         // De-duplicate (ordinal) and enforce the file-count cap.
         var files = selectedFiles.Distinct(StringComparer.Ordinal).ToArray();
+        await new BackgroundWork(ct);
         if (files.Length > 29000)
             throw new IOException("Too many files to export.");
         var bundled = new List<string>();

@@ -109,6 +109,30 @@ public sealed partial class MainWindow
             session.Cancel(backgroundItem);
             await background;
         }
+        var firstTarget = WorkTargets.Files(Path.Combine(session.Store.Root, "parallel-a"));
+        var secondTarget = WorkTargets.Files(Path.Combine(session.Store.Root, "parallel-b"));
+        var first = session.Run("First", ct => Task.Delay(Timeout.Infinite, ct), targets: firstTarget);
+        var firstItem = session.Operations[0];
+        var second = session.Run("Second", ct => Task.Delay(Timeout.Infinite, ct), targets: secondTarget);
+        var secondItem = session.Operations[0];
+        try
+        {
+            var rejected = false;
+            try { await session.Run("Duplicate", _ => Task.CompletedTask, targets: firstTarget); }
+            catch (InvalidOperationException) { rejected = true; }
+            session.Cancel(firstItem);
+            if (!rejected || await first || second.IsCompleted || !session.CanCancel(secondItem))
+                throw new IOException("Parallel tasks did not isolate cancellation and target ownership.");
+            if (!await session.Run("Retry", _ => Task.CompletedTask, targets: firstTarget))
+                throw new IOException("Cancelled target was not released.");
+            checks.Add("PASS independent targets, duplicate rejection, isolated cancellation and retry");
+        }
+        finally
+        {
+            session.Cancel(firstItem);
+            session.Cancel(secondItem);
+            await Task.WhenAll(first, second);
+        }
         await Navigate("logs");
         var toolbar = pageContent
             .GetVisualDescendants()

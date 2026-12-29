@@ -33,8 +33,8 @@ public abstract class CMCPage
     protected int RenderVersion => Window.RenderVersion;
 
     // 任务管理
-    protected async Task Run(Func<CancellationToken, Task> work, string? name = null) =>
-        await Window.Run(work, name);
+    protected async Task Run(Func<CancellationToken, Task> work, string? name = null, WorkTargets? targets = null) =>
+        await Window.Run(work, name, targets: targets);
 
     protected void Render() => Window.Render();
 

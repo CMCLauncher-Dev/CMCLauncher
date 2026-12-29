@@ -413,6 +413,7 @@ public sealed class PluginStore
 
     internal static async Task ExtractAsync(string archive, string directory, CancellationToken token)
     {
+        await new BackgroundWork(token);
         using var zip = ZipFile.OpenRead(archive);
         if (zip.Entries.Count > 4096)
             throw new InvalidDataException("Too many plugin archive entries");

@@ -781,8 +781,6 @@ public sealed partial class MainWindow
 
     Task ChooseInstance()
     {
-        if (AnyGameLaunching)
-            return Task.CompletedTask;
         page = "instances";
         instanceFilter = "全部实例";
         instanceQuery = "";

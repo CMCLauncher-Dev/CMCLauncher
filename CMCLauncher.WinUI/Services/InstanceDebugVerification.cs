@@ -17,6 +17,7 @@ public sealed partial class MainWindow
     async Task VerifyInstanceDebugMode(Action<bool, string> check)
     {
         var instance = new Instance { Name = "Debug fixture" };
+        GameDebugWindow? debugWindow = null;
         try
         {
             PageBody.Children.Clear();
@@ -27,7 +28,7 @@ public sealed partial class MainWindow
             var toggle = Descendants(management)
                 .OfType<ToggleSwitch>()
                 .Single(control => Equals(control.Tag, "instance-debug-mode"));
-            StartInstanceDebugLog(instance);
+            debugWindow = StartInstanceDebugLog(instance);
             check(
                 !toggle.IsOn && debugWindow == null,
                 "instance debug defaults off and does not open a log window"
@@ -39,8 +40,8 @@ public sealed partial class MainWindow
                 restored.DebugMode && !new Instance().DebugMode,
                 "debug preference persists per instance without changing other instances"
             );
-            StartInstanceDebugLog(instance);
-            RuntimeLog.Write("INFO", "instance-debug-live-log-fixture");
+            debugWindow = StartInstanceDebugLog(instance);
+            debugWindow!.GameOutput("instance-debug-live-log-fixture");
             var log = Descendants((DependencyObject)debugWindow!.Content)
                 .OfType<TextBox>()
                 .Single();
@@ -57,7 +58,6 @@ public sealed partial class MainWindow
         finally
         {
             debugWindow?.CloseSafe();
-            debugWindow = null;
             await Task.Delay(100);
             await RenderAsync();
         }

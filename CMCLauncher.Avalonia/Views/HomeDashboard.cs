@@ -595,8 +595,8 @@ public sealed partial class MainWindow
                     13
                 )
             );
-            var switchVersion = Btn("Switch version", () => session.Launching ? Task.CompletedTask : Navigate("instances"));
-            buttonAvailability.Add(switchVersion, () => !session.Launching);
+            var switchVersion = Btn("Switch version", () => Navigate("instances"));
+            buttonAvailability.Add(switchVersion, () => !session.Busy);
             body.Children.Add(
                 Row(
                     switchVersion,
@@ -621,7 +621,7 @@ public sealed partial class MainWindow
                     : () => session.LaunchInstance(current),
                 true
             );
-            bool CanLaunch() => !session.Busy && !session.Launching;
+            bool CanLaunch() => !session.Busy && session.LaunchOperation(current) == null;
             buttonAvailability.Add(launch, CanLaunch);
             launch.MinWidth = 130;
             launch.HorizontalAlignment = HorizontalAlignment.Right;
@@ -699,7 +699,7 @@ public sealed partial class MainWindow
                 launchPercent.Text = (operation?.Progress ?? 0).ToString("0") + "%";
                 launchProgress.Value = operation?.Progress ?? 0;
                 launch.IsEnabled = CanLaunch();
-                switchVersion.IsEnabled = !session.Launching;
+                switchVersion.IsEnabled = !session.Busy;
                 stop.IsVisible = session.RunningGames.Active.Any();
             }
             void Changed(object? _, System.ComponentModel.PropertyChangedEventArgs e) =>
@@ -956,7 +956,8 @@ public sealed partial class MainWindow
                             session.Store.Config.Accounts.Add(refreshed);
                             session.Account = refreshed;
                             await session.Save();
-                        }
+                        },
+                        targets: WorkTargets.Accounts
                     );
                     await Navigate("home");
                 }

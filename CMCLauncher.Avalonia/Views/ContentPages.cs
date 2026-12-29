@@ -108,7 +108,8 @@ public sealed partial class MainWindow
                                             selectedPaths
                                         ),
                                     ct
-                                )
+                                ),
+                            targets: WorkTargets.Files(root)
                         );
                         // Re-render the page to reflect the newly imported files.
                         await ContentPage(instance, kind, world);
@@ -414,7 +415,8 @@ public sealed partial class MainWindow
                                         return;
                                     session.EnsureFilesIdle();
                                     // Toggle the file's enabled state (rename .jar ↔ .jar.disabled).
-                                    ContentManager.Toggle(root, kind, world, item.File);
+                                    using (session.Reserve(WorkTargets.Files(root)))
+                                        await Task.Run(() => ContentManager.Toggle(root, kind, world, item.File));
                                     await ContentPage(instance, kind, world);
                                 }
                             ),
@@ -523,7 +525,8 @@ public sealed partial class MainWindow
             {
                 session.EnsureFilesIdle();
                 // Move the file to the OS trash (not a hard delete).
-                await Trash(path);
+                using (session.Reserve(WorkTargets.Files(path)))
+                    await Trash(path);
                 await refresh();
             }
         );
@@ -609,7 +612,8 @@ public sealed partial class MainWindow
                     instance.GameVersion, plan, allowOnline: plan.SendsText, ct
                 );
                 await session.Store.Save();
-            }
+            },
+            targets: WorkTargets.Files(root)
         );
         if (completed)
             await Confirm("Translate", Ui("Translation saved. Load the resource pack in-game."));
@@ -808,7 +812,8 @@ public sealed partial class MainWindow
                                                 : null
                                         );
                                         completed = true;
-                                    }
+                                    },
+                                    targets: WorkTargets.Files(game)
                                 );
                                 if (completed)
                                     status.Text = Ui("Updated. Old files were moved to the recycle bin.");
@@ -831,7 +836,8 @@ public sealed partial class MainWindow
                         session.Log("ERROR", ex.ToString());
                     }
                 }
-            }
+            },
+            targets: WorkTargets.Files(game)
         );
         if (!checkedUpdates)
             return;
@@ -886,7 +892,8 @@ public sealed partial class MainWindow
                         var path = Store.SafePath(game, "saves/" + name.Text!.Trim());
                         await session.Run(
                             "Import world",
-                            ct => WorldArchive.Import(file, path, WorldArchiveRoot(file), ct)
+                            ct => Task.Run(() => WorldArchive.Import(file, path, WorldArchiveRoot(file), ct), ct),
+                            targets: WorkTargets.Files(game, file)
                         );
                         await WorldsPage(instance);
                     }
@@ -921,7 +928,8 @@ public sealed partial class MainWindow
                                     if (target != null)
                                         await session.Run(
                                             "Export world",
-                                            ct => WorldArchive.Export(folder, target, ct)
+                                            ct => WorldArchive.Export(folder, target, ct),
+                                            targets: WorkTargets.Files(game, target)
                                         );
                                 }
                             ),
@@ -1038,7 +1046,8 @@ public sealed partial class MainWindow
                                         .OfType<string>()
                                         .ToArray(),
                                     ct
-                                )
+                                ),
+                            targets: WorkTargets.Files(session.Store.GameDirectory(instance), directory)
                         );
                         await SchematicsPage(instance);
                     }
@@ -1136,7 +1145,8 @@ public sealed partial class MainWindow
                             if (target != null)
                                 await session.Run(
                                     "Export schematic",
-                                    ct => SchematicManager.Export(directory, relative, target, ct)
+                                    ct => SchematicManager.Export(directory, relative, target, ct),
+                                    targets: WorkTargets.Files(session.Store.GameDirectory(instance), directory, target)
                                 );
                         }
                     ),
@@ -1148,7 +1158,9 @@ public sealed partial class MainWindow
                             var name = Input(Path.GetFileNameWithoutExtension(relative));
                             if (await Dialog("Rename", name, true))
                             {
-                                SchematicManager.Rename(directory, relative, name.Text!);
+                                var newName = name.Text!;
+                                using (session.Reserve(WorkTargets.Files(directory)))
+                                    await Task.Run(() => SchematicManager.Rename(directory, relative, newName));
                                 await SchematicsPage(instance);
                             }
                         }
@@ -1294,6 +1306,8 @@ public sealed partial class MainWindow
                     .SelectMany(n => n.Files())
                     .ToArray();
 
+                var packName = name.Text ?? "";
+                var packVersion = version.Text ?? "";
                 await session.Run(
                     "Export modpack",
                     ct =>
@@ -1302,8 +1316,8 @@ public sealed partial class MainWindow
                                 ModpackExporter.Export(
                                     session.Store.GameDirectory(instance),
                                     instance,
-                                    name.Text ?? "",
-                                    version.Text ?? "",
+                                    packName,
+                                    packVersion,
                                     selected,
                                     output,
                                     ct,
@@ -1322,7 +1336,8 @@ public sealed partial class MainWindow
                                         )
                                 ),
                             ct
-                        )
+                        ),
+                    targets: WorkTargets.Files(session.Store.GameDirectory(instance), output)
                 );
             },
             true

@@ -434,6 +434,7 @@ public sealed class LauncherUpdates(HttpClient client)
         string? mirror = null
     )
     {
+        await new BackgroundWork(ct);
         if (
             !IsAssetUrl(asset.Url)
             || asset.Size <= 0

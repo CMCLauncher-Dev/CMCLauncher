@@ -405,6 +405,7 @@ public sealed partial class MainWindow
                         if (folder == null)
                             throw new OperationCanceledException();
                         var output = Store.SafePath(folder, Path.GetFileName(downloaded));
+                        using var outputLease = reservations.Acquire(WorkTargets.Files(output), Ui("A task is already running."));
                         if (File.Exists(output))
                             throw new IOException(
                                 "A file with this name already exists. Choose a new name."
@@ -431,7 +432,8 @@ public sealed partial class MainWindow
                         }
                     }
                 },
-                install ? "Install blueprint" : "Download blueprint"
+                install ? "Install blueprint" : "Download blueprint",
+                targets: destination == null ? WorkTargets.Download(file.Id) : WorkTargets.Files(store.GameDirectory(instance!), destination)
             );
             status.IsOpen = true;
             status.Severity = InfoBarSeverity.Success;

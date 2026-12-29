@@ -144,7 +144,7 @@ public sealed partial class MainWindow
                                     })
                             );
                             await SaveAccount(a);
-                        });
+                        }, targets: WorkTargets.Accounts);
                         Render();
                     }
                     catch (OperationCanceledException)
@@ -380,7 +380,7 @@ public sealed partial class MainWindow
                                 ct
                             );
                             await SaveAccount(account);
-                        });
+                        }, targets: WorkTargets.Accounts);
                         await RenderAsync();
                     }
                     finally

@@ -675,10 +675,11 @@ public sealed class CurseForgeCommunityService : IDisposable
         var resourceRequirements = new List<ResourcePackDependency>();
         var game = store.GameDirectory(instance);
         var modRoot = ContentManager.Folder(game, "mod");
-        var records = type == "mod"
-            ? await ModrinthService.ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct)
-            : new JsonArray();
-        var installed = type == "mod" ? ModFileTransaction.ReadInstalled(game) : [];
+        if (type == "mod")
+            await new BackgroundWork(ct);
+        var (records, installed) = type == "mod"
+            ? await ModFileTransaction.Snapshot(game, ct)
+            : (new JsonArray(), Array.Empty<ModFileTransaction.Installed>());
         var mods = new Dictionary<int, (int File, string Source, string Target,
             HashSet<string> Ids, ModFileTransaction.Installed[] Replaced)>();
         var rootProject = Number(project);
@@ -814,20 +815,16 @@ public sealed class CurseForgeCommunityService : IDisposable
             ct.ThrowIfCancellationRequested();
             if (type == "mod")
             {
-                var replaced = mods.Values.SelectMany(mod => mod.Replaced).Distinct().ToArray();
-                var projects = mods.Keys.Select(Id).ToHashSet(StringComparer.Ordinal);
-                var updated = new JsonArray(records.Items()
-                    .Where(record => !projects.Contains(record.S("project")) && !replaced.Any(mod => mod.MatchesRecord(record)))
-                    .Select(record => record.DeepClone()).ToArray());
+                var changes = new List<ModFileTransaction.Change>();
                 foreach (var (id, mod) in mods)
-                    updated.Add(new JsonObject
+                    changes.Add(new(mod.Source, mod.Target, mod.Ids, mod.Replaced, new JsonObject
                     {
                         ["project"] = Id(id),
                         ["version"] = Id(mod.File),
                         ["file"] = Path.GetFileName(mod.Target),
-                    });
-                await ModFileTransaction.Commit(game, mods.Values.Select(mod => (mod.Source, mod.Target)),
-                    replaced.Select(mod => mod.Path), updated, ct, retire ?? ModFileTransaction.Recycle);
+                    }));
+                await ModFileTransaction.CommitInstall(game, Id(rootProject), changes, records, ct,
+                    retire ?? ModFileTransaction.Recycle);
             }
             else if (type == "world")
             {
@@ -864,7 +861,10 @@ public sealed class CurseForgeCommunityService : IDisposable
                 await ResourcePackDependencies.ImportAsync(game, instance, pending.Single(), Id(rootProject),
                     Id(Number(version)), resourceRequirements.ToArray(), confirmResourcePack, ct);
             else
-                ContentManager.Import(store.GameDirectory(instance), type, world, pending);
+            {
+                await new BackgroundWork(ct);
+                ContentManager.Import(game, type, world, pending);
+            }
         }
         finally
         {

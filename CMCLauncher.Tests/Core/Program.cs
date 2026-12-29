@@ -23,6 +23,15 @@ try
             throw new Exception(message);
         Console.WriteLine("PASS " + message);
     }
+    await BackgroundWorkTests.Run(root, Check);
+    if (args is ["--parallel-only"])
+    {
+        // 专项测试只使用内存模拟网络、临时文件和模拟回收站，不启动图形界面。
+        // In-memory transport, temporary files and a fake trash service only.
+        await ModInstallationTests.Run(Path.Combine(root, "parallel-mods"), Check);
+        await ResourcePackDependencyTests.RunAsync(Path.Combine(root, "parallel-packs"), Check);
+        return 0;
+    }
     // 外部启动器必须能直接使用导出的 JVM 参数。
     // External launchers must be able to use the exported JVM arguments as written.
     foreach (var flag in new[] { "--fml.neoForgeVersion", "--fml.forgeVersion" })

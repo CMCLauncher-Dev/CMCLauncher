@@ -145,6 +145,34 @@ public sealed partial class MainWindow
             try { await pending; }
             catch (OperationCanceledException) { }
         }
+        var target = WorkTargets.Files(Path.Combine(directory, "first"));
+        var first = Run(ct => Task.Delay(Timeout.Infinite, ct), "First", backgroundKey: "first", targets: target);
+        try
+        {
+            var targetRejected = false;
+            try { await Run(_ => Task.CompletedTask, "Duplicate", targets: target); }
+            catch (InvalidOperationException) { targetRejected = true; }
+            await Run(async ct =>
+            {
+                await Task.Yield();
+                Report("Second task stage");
+                RefreshTaskMetrics();
+                check(targetRejected && backgroundWork.Count == 2 && CurrentWork?.Stage == "Second task stage"
+                    && backgroundWork["first"].Work.Stage != "Second task stage",
+                    "independent targets isolate status and reject duplicates");
+                backgroundWork["first"].Cancellation.Cancel();
+                ct.ThrowIfCancellationRequested();
+            }, "Second", targets: WorkTargets.Files(Path.Combine(directory, "second")));
+        }
+        finally
+        {
+            if (backgroundWork.TryGetValue("first", out var remaining))
+                remaining.Cancellation.Cancel();
+            try { await first; }
+            catch (OperationCanceledException) { }
+        }
+        await Run(_ => Task.CompletedTask, "Retry", targets: target);
+        check(!reservations.Any, "cancelled targets can be reused");
         await Capture(Path.Combine(directory, "toolbox.png"));
         var open = Descendants(PageBody)
             .OfType<Button>()

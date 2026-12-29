@@ -317,6 +317,7 @@ public static class ModTranslation
     public static async Task TranslateMod(HttpClient http, string game, string storage, string gameVersion,
         TranslationPlan plan, bool allowOnline, CancellationToken ct)
     {
+        await new BackgroundWork(ct);
         if (plan.SendsText && !allowOnline)
             throw new InvalidOperationException("Online translation requires confirmation.");
         var (source, target, sourceEntries, existing) = (plan.Source, plan.Target, plan.Entries, plan.Existing);

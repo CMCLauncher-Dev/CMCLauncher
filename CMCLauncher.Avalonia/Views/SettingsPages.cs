@@ -1275,7 +1275,7 @@ public sealed partial class MainWindow
                         session.EnsureFilesIdle();
                         bool updated = false;
                         if (await session.Run("Update Java", async ct =>
-                            updated = await JavaManager.UpdateJava(session.Core, session.Store, java, ct, ReportJava)))
+                            updated = await JavaManager.UpdateJava(session.Core, session.Store, java, ct, ReportJava), targets: WorkTargets.Java))
                             ShowToast(Ui(updated ? "Java updated" : "No newer Java release found"));
                         Draw();
                     }),
@@ -1289,7 +1289,7 @@ public sealed partial class MainWindow
                         {
                             session.EnsureFilesIdle();
                             removedSource = await JavaManager.MigrateJava(session.Store, java, parent, ct);
-                        }))
+                        }, targets: WorkTargets.Java))
                             ShowToast(Ui(removedSource ? "Java moved successfully." : "Switched to the new Java folder. Original files were kept."));
                         Draw();
                     }),
@@ -1320,7 +1320,7 @@ public sealed partial class MainWindow
                                 throw new IOException("The Java installation folder was not deleted.");
                             JavaManager.Remove(settings, java);
                             await session.Save();
-                        });
+                        }, targets: WorkTargets.Java);
                         Draw();
                     })
                 );
@@ -1368,7 +1368,7 @@ public sealed partial class MainWindow
                 var java = await JavaManager.Download(session.Core, session.Store, major, ct, ReportJava, brand.Id, parent);
                 JavaManager.Register(settings, java);
                 await session.Save();
-            });
+            }, targets: WorkTargets.JavaDownload(brand.Id, major));
             Draw();
         }
 
@@ -1409,7 +1409,8 @@ public sealed partial class MainWindow
                         }
                     }
                     await session.Save();
-                }
+                },
+                targets: WorkTargets.Java
             );
             Draw();
         }
@@ -1425,7 +1426,7 @@ public sealed partial class MainWindow
                     {
                         JavaManager.Register(settings, await JavaManager.Inspect(path, ct));
                         await session.Save();
-                    });
+                    }, targets: WorkTargets.Java);
                     Draw();
                 }),
                 Btn("Scan Java", () => Scan()),
@@ -1457,7 +1458,7 @@ public sealed partial class MainWindow
                             }
                         }
                         await session.Save();
-                    });
+                    }, targets: WorkTargets.Java);
                     Draw();
                 })
             ),
@@ -1604,7 +1605,7 @@ public sealed partial class MainWindow
                         })
                     );
                     await SaveAccount(identity);
-                });
+                }, targets: WorkTargets.Accounts);
                 if (completed)
                     await Navigate("accounts");
                 else
@@ -1674,7 +1675,7 @@ public sealed partial class MainWindow
                                     ? picker.SelectedItem as ExternalProfile : null;
                             }, ct);
                         await SaveAccount(identity);
-                    }))
+                    }, targets: WorkTargets.Accounts))
                         await Navigate("accounts");
                 }
                 finally { password.Text = ""; }

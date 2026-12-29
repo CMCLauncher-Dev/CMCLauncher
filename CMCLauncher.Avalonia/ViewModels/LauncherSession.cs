@@ -35,10 +35,10 @@ namespace CMCLauncher.Avalonia.ViewModels;
 /// <remarks>
 /// 线程模型：所有 UI 状态变更通过 <c>dispatch</c> 回调调度到 UI 线程。
 /// 后台任务（如游戏启动）通过 <c>backgroundWork</c> 字典管理，
-/// 与前台任务（<c>task</c>）互不阻塞。
+/// 按目标判断能否与其他任务并行。
 /// Threading model: all UI state changes are dispatched to the UI thread via the <c>dispatch</c>
 /// callback. Background tasks (e.g. game launch) are managed through the <c>backgroundWork</c>
-/// dictionary and do not block foreground tasks (<c>task</c>).
+/// dictionary. Reservations prevent concurrent access to overlapping targets.
 /// </remarks>
 public sealed class LauncherSession : ObservableState, IDisposable
 {
@@ -164,13 +164,21 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// </summary>
     readonly Dictionary<string, (OperationState Item, CancellationTokenSource Cancellation)> backgroundWork = new();
 
-    /// <summary>当前前台操作（null 表示无前台任务）。</summary>
-    /// <summary>Current foreground operation (null means no foreground task).</summary>
+    readonly WorkReservations reservations = new();
+    // 让进度和日志回调跟随发起任务的异步上下文，切换页面或实例后仍能找到原任务。
+    // Carry task identity across awaits so callbacks still update the originating task after navigation.
+    readonly AsyncLocal<OperationState?> currentWork = new();
+    internal OperationState? CurrentWork => currentWork.Value;
+
+    /// <summary>当前前台操作。Current foreground operation, if any.</summary>
     public OperationState? Active { get; private set; }
 
     /// <summary>是否有前台任务正在运行（UI 应禁用大部分操作）。</summary>
     /// <summary>Whether a foreground task is running (the UI should disable most operations).</summary>
     public bool Busy => task != null;
+
+    internal IDisposable Reserve(WorkTargets? targets) =>
+        reservations.Acquire(targets, Ui("A task is already running."));
 
     /// <summary>是否有游戏正在运行。</summary>
     /// <summary>Whether any game is currently running.</summary>
@@ -180,9 +188,11 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// <summary>Generates the unique key for a game launch task (based on the instance ID).</summary>
     static string LaunchKey(Instance instance) => "game-launch:" + instance.Id;
 
-    /// <summary>是否正在启动游戏（防止重复启动）。</summary>
-    /// <summary>Whether a game is currently launching (prevents duplicate launches).</summary>
-    public bool Launching { get; private set; }
+    readonly AsyncGate launchAuthentication = new();
+    // 按实例跟踪排队和启动中的任务。一个实例完成时只移除自己的标识。
+    // Track queued and starting launches by instance. Each launch removes only its own key on completion.
+    readonly HashSet<string> starting = new();
+    public bool Launching => starting.Count != 0;
 
     /// <summary>获取指定实例的游戏启动操作状态（用于 UI 显示启动进度），无则返回 null。</summary>
     /// <summary>Gets the game launch operation state for the given instance (for UI to display launch progress); returns null if none.</summary>
@@ -191,20 +201,14 @@ public sealed class LauncherSession : ObservableState, IDisposable
 
     /// <summary>
     /// 当前选中的游戏实例。
-    /// 设置时同步到持久化配置；游戏启动期间禁止切换（防止文件冲突）。
-    /// The currently selected game instance.
-    /// Setting it syncs to the persistent configuration; switching is prohibited while a game is
-    /// launching (to prevent file conflicts).
+    /// 启动任务持有自己的实例引用，切换选择不影响已提交的任务。
+    /// Each launch retains its own instance when selection changes.
     /// </summary>
     public Instance? Selected
     {
         get => selected;
         set
         {
-            // 游戏启动期间锁定实例选择，防止修改正在使用的文件
-            // Lock instance selection while a game is launching to prevent modifying files in use.
-            if (Launching)
-                return;
             Set(ref selected, value);
             Store.Config.SelectedInstanceId = value?.Id;
         }
@@ -331,19 +335,22 @@ public sealed class LauncherSession : ObservableState, IDisposable
         // 订阅下载进度 → 更新 UI 进度条（调度到 UI 线程）
         // Subscribes to download progress → updates the UI progress bar (dispatched to the UI thread).
         Core.DownloadProgress += value =>
+        {
+            var current = CurrentWork;
             dispatch(() =>
             {
-                if (Active != null)
-                {
-                    Active.Progress = value;
+                if (current is not { IsRunning: true })
+                    return;
+                current.Progress = value;
+                if (current == Active)
                     Progress = value;
-                }
             });
+        };
         // 订阅下载字节数 → 累加到当前操作的已接收量
         // Subscribes to downloaded byte count → accumulates into the current operation's received total.
         Core.DownloadBytes += value =>
         {
-            var current = Active;
+            var current = CurrentWork;
             if (current != null)
                 dispatch(() => current.AddReceived(value));
         };
@@ -373,7 +380,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// </summary>
     public void ConfigureNetwork()
     {
-        if (Busy)
+        if (Busy || reservations.Any)
             throw new InvalidOperationException(Ui("A task is already running."));
         // 通知核心引擎更新其内部的网络配置
         // Notifies the core engine to update its internal network configuration.
@@ -410,13 +417,20 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// </summary>
     /// <param name="value">状态文本的本地化 key。</param>
     /// <param name="value">Localization key for the status text.</param>
-    void Stage(string value) =>
+    void Stage(string value)
+    {
+        var current = CurrentWork;
         dispatch(() =>
         {
-            Status = Ui(value);
-            if (Active != null)
-                Active.Stage = Status;
+            if (current is { IsRunning: false })
+                return;
+            var message = Ui(value);
+            if (current != null)
+                current.Stage = message;
+            if (current == Active)
+                Status = message;
         });
+    }
 
     /// <summary>
     /// 记录一条日志（同时写入日志文件和 UI 日志面板）。
@@ -468,13 +482,11 @@ public sealed class LauncherSession : ObservableState, IDisposable
 
     /// <summary>
     /// 执行一个命名任务（前台或后台）。
-    /// 前台任务（backgroundKey 为 null）会阻塞 UI（Busy=true），
-    /// 后台任务（backgroundKey 非 null）不阻塞 UI，可与其他后台任务并行。
+    /// 指定目标时，互不冲突的任务可在后台并行。未指定目标和后台标识时独占执行。
     /// 任务状态（运行中/成功/失败/已取消）会反映到操作历史列表和 Toast 通知。
     /// Executes a named task (foreground or background).
-    /// Foreground tasks (backgroundKey is null) block the UI (Busy=true);
-    /// background tasks (backgroundKey is non-null) do not block the UI and can run in parallel
-    /// with other background tasks.
+    /// Targeted tasks can overlap when independent. Without targets or a background key,
+    /// maintenance work runs exclusively.
     /// Task state (running/success/failed/cancelled) is reflected in the operation history list
     /// and toast notifications.
     /// </summary>
@@ -484,6 +496,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
     /// <param name="operation">The async operation to execute; receives a cancellation token.</param>
     /// <param name="showSuccessToast">成功时是否显示 Toast 通知。</param>
     /// <param name="showSuccessToast">Whether to show a toast notification on success.</param>
+    /// <param name="targets">需要保护的目录、文件或服务。Paths or services reserved for this operation.</param>
     /// <param name="backgroundKey">
     /// 后台任务标识（非 null 时作为后台任务运行，不阻塞 UI）。
     /// 同一 key 的后台任务不能重复启动。
@@ -498,11 +511,17 @@ public sealed class LauncherSession : ObservableState, IDisposable
         string name,
         Func<CancellationToken, Task> operation,
         bool showSuccessToast = true,
-        string? backgroundKey = null
+        string? backgroundKey = null,
+        WorkTargets? targets = null
     )
     {
         // 前台任务：已有前台任务则拒绝；后台任务：同 key 已存在则拒绝
         // Foreground: reject if a foreground task already exists; Background: reject if the same key already exists.
+        using var reservation = targets != null || backgroundKey == null
+            ? Reserve(targets)
+            : null;
+        if (targets != null)
+            backgroundKey ??= Guid.NewGuid().ToString("N");
         if (backgroundKey == null ? Busy : backgroundWork.ContainsKey(backgroundKey))
             throw new InvalidOperationException(Ui("A task is already running."));
         using var cancellation = new CancellationTokenSource();
@@ -539,6 +558,16 @@ public sealed class LauncherSession : ObservableState, IDisposable
         {
             // 执行实际操作
             // Executes the actual operation.
+            // 先登记任务，使排队期间也能单独取消。取得名额后再次检查取消状态，防止误启动。
+            // Register the job before waiting so it can be cancelled in the queue. Recheck cancellation after admission.
+            var admission = targets == null ? null : reservations.EnterAsync(cancellation.Token);
+            var initialStage = item.Stage;
+            if (admission is { IsCompleted: false })
+                item.Stage = Ui("Queued");
+            using var slot = admission == null ? null : await admission;
+            cancellation.Token.ThrowIfCancellationRequested();
+            item.Stage = initialStage;
+            currentWork.Value = item;
             await operation(cancellation.Token);
             // 成功：更新状态为"成功"，进度 100%
             // Success: updates state to "Success", progress to 100%.
@@ -594,7 +623,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
 
     /// <summary>取消当前前台任务。</summary>
     /// <summary>Cancels the current foreground task.</summary>
-    public void Cancel() => task?.Cancel();
+    public void Cancel() => (CurrentWork is { } item ? CancellationFor(item) : task)?.Cancel();
 
     /// <summary>指定操作是否可取消（存在且尚未请求取消）。</summary>
     /// <summary>Whether the given operation is cancellable (exists and cancellation has not yet been requested).</summary>
@@ -667,16 +696,13 @@ public sealed class LauncherSession : ObservableState, IDisposable
 
     /// <summary>
     /// 启动一个游戏实例（作为后台任务运行，不阻塞 UI）。
-    /// 启动期间 Launching 为 true，防止重复启动和实例切换。
-    /// 启动完成后 Launching 恢复为 false，游戏进程在后台继续运行。
-    /// Launches a game instance (runs as a background task, does not block the UI).
-    /// Launching is true during the launch phase to prevent duplicate launches and instance switching.
-    /// After the launch completes, Launching reverts to false and the game process continues running in the background.
+    /// 不同游戏目录可同时启动。只要有实例处于启动阶段，Launching 就为 true。
+    /// Launches in distinct game directories may overlap. Launching tracks the entire set.
     /// </summary>
     /// <param name="instance">要启动的游戏实例。</param>
     /// <param name="instance">The game instance to launch.</param>
-    /// <exception cref="IOException">模组包更新中、未选择账号或正在启动其他游戏时抛出。</exception>
-    /// <exception cref="IOException">Thrown when a modpack update is in progress, no account is selected, or another game is launching.</exception>
+    /// <exception cref="IOException">模组包更新中、未选择账号或正在启动同一实例时抛出。</exception>
+    /// <exception cref="IOException">Thrown when a modpack update is in progress, no account is selected, or the same instance is launching.</exception>
     public async Task LaunchInstance(Instance instance)
     {
         // 模组包更新期间禁止启动（防止文件冲突）
@@ -688,10 +714,9 @@ public sealed class LauncherSession : ObservableState, IDisposable
         var identity = Account ?? throw new IOException(Ui("Select an instance and account."));
         // 防止重复启动
         // Prevents duplicate launches.
-        if (Launching)
-            throw new IOException(Ui("Wait for the current game to finish starting."));
         string key = LaunchKey(instance);
-        Launching = true;
+        if (!starting.Add(key))
+            throw new IOException(Ui("Wait for the current game to finish starting."));
         Changed(nameof(Launching));
         try
         {
@@ -714,13 +739,13 @@ public sealed class LauncherSession : ObservableState, IDisposable
                     Changed(nameof(Launching));
                 });
                 return LaunchInstanceCore(instance, identity, progress, ct);
-            }, backgroundKey: key);
+            }, backgroundKey: key, targets: WorkTargets.Launch(Store.GameDirectory(instance)));
         }
         finally
         {
             // 无论成功失败，启动阶段结束后都解锁
             // Unlocks regardless of success or failure once the launch phase ends.
-            Launching = false;
+            starting.Remove(key);
             Changed(nameof(Launching));
         }
     }
@@ -756,14 +781,12 @@ public sealed class LauncherSession : ObservableState, IDisposable
         updatingModpack = true;
         try
         {
-            // 作为前台任务运行（阻塞 UI，防止用户操作冲突）
-            // Runs as a foreground task (blocks the UI to prevent user operation conflicts).
             var succeeded = await Run("Incremental modpack update", async ct =>
             {
                 // 在后台线程执行更新（避免阻塞 UI 线程）
                 // Executes the update on a background thread (avoids blocking the UI thread).
                 result = await Task.Run(() => Modrinth.UpdatePack(instance, path, ct), ct);
-            }, showSuccessToast: false);
+            }, showSuccessToast: false, targets: WorkTargets.Runtime(Store.GameDirectory(instance)));
             // 成功时显示详细的更新统计（新增/替换/移除/未变）
             // On success, displays detailed update statistics (added/replaced/removed/unchanged).
             if (succeeded && result != null)
@@ -793,51 +816,58 @@ public sealed class LauncherSession : ObservableState, IDisposable
     async Task LaunchInstanceCore(Instance instance, Account identity,
         IProgress<(double Value, string Stage)> progress, CancellationToken ct)
     {
-        // 从配置中查找最新的账号信息（可能已被其他操作更新）
-        // Looks up the latest account info from configuration (may have been updated by other operations).
-        identity = Store.Config.Accounts.FirstOrDefault(account => account.Key == identity.Key)
-            ?? throw new IOException(Ui("Select an instance and account."));
-        // 验证账号是否允许使用（如 Microsoft 账号数量限制）
-        // Validates whether the account is allowed (e.g. Microsoft account count limits).
-        progress.Report((0, "Verifying account…"));
-        MicrosoftAuth.EnsureAccountAllowed(Store.Config.Accounts, identity);
-        var auth = new MicrosoftAuth(Core);
-        // 根据账号类型刷新访问令牌
-        // Refreshes the access token based on the account type.
-        if (identity.Type == "microsoft")
+        System.Text.Json.Nodes.JsonNode credentials;
+        // 串行刷新账号并读取最新凭据，随后释放锁，让不同实例并行准备文件和启动游戏。
+        // Serialize account refresh and credential reads, then release the gate before file preparation and launch.
+        using (await launchAuthentication.EnterAsync(ct))
         {
-            // Microsoft 账号：通过 OAuth 刷新令牌
-            // Microsoft account: refreshes the token via OAuth.
-            var refreshed = await auth.Refresh(identity, MicrosoftAuth.ConfiguredClientId, ct);
-            // 更新配置中的账号为刷新后的版本
-            // Updates the account in configuration to the refreshed version.
-            Store.Config.Accounts[Store.Config.Accounts.IndexOf(identity)] = refreshed;
-            // 若刷新的是当前选中的账号，同步更新 UI 选中状态
-            // If the refreshed account is the currently selected one, syncs the UI selection.
-            if (Account?.Key == identity.Key)
-                Account = refreshed;
-            identity = refreshed;
+            // 从配置中查找最新的账号信息（可能已被其他操作更新）
+            // Looks up the latest account info from configuration (may have been updated by other operations).
+            identity = Store.Config.Accounts.FirstOrDefault(account => account.Key == identity.Key)
+                ?? throw new IOException(Ui("Select an instance and account."));
+            // 验证账号是否允许使用（如 Microsoft 账号数量限制）
+            // Validates whether the account is allowed (e.g. Microsoft account count limits).
+            progress.Report((0, "Verifying account…"));
+            MicrosoftAuth.EnsureAccountAllowed(Store.Config.Accounts, identity);
+            var auth = new MicrosoftAuth(Core);
+            // 根据账号类型刷新访问令牌
+            // Refreshes the access token based on the account type.
+            if (identity.Type == "microsoft")
+            {
+                // Microsoft 账号：通过 OAuth 刷新令牌
+                // Microsoft account: refreshes the token via OAuth.
+                var refreshed = await auth.Refresh(identity, MicrosoftAuth.ConfiguredClientId, ct);
+                // 更新配置中的账号为刷新后的版本
+                // Updates the account in configuration to the refreshed version.
+                Store.Config.Accounts[Store.Config.Accounts.IndexOf(identity)] = refreshed;
+                // 若刷新的是当前选中的账号，同步更新 UI 选中状态
+                // If the refreshed account is the currently selected one, syncs the UI selection.
+                if (Account?.Key == identity.Key)
+                    Account = refreshed;
+                identity = refreshed;
+            }
+            else if (identity.Type == "yggdrasil")
+            {
+                // Yggdrasil 账号（第三方服务器）：通过外部认证服务刷新
+                // Yggdrasil account (third-party server): refreshes via the external auth service.
+                using var external = new ExternalAuth(Store.Config.Settings);
+                var refreshed = await external.Refresh(Store.Config.Accounts, identity, ct);
+                Store.Config.Accounts[Store.Config.Accounts.IndexOf(identity)] = refreshed;
+                if (Account?.Key == identity.Key)
+                    Account = refreshed;
+                identity = refreshed;
+            }
+            // 保存刷新后的账号令牌到磁盘
+            // Saves the refreshed account token to disk.
+            await Save();
+            credentials = CredentialVault.Read(identity);
         }
-        else if (identity.Type == "yggdrasil")
-        {
-            // Yggdrasil 账号（第三方服务器）：通过外部认证服务刷新
-            // Yggdrasil account (third-party server): refreshes via the external auth service.
-            using var external = new ExternalAuth(Store.Config.Settings);
-            var refreshed = await external.Refresh(Store.Config.Accounts, identity, ct);
-            Store.Config.Accounts[Store.Config.Accounts.IndexOf(identity)] = refreshed;
-            if (Account?.Key == identity.Key)
-                Account = refreshed;
-            identity = refreshed;
-        }
-        // 保存刷新后的账号令牌到磁盘
-        // Saves the refreshed account token to disk.
-        await Save();
         // 记录启动时间（用于崩溃报告）
         // Records the launch time (used for crash reports).
         var launchStarted = DateTimeOffset.UtcNow;
         // 启动游戏进程（核心引擎负责下载缺失文件、构建启动命令、启动 JVM）
         // Launches the game process (the core engine handles downloading missing files, building the launch command, and starting the JVM).
-        var launched = await Core.Launch(instance, identity, CredentialVault.Read(identity), ct, progress, Locales);
+        var launched = await Core.Launch(instance, identity, credentials, ct, progress, Locales);
         // 将游戏进程加入运行列表
         // Adds the game process to the running list.
         var running = RunningGames.Add(instance, Store.GameDirectory(instance), launched);
@@ -940,7 +970,7 @@ public sealed class LauncherSession : ObservableState, IDisposable
                     GameCrashed?.Invoke(crashNotice);
                 // 所有游戏都退出时触发 GameExited 事件
                 // Fires the GameExited event when all games have exited.
-                if (!GameRunning)
+                if (!GameRunning && !Launching)
                     GameExited?.Invoke();
             });
         });
@@ -949,7 +979,8 @@ public sealed class LauncherSession : ObservableState, IDisposable
         Changed(nameof(GameRunning));
         // 触发游戏启动完成事件
         // Fires the game launch completed event.
-        GameStarted?.Invoke();
+        if (starting.Count == 1)
+            GameStarted?.Invoke();
         // 保存实例的最后游玩时间
         // Saves the instance's last played time.
         await Save();

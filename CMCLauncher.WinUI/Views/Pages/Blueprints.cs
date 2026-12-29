@@ -329,6 +329,7 @@ public sealed partial class MainWindow
                         var target = await picker.PickSaveFileAsync();
                         if (target == null)
                             throw new OperationCanceledException();
+                        using var outputLease = reservations.Acquire(WorkTargets.Files(target.Path), Ui("A task is already running."));
                         await using var input = File.OpenRead(file);
                         await using var output = new FileStream(
                             target.Path,
@@ -338,7 +339,8 @@ public sealed partial class MainWindow
                         await input.CopyToAsync(output, ct);
                     }
                 },
-                install ? "Install blueprint" : "Download blueprint"
+                install ? "Install blueprint" : "Download blueprint",
+                targets: destination == null ? WorkTargets.Download(entry.Id) : WorkTargets.Files(store.GameDirectory(instance!), destination)
             );
         }
         finally

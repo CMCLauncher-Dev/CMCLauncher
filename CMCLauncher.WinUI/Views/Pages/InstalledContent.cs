@@ -550,7 +550,7 @@ public sealed partial class MainWindow
                     if (failures.Count > 0)
                         throw new IOException(string.Join(Environment.NewLine, failures));
                     return Task.CompletedTask;
-                }, name);
+                }, name, targets: WorkTargets.Files(gameDir));
                 if (toggleOne && version == renderVersion)
                     refreshed = RefreshToggledMod(chosen.Single());
             }
@@ -795,7 +795,7 @@ public sealed partial class MainWindow
                                         item.File
                                     );
                                     return Task.CompletedTask;
-                                });
+                                }, targets: WorkTargets.Files(gameDir));
                                 Render();
                             }
                         )
@@ -830,7 +830,7 @@ public sealed partial class MainWindow
                                 {
                                     RecyclePath(path);
                                     return Task.CompletedTask;
-                                });
+                                }, targets: WorkTargets.Files(gameDir));
                                 Render();
                             }
                         )
@@ -918,7 +918,8 @@ public sealed partial class MainWindow
                                         );
                                         completed = true;
                                     },
-                                    name: "Mod translation"
+                                    name: "Mod translation",
+                                    targets: WorkTargets.Files(gameDir)
                                 );
                                 if (completed)
                                     await ConfirmPop(anchor, Ui("Translate"),

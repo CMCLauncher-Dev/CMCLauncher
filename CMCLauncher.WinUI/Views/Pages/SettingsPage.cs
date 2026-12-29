@@ -620,7 +620,7 @@ public sealed class SettingsPage : CMCPage
             var candidate = ProxySnapshot();
             try
             {
-                if (Window.activeWork != null)
+                if (Window.activeWork != null || Window.backgroundWork.Count != 0)
                     throw new InvalidOperationException(
                         Ui("Finish active tasks before changing proxy settings.")
                     );

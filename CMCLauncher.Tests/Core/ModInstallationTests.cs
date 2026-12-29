@@ -78,7 +78,8 @@ internal static class ModInstallationTests
         using var core = new LauncherCore(store, new Handler(request =>
         {
             var uri = request.RequestUri!;
-            requests.Add(uri.AbsolutePath);
+            lock (requests)
+                requests.Add(uri.AbsolutePath);
             var id = uri.Segments[^1];
             if (uri.AbsolutePath == "/v2/project/library/version")
                 return new StringContent(new JsonArray(versions["library2"].DeepClone()).ToJsonString());
@@ -127,6 +128,44 @@ internal static class ModInstallationTests
                     "a failed update leaves the working mod in place and does not recycle it");
             }
 
+            // 让三个主项目请求互相等待，确保各任务都在首次提交前读到同一份旧清单。
+            // Make every root request wait for the others. All three installs must
+            // have read the same old index before any of them can commit.
+            var projects = new[] { "alpha", "beta", "gamma" };
+            AddVersion("shared", "shared1", "1.0.0", "shared.jar");
+            foreach (var id in projects)
+                AddVersion(id, id + "1", "1.0.0", id + ".jar", "shared", "shared1");
+            using var parallelCore = new LauncherCore(store, new ParallelHandler(versions, jars, projects.Length));
+            var parallel = new ModrinthService(parallelCore, store);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await Task.WhenAll(projects.Select(id =>
+                parallel.InstallMod(instance, id, timeout.Token, selectedVersionId: id + "1")));
+            var index = await ModrinthService.ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct);
+            check(projects.Append("shared").Append("plain").All(id =>
+                index.Count(row => row.S("project") == id) == 1 && File.Exists(Path.Combine(mods, id + ".jar"))),
+                "Three simultaneous installs preserve existing records and commit their shared dependency once");
+
+            AddVersion("left", "left1", "1.0.0", "collision.jar");
+            AddVersion("right", "right1", "1.0.0", "collision.jar");
+            using var conflictCore = new LauncherCore(store, new ParallelHandler(versions, jars, 2));
+            var conflict = new ModrinthService(conflictCore, store);
+            async Task<string?> Race(string project)
+            {
+                try
+                {
+                    await conflict.InstallMod(instance, project, timeout.Token, selectedVersionId: project + "1");
+                    return project;
+                }
+                catch (IOException) { return null; }
+            }
+            var winners = await Task.WhenAll(Race("left"), Race("right"));
+            var winner = winners.Single(id => id != null);
+            var afterRace = await ModrinthService.ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct);
+            check(afterRace.Count == index.Count + 1
+                && afterRace.Single(row => row.S("file") == "collision.jar").S("project") == winner
+                && File.ReadAllBytes(Path.Combine(mods, "collision.jar")).SequenceEqual(jars[winner + "1"]),
+                "Concurrent projects with the same filename retain one intact JAR and its matching record");
+
             var current = Path.Combine(mods, "required-new.jar");
             var occupied = Path.Combine(mods, "plain.jar");
             var staged = Path.Combine(root, "staged.jar");
@@ -147,6 +186,30 @@ internal static class ModInstallationTests
         finally
         {
             LauncherPlatform.Current = previous;
+        }
+    }
+
+    sealed class ParallelHandler(Dictionary<string, JsonObject> versions, Dictionary<string, byte[]> jars,
+        int count) : HttpMessageHandler
+    {
+        readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int remaining = count;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            var id = uri.Segments[^1];
+            if (uri.Host == "api.modrinth.com" && id != "shared1")
+            {
+                if (Interlocked.Decrement(ref remaining) == 0)
+                    ready.TrySetResult();
+                await ready.Task.WaitAsync(ct);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = uri.Host == "api.modrinth.com"
+                    ? new StringContent(versions[id].ToJsonString()) : new ByteArrayContent(jars[id])
+            };
         }
     }
 

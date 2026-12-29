@@ -342,7 +342,17 @@ public sealed partial class MainWindow
                 string actual;
                 do
                 {
-                    actual = new Store(session.Store.Root).Config.Settings.InstanceView;
+                    // 构造 Store 可能迁移并重写配置。测试只读快照，避免覆盖正在等待的保存结果。
+                    // Loading a Store also migrates and rewrites settings. Poll a read-only
+                    // snapshot so verification cannot overwrite the save it is waiting for.
+                    await using (var snapshot = new FileStream(
+                        Path.Combine(session.Store.Root, "settings.json"), FileMode.Open,
+                        FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, useAsync: true))
+                    {
+                        var config = await System.Text.Json.JsonSerializer.DeserializeAsync<Configuration>(
+                            snapshot, Store.JsonOptions);
+                        actual = config!.Settings.InstanceView;
+                    }
                     if (actual == expected)
                         return;
                     await Task.Delay(25);

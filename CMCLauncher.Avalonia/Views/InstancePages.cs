@@ -122,7 +122,7 @@ public sealed partial class MainWindow
                     var flyout = new Flyout();
                     var more = HomeTool("⋯", "More", () => Task.CompletedTask);
                     Task LaunchItem() =>
-                        session.Busy || session.Launching
+                        session.Busy || session.LaunchOperation(item) != null
                             ? Task.CompletedTask
                             : session.LaunchInstance(item);
                     var launch = HomeTool("▶", "Launch game", LaunchItem);
@@ -142,8 +142,6 @@ public sealed partial class MainWindow
                             async () =>
                             {
                                 flyout.Hide();
-                                if (session.Launching)
-                                    return;
                                 session.Selected = item;
                                 await session.Save();
                                 await InstanceSettings();
@@ -241,8 +239,6 @@ public sealed partial class MainWindow
                     ToolTip.SetTip(border, session.Store.GameDirectory(item));
                     async Task Choose()
                     {
-                        if (session.Launching)
-                            return;
                         session.Selected = item;
                         await session.Save();
                         await Navigate("home");
@@ -521,13 +517,19 @@ public sealed partial class MainWindow
             {
                 var instance = await session.Modrinth.InstallPack(path, ct, ResolvePackName);
                 await session.AddInstance(instance);
-            }
+            },
+            targets: WorkTargets.Install(Path.GetFullPath(path))
         );
         await Navigate("instances");
     }
 
+    // 整合包命名和资源包确认共用一个对话框名额，避免多个安装任务同时弹窗。
+    // Serialize modpack naming and resource pack confirmations so concurrent installs cannot stack prompts.
+    readonly AsyncGate installPrompts = new();
+
     async Task ResolvePackName(Instance instance, CancellationToken ct)
     {
+        using var prompt = await installPrompts.EnterAsync(ct);
         var input = Input(instance.Name);
         if (!await Dialog("Choose a new name for this modpack", Field("Name", input), true))
             throw new OperationCanceledException(ct);
@@ -756,6 +758,7 @@ public sealed partial class MainWindow
         if (!await Dialog("Delete version?", info, true, danger: true))
             return;
         session.EnsureFilesIdle();
+        using var reservation = session.Reserve(null);
         if (!session.Store.Config.Instances.Contains(instance))
             return;
         if (!session.Store.TryConfirmVersionDeletion(instance, inspection, out var folder))
@@ -841,7 +844,8 @@ public sealed partial class MainWindow
                     async () =>
                     {
                         session.EnsureFilesIdle();
-                        await manager.Select(record.Path);
+                        using (session.Reserve(null))
+                            await manager.Select(record.Path);
                         await RefreshMinecraftDirectoryDrawer();
                     }
                 ),
@@ -886,7 +890,8 @@ public sealed partial class MainWindow
                     if (!await Dialog("Remove directory", Stack(T(record.Path), trash), true, danger: true, confirmLabel: "Remove"))
                         return;
                     session.EnsureFilesIdle();
-                    await manager.Remove(record, trash.IsChecked == true);
+                    using (session.Reserve(null))
+                        await manager.Remove(record, trash.IsChecked == true);
                     await RefreshMinecraftDirectoryDrawer();
                 }));
             buttons.Children[0].IsEnabled = !current && Directory.Exists(record.Path);

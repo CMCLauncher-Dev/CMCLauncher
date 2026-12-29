@@ -80,6 +80,7 @@ public static class DesktopUpdateInstaller
             1024L * 1024 * 1024,
             ct
         );
+        await new BackgroundWork(ct);
         var files = Files(stage);
         if (!files.Contains(ExecutableName) || !files.Contains("CMCLauncher.Avalonia.dll"))
             throw new IOException("The update package is missing desktop runtime files.");

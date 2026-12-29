@@ -304,6 +304,17 @@ public sealed class Store
             ? Library
             : Path.GetFullPath(Config.Settings.MinecraftRoot);
 
+    // 切换默认安装位置前固定已有实例的路径，避免正在执行的任务中途改变目标。
+    // Preserve the paths used by running tasks when changing the default for future installs.
+    internal Instance[] PinCurrentStorage()
+    {
+        var root = MinecraftRoot;
+        var pending = Config.Instances.Where(i => i.ImportRoot == null && i.StorageRoot == null).ToArray();
+        foreach (var instance in pending)
+            instance.StorageRoot = root;
+        return pending;
+    }
+
     public string StorageDirectory(Instance instance) =>
         instance.ImportRoot ?? instance.StorageRoot ?? MinecraftRoot;
 
@@ -790,6 +801,34 @@ public sealed class Store
         return new(target, VersionDeletionBlockReason.None, []);
     }
 
+    // 安装可能来自界面线程或后台线程。用同一把锁保护目录预留、扫描查询和释放。
+    // Installs can originate on either thread. Synchronize directory reservations, discovery checks and releases.
+    readonly WorkReservations pendingInstalls = new();
+    internal readonly AsyncGate LoaderInstaller = new();
+
+    internal bool Installing(string path)
+    {
+        lock (pendingInstalls)
+            return pendingInstalls.Conflicts(WorkTargets.Files(path));
+    }
+
+    internal IDisposable ReserveInstall(Instance instance)
+    {
+        var path = SafePath(StorageDirectory(instance), "versions/" + instance.Name.Trim());
+        lock (pendingInstalls)
+            return new InstallLease(pendingInstalls,
+                pendingInstalls.Acquire(WorkTargets.Files(path), "An installation is already using " + path));
+    }
+
+    sealed class InstallLease(WorkReservations owner, IDisposable inner) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (owner)
+                inner.Dispose();
+        }
+    }
+
     public void PrepareIsolatedInstance(Instance instance)
     {
         if (instance.Directory != null || instance.ImportRoot != null)
@@ -839,6 +878,7 @@ public sealed class Store
     // 临时文件放在目标旁边，写完再替换，避免留下半份 JSON。
     public static async Task AtomicJson(string file, JsonNode value)
     {
+        await new BackgroundWork();
         System.IO.Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var temp = file + "." + Guid.NewGuid() + ".tmp";
         try

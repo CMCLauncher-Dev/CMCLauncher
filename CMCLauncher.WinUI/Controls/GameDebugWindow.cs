@@ -106,12 +106,7 @@ public sealed class GameDebugWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "assets", "cmc-logo.ico"));
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
 
-        RuntimeLog.Written += OnRuntimeLog;
-        Closed += (_, _) =>
-        {
-            closed = true;
-            RuntimeLog.Written -= OnRuntimeLog;
-        };
+        Closed += (_, _) => closed = true;
     }
 
     static Windows.UI.Color FromHex(string hex) =>
@@ -121,6 +116,8 @@ public sealed class GameDebugWindow : Window
             Convert.ToByte(hex[3..5], 16),
             Convert.ToByte(hex[5..7], 16)
         );
+
+    internal void GameOutput(string line) => OnRuntimeLog(RuntimeLog.Redact(line));
 
     void OnRuntimeLog(string line)
     {
@@ -134,7 +131,7 @@ public sealed class GameDebugWindow : Window
 
     void Append(string line)
     {
-        if (logView == null)
+        if (closed || logView == null)
             return;
         var next = logView.Text + Environment.NewLine + line;
         if (next.Length > 200_000)

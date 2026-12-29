@@ -791,7 +791,10 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
                     requirements.ToArray(), confirmResourcePack, ct);
             }
             else
+            {
+                await new BackgroundWork(ct);
                 ContentManager.Import(game, type, world, [target]);
+            }
         }
         finally
         {
@@ -824,8 +827,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
             throw new InvalidOperationException(reason);
         var game = store.GameDirectory(instance);
         var modRoot = ContentManager.Folder(game, "mod");
-        var records = await ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct);
-        var installed = ModFileTransaction.ReadInstalled(game);
+        await new BackgroundWork(ct);
+        var (records, installed) = await ModFileTransaction.Snapshot(game, ct);
         ModFileTransaction.Installed[] Tracked(string id) => installed.Where(mod =>
             records.Items().Any(record => record.S("project") == id && mod.MatchesRecord(record))
         ).ToArray();
@@ -938,12 +941,9 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
                 : await ExactVersion(project, selectedVersionId, ct);
             await Visit(version, pinned: selectedVersionId != null, root: true);
 
-            var replaced = pending.Values.SelectMany(item => item.Replaced).Distinct().ToArray();
-            var updated = new JsonArray(records.Items()
-                .Where(record => !pending.ContainsKey(record.S("project")) && !replaced.Any(mod => mod.MatchesRecord(record)))
-                .Select(record => record.DeepClone()).ToArray());
+            var changes = new List<ModFileTransaction.Change>();
             foreach (var (id, item) in pending)
-                updated.Add(new JsonObject
+                changes.Add(new(item.Source, item.Target, item.Ids, item.Replaced, new JsonObject
                 {
                     ["project"] = id,
                     ["version"] = item.Version.S("id"),
@@ -951,9 +951,8 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
                     ["file"] = Path.GetFileName(item.Target),
                     ["iconUrl"] = id == rootProject ? iconUrl : records.Items()
                         .FirstOrDefault(record => record.S("project") == id).S("iconUrl"),
-                });
-            await ModFileTransaction.Commit(game, pending.Values.Select(item => (item.Source, item.Target)),
-                replaced.Select(mod => mod.Path), updated, ct, retire);
+                }));
+            await ModFileTransaction.CommitInstall(game, rootProject!, changes, records, ct, retire);
             if (iconUrl.StartsWith("https://cdn.modrinth.com/", StringComparison.OrdinalIgnoreCase))
             {
                 try
@@ -1046,6 +1045,7 @@ public sealed partial class ModrinthService(LauncherCore core, Store store)
         if (resolveName != null)
             await resolveName(instance, ct);
         store.EnsureUniqueInstanceName(instance);
+        using var install = store.ReserveInstall(instance);
         store.PrepareIsolatedInstance(instance);
         var stage = Store.SafePath(store.StorageDirectory(instance), "staging/" + instance.Id);
         Directory.CreateDirectory(stage);

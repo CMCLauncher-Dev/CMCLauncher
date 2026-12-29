@@ -301,6 +301,7 @@ public static class LauncherInstanceFormat
     /// </summary>
     public static async Task WriteIsolationMetadata(string version)
     {
+        await new BackgroundWork();
         var pcl = Store.SafePath(version, "PCL/Setup.ini");
         Directory.CreateDirectory(Path.GetDirectoryName(pcl)!);
         if (!File.Exists(pcl))

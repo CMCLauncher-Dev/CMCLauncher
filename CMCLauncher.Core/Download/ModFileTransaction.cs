@@ -59,6 +59,77 @@ internal static class ModFileTransaction
         }
     }
 
+    internal sealed record Change(string Source, string Target, HashSet<string> Ids,
+        Installed[] Replaced, JsonObject Record);
+
+    // 两个下载源共用同一份 Mod 清单。只在读取快照和提交事务时加锁，网络请求可并行。
+    // Both providers share the same on-disk index. Hold the gate only for a snapshot
+    // or a transaction, never while fetching a project or its dependencies.
+    static readonly AsyncGate[] gates = Enumerable.Range(0, 64).Select(_ => new AsyncGate()).ToArray();
+
+    static AsyncGate Gate(string game) => gates[StringComparer.OrdinalIgnoreCase.GetHashCode(
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(game))) & (gates.Length - 1)];
+
+    internal static async Task<(JsonArray Records, Installed[] Installed)> Snapshot(string game, CancellationToken ct)
+    {
+        await new BackgroundWork(ct);
+        using var lease = await Gate(game).EnterAsync(ct);
+        var records = await ModrinthService.ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct);
+        return (records, ReadInstalled(game));
+    }
+
+    internal static async Task CommitInstall(string game, string rootProject, IEnumerable<Change> changes,
+        JsonArray original, CancellationToken ct, Func<string, string, Task> retire)
+    {
+        await new BackgroundWork(ct);
+        using var lease = await Gate(game).EnterAsync(ct);
+        var current = await ModrinthService.ReadModRecords(Path.Combine(game, ".craft-mods-native.json"), ct);
+        var installed = ReadInstalled(game);
+        var pending = new List<Change>();
+        foreach (var change in changes)
+        {
+            ct.ThrowIfCancellationRequested();
+            var id = change.Record.S("project");
+            var tracked = current.Items().Where(row => row.S("project") == id).ToArray();
+            // 其他任务可能已装好同一依赖。仅当版本和 Mod 标识均一致时才复用。
+            // An overlapping install may already have committed this exact dependency.
+            if (id != rootProject && tracked.Any(row => row.S("version") == change.Record.S("version")
+                && installed.Any(mod => mod.MatchesRecord(row) && mod.Ids.SetEquals(change.Ids))))
+                continue;
+            bool SamePath(Installed a, Installed b) => JavaManager.PathComparer.Equals(a.Path, b.Path);
+            bool ConflictingFile(Installed mod) =>
+                !change.Replaced.Any(old => SamePath(mod, old))
+                && (mod.Ids.Overlaps(change.Ids) || JavaManager.PathComparer.Equals(mod.Path, change.Target)
+                    || tracked.Any(mod.MatchesRecord));
+
+            // 下载期间其他任务可能已替换旧文件。提交前对比标识和清单记录，避免覆盖新版本。
+            // Recheck identities and index entries before replacing files that another install may have updated.
+            bool ChangedSinceSnapshot(Installed old)
+            {
+                if (!installed.Any(mod => SamePath(mod, old) && mod.Ids.SetEquals(old.Ids)))
+                    return true;
+                var before = original.Items().Where(old.MatchesRecord).Select(row => row.ToJsonString());
+                var now = current.Items().Where(old.MatchesRecord).Select(row => row.ToJsonString());
+                return !before.SequenceEqual(now);
+            }
+
+            if (installed.Any(ConflictingFile) || change.Replaced.Any(ChangedSinceSnapshot))
+                throw new IOException("Mod installation conflict: " + Path.GetFileName(change.Target));
+            pending.Add(change);
+        }
+        var replaced = pending.SelectMany(change => change.Replaced).Distinct().ToArray();
+        var projects = pending.Select(change => change.Record.S("project")).ToHashSet(StringComparer.Ordinal);
+        // 基于最新清单合并本次变更，保留其他任务在下载期间提交的项目。
+        // Merge into the latest index to preserve projects committed while this download was in progress.
+        var updated = new JsonArray(current.Items()
+            .Where(row => !projects.Contains(row.S("project")) && !replaced.Any(mod => mod.MatchesRecord(row)))
+            .Select(row => row.DeepClone()).ToArray());
+        foreach (var change in pending)
+            updated.Add(change.Record);
+        await Commit(game, pending.Select(change => (change.Source, change.Target)),
+            replaced.Select(mod => mod.Path), updated, ct, retire);
+    }
+
     internal static async Task Commit(
         string game,
         IEnumerable<(string Source, string Target)> files,

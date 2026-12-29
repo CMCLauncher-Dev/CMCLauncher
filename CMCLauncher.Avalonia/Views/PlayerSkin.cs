@@ -261,7 +261,7 @@ public sealed partial class MainWindow
             await SkinImport.Apply(session.Core, refreshed, candidate, slim.IsChecked == true, ct);
             avatarSkins ??= new MinecraftSkins(session.Core, session.Store.Root, message => session.Log("WARN", message));
             await avatarSkins.RememberAppliedSkin(account.Uuid, candidate);
-        }))
+        }, targets: WorkTargets.Accounts))
             await Navigate("home");
     }
 }

@@ -246,6 +246,7 @@
     "With complete migration, only Java may need to download before you can play offline.": "完整迁移后，离线游玩前只可能需要下载 Java。",
     "Automatic sleep could not be prevented on this device.": "无法阻止此设备自动休眠。",
     "Importing received instances…": "正在导入接收到的实例…",
+    "Queued": "排队中",
     "Waiting for the receiving device to finish importing…": "实例数据已发送，正在等待接收端完成导入…",
     "The receiving device did not confirm the import.": "未收到接收端的导入确认，请查看接收端状态。",
     "The receiving device could not import the archive.": "接收端未能导入压缩包。",

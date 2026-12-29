@@ -523,7 +523,8 @@ public sealed partial class MainWindow
                         if (destination == null)
                             session.Cancel();
                         ct.ThrowIfCancellationRequested();
-                        File.Copy(downloaded, destination!, true);
+                        using (session.Reserve(WorkTargets.Files(destination!)))
+                            await Task.Run(() => File.Copy(downloaded, destination!, true), ct);
                     }
                 }
                 finally
@@ -533,7 +534,8 @@ public sealed partial class MainWindow
                     if (Directory.Exists(stage))
                         Directory.Delete(stage, true);
                 }
-            }
+            },
+            targets: target == null ? WorkTargets.Download(file.Id) : WorkTargets.Files(session.Store.GameDirectory(target))
         );
     }
 

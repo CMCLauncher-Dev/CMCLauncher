@@ -255,7 +255,7 @@ public sealed partial class MainWindow
             await SkinImport.Apply(core, refreshed, candidate, slim.IsChecked == true, ct);
             avatarSkins ??= new MinecraftSkins(core, store.Root, message => RuntimeLog.Write("WARN", message));
             await avatarSkins.RememberAppliedSkin(account.Uuid, candidate);
-        }, "Apply skin");
+        }, "Apply skin", targets: WorkTargets.Accounts);
         Render();
         ShowToast(Ui("Skin applied."));
     }

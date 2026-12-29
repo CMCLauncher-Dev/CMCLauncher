@@ -44,6 +44,7 @@ public sealed partial class LauncherCore
             var addDirectory = !config.MinecraftDirectories.Any(record =>
                 string.Equals(Normalize(record.Path), normalizedRoot, StringComparison.OrdinalIgnoreCase)
             );
+            var pinned = selectDefault ? store.PinCurrentStorage() : [];
             if (addDirectory)
                 config.MinecraftDirectories.Add(directory);
             if (selectDefault)
@@ -57,6 +58,8 @@ public sealed partial class LauncherCore
             {
                 if (selectDefault)
                     config.Settings.MinecraftRoot = previousRoot;
+                foreach (var instance in pinned)
+                    instance.StorageRoot = null;
                 if (addDirectory)
                     config.MinecraftDirectories.Remove(directory);
                 foreach (var instance in scan.Instances)

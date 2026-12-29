@@ -1178,6 +1178,7 @@
     "Notes": "メモ",
     "Page {0} of {1}": "{1} ページ中 {0} ページ目",
     "Page {0}": "ページ {0}",
+    "Queued": "待機中",
     "Waiting for the game window…": "ゲームウィンドウを待機中…",
     "Filter": "フィルター",
     "Could not load filter options: ": "フィルターオプションを読み込めません: ",

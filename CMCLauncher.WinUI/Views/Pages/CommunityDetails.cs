@@ -473,6 +473,8 @@ public sealed partial class MainWindow
                                             );
                                     if (project.Type != "modpack" && destination == null)
                                         return;
+                                    if (destination is { } chosen && runningGames.Contains(chosen.Instance, store.GameDirectory(chosen.Instance)))
+                                        throw new IOException(Ui("Close the game before updating mods or restoring worlds."));
                                     await Run(async ct =>
                                     {
                                         if (project.Type == "modpack")
@@ -533,7 +535,9 @@ public sealed partial class MainWindow
                                                     confirmResourcePack: ConfirmResourcePackAsync
                                                 );
                                         }
-                                    }, Ui(project.Type == "modpack" ? "安装整合包" : "安装") + " · " + project.Name);
+                                    }, Ui(project.Type == "modpack" ? "安装整合包" : "安装") + " · " + project.Name, targets: destination is { } place
+                                        ? WorkTargets.Community(store.GameDirectory(place.Instance), project.Source, project.Id)
+                                        : WorkTargets.Install(project.Source + ":" + project.Id));
                                 },
                                 true
                             );

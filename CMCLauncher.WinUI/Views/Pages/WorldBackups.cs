@@ -31,7 +31,7 @@ public sealed partial class MainWindow
                 + Guid.NewGuid().ToString("N")[..6]
                 + ".zip"
         );
-        await Run(ct => WorldArchive.Export(folder, file, ct), "Back up world");
+        await Run(ct => WorldArchive.Export(folder, file, ct), "Back up world", targets: WorkTargets.Files(store.GameDirectory(instance), file));
     }
 
     async Task ShowWorldBackups(Instance instance)
@@ -80,7 +80,8 @@ public sealed partial class MainWindow
                                         Path.GetFileNameWithoutExtension(file),
                                         ct
                                     ),
-                                "Restore world backup"
+                                "Restore world backup",
+                                targets: WorkTargets.Files(store.GameDirectory(instance), file)
                             );
                             status.Text = destination;
                         }

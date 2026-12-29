@@ -156,6 +156,7 @@ public static class GameCrashArchive
     public static async Task Export(string destination, Process process, string gameDirectory,
         string launcherLog, string? summary = null, DateTimeOffset? launchStarted = null)
     {
+        await new BackgroundWork();
         launches.TryGetValue(process, out var launch);
         string Redact(string value) => LogRedactor.Redact(launch is { Token.Length: > 8 }
             ? value.Replace(launch.Token, "[REDACTED]", StringComparison.Ordinal) : value);

@@ -86,7 +86,8 @@ public sealed partial class MainWindow
                     updates.Add(file, update);
             },
             "Checking mod updates",
-            showSuccessToast: false
+            showSuccessToast: false,
+            targets: WorkTargets.Files(gameDir)
         );
         if (failures.Count > 0)
         {
@@ -143,6 +144,6 @@ public sealed partial class MainWindow
             }
             if (failures.Count > 0)
                 throw new IOException(string.Join(Environment.NewLine, failures));
-        }, "Update mod");
+        }, "Update mod", targets: WorkTargets.Files(gameDir));
     }
 }

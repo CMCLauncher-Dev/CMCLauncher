@@ -180,17 +180,19 @@ public sealed partial class MainWindow
                     session.Store.EnsureUniqueInstanceName(instance);
                     if (instance.Loader != "vanilla" && builds.SelectedItem == null)
                         throw new IOException(Ui("Select a loader version."));
+                    var selectedBuild = builds.SelectedItem?.ToString() ?? "";
                     await session.Run(
-                        "Install game",
+                        Ui("Install game") + " · " + instance.Name,
                         async ct =>
                         {
                             await session.Core.InstallNewGame(
                                 instance,
-                                builds.SelectedItem?.ToString() ?? "",
+                                selectedBuild,
                                 ct
                             );
                             await session.AddInstance(instance);
-                        }
+                        },
+                        targets: WorkTargets.Install("game:" + instance.Name.Trim())
                     );
                     await Navigate("instances");
                 },
@@ -963,14 +965,16 @@ public sealed partial class MainWindow
                     if (target == null)
                         session.Cancel();
                     ct.ThrowIfCancellationRequested();
-                    File.Copy(file, target!, true);
+                    using (session.Reserve(WorkTargets.Files(target!)))
+                        await Task.Run(() => File.Copy(file, target!, true), ct);
                 }
                 finally
                 {
                     if (Directory.Exists(stage))
                         Directory.Delete(stage, true);
                 }
-            }
+            },
+            targets: WorkTargets.Download(item.Id + "/" + version.Id)
         );
     }
 
@@ -988,11 +992,10 @@ public sealed partial class MainWindow
 
     async Task InstallResource(SearchResult item, CommunityVersion version)
     {
-        session.EnsureFilesIdle();
         if (item.Type == "modpack")
         {
             await session.Run(
-                "Install modpack",
+                Ui("Install modpack") + " · " + item.Name,
                 async ct =>
                 {
                     var instance =
@@ -1010,7 +1013,8 @@ public sealed partial class MainWindow
                                 ResolvePackName
                             );
                     await session.AddInstance(instance);
-                }
+                },
+                targets: WorkTargets.Install(item.Source + ":" + item.Id)
             );
             return;
         }
@@ -1045,8 +1049,10 @@ public sealed partial class MainWindow
             || target.SelectedItem is not Instance selected
         )
             return;
+        if (session.RunningGames.Contains(selected, session.Store.GameDirectory(selected)))
+            throw new IOException(Ui("Close the game before updating mods or restoring worlds."));
         await session.Run(
-            "Install resource",
+            Ui("Install resource") + " · " + item.Name + " · " + selected.Name,
             async ct =>
             {
                 if (item.Source == "curseforge")
@@ -1076,7 +1082,8 @@ public sealed partial class MainWindow
                         version.Id,
                         confirmResourcePack: ConfirmResourcePackAsync
                     );
-            }
+            },
+            targets: WorkTargets.Community(session.Store.GameDirectory(selected), item.Source, item.Id)
         );
     }
 }

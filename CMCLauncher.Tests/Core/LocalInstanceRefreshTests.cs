@@ -172,6 +172,25 @@ static class LocalInstanceRefreshTests
                 && restoredFolder == null,
             "a referenced directory restored during confirmation cannot be recycled"
         );
+        var original = new Instance { Name = "Original", GameVersion = "1.20.1" };
+        store.Config.Instances.Add(original);
+        var originalPath = store.GameDirectory(original);
+        var nextRoot = Path.Combine(root, "new-default");
+        await WriteVersion(nextRoot, "new-profile", "1.21.1");
+        await core.RegisterLocalInstances(nextRoot, selectDefault: true);
+        await core.RegisterLocalInstances(nextRoot, selectDefault: true);
+        var fromDisk = new Store(settings);
+        check(
+            store.GameDirectory(original) == originalPath
+                && fromDisk.GameDirectory(fromDisk.Config.Instances.Single(i => i.Id == original.Id)) == originalPath
+                && fromDisk.Config.Instances.Count(i => i.ImportRoot == nextRoot) == 1,
+            "changing the default preserves existing paths across repeated scans and reloads"
+        );
+        var next = new Instance { Name = "Next", GameVersion = "1.21.1" };
+        store.Config.Instances.Add(next);
+        await new MinecraftDirectoryManager(store).Select(store.Library);
+        check(next.StorageRoot == nextRoot && store.GameDirectory(original) == originalPath,
+            "selecting a directory preserves the previous custom root");
         Console.WriteLine(
             "PASS silent local instance refresh, idempotent rescans and startup selection checks"
         );

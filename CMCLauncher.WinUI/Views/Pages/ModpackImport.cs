@@ -86,6 +86,8 @@ public sealed partial class MainWindow
         ct.ThrowIfCancellationRequested();
         if (InstallationNameError(instance.Name) == null)
             return;
+        while (dialogOpen)
+            await Task.Delay(100, ct);
         var input = new TextBox
         {
             Header = Ui("Version name"),
@@ -286,7 +288,8 @@ public sealed partial class MainWindow
                     await store.Save();
                 }
             },
-            Ui("Install modpack")
+            Ui("Install modpack"),
+            targets: WorkTargets.Install(string.Join("|", paths.Select(Path.GetFullPath)))
         );
         page = "instances";
         Render();

@@ -88,7 +88,7 @@ public static class ResourcePackDependencies
             if (warning is not null && !await confirm(warning, token))
                 throw new ResourcePackInstallDeclinedException();
         }
-        token.ThrowIfCancellationRequested();
+        await new BackgroundWork(token);
         ContentManager.Import(game, "resourcepack", null, [pack]);
         if (project.Length > 0)
             await Store.AtomicJson(RecordPath(game, pack), JsonSerializer.SerializeToNode(

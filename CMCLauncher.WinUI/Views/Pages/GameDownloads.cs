@@ -478,7 +478,7 @@ public sealed partial class MainWindow
                     store.Config.Instances.Add(instance);
                     SetSelectedInstance(instance);
                     await store.Save();
-                });
+                }, Ui("Install game") + " · " + instance.Name, targets: WorkTargets.Install("game:" + instance.Name.Trim()));
                 page = "instances";
                 Render();
             },

@@ -38,6 +38,7 @@ public sealed partial class MainWindow
     // included, and lets the user force-continue with "Continue anyway".
     private async Task<bool> ConfirmResourcePackAsync(ResourcePackWarning warning, CancellationToken token)
     {
+        using var prompt = await installPrompts.EnterAsync(token);
         token.ThrowIfCancellationRequested();
         // 对话框内容：包名标题 + 缺失依赖列表 + CEM 提示。
         // Dialog content: pack name title + missing dependency list + CEM notice.

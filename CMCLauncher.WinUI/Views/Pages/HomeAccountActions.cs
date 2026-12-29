@@ -19,8 +19,10 @@ public sealed partial class MainWindow
     {
         if (button.Tag is not string tag)
             return true;
-        if (tag is "home-launch" or "home-switch-instance" or "instance-launch")
-            return !AnyGameLaunching;
+        if (tag == "home-launch")
+            return !launching && (selected == null || !startingInstances.Contains(LaunchKey(selected)));
+        if (tag == "instance-launch" && button.DataContext is Instance instance)
+            return !startingInstances.Contains(LaunchKey(instance));
         if (tag.StartsWith("home-add:", StringComparison.Ordinal))
             return !store.Config.Settings.HomeCards.Any(c => c.Id == tag[9..]);
         if (
@@ -114,7 +116,8 @@ public sealed partial class MainWindow
                             }
                             await SaveAccount(refreshed);
                         },
-                        "Refresh account"
+                        "Refresh account",
+                        targets: WorkTargets.Accounts
                     );
                     Render();
                 },

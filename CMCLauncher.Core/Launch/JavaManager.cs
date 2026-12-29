@@ -202,7 +202,7 @@ public static partial class JavaManager
     {
         async IAsyncEnumerable<string> LaunchCandidates()
         {
-            foreach (var registered in store.Config.Settings.JavaInstallations)
+            foreach (var registered in store.Config.Settings.JavaInstallations.ToArray())
                 yield return registered.Path;
             // 已注册的运行时若已匹配则避免重复扫描文件系统。
             // If a registered runtime already matches, avoid re-scanning the
@@ -406,6 +406,7 @@ public static partial class JavaManager
     /// <returns>Java 安装信息。/ The Java installation information.</returns>
     public static async Task<JavaInstallation> Inspect(string path, CancellationToken ct)
     {
+        await new BackgroundWork(ct);
         path = Normalize(path);
         if (IsMacSystemStub(path))
             throw new IOException(
@@ -521,7 +522,7 @@ public static partial class JavaManager
                 Add(Path.Combine(entry.Trim().Trim('"'), JavaExecutable));
         Add(Environment.GetEnvironmentVariable("JAVA_HOME"));
         Add(store.Config.Settings.JavaPath);
-        foreach (var java in store.Config.Settings.JavaInstallations)
+        foreach (var java in store.Config.Settings.JavaInstallations.ToArray())
             Add(java.Path);
         foreach (var path in LauncherPlatform.Current.JavaHomes())
             Add(path);
@@ -667,6 +668,10 @@ public static partial class JavaManager
         string? installParent = null
     ) => Install(core, store, major, ct, stage, brand, installParent, null);
 
+    // 按目标目录选择固定数量的锁之一。同一运行时的存在检查和部署必须连续完成。
+    // Use a bounded set of gates keyed by destination. Keep the existence check and deployment under the same gate.
+    static readonly AsyncGate[] runtimeInstalls = Enumerable.Range(0, 64).Select(_ => new AsyncGate()).ToArray();
+
     static async Task<JavaInstallation> Install(
         LauncherCore core,
         Store store,
@@ -728,6 +733,7 @@ public static partial class JavaManager
             : Path.GetDirectoryName(original)!;
         Directory.CreateDirectory(root);
         var destination = original ?? Path.Combine(root, $"{brand}-{major}-{hash[..12]}");
+        using var runtimeLease = await runtimeInstalls[PathComparer.GetHashCode(destination) & 63].EnterAsync(ct);
         if (original == null && Directory.Exists(destination))
         {
             if (installParent != null)

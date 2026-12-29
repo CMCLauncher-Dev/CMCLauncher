@@ -441,7 +441,9 @@ public sealed partial class MainWindow
                 {
                     ((IInvokeProvider)new ButtonAutomationPeer(startButton!).GetPattern(PatternInterface.Invoke)).Invoke();
                     var loggedOnUi = await statusLogThread.Task.WaitAsync(TimeSpan.FromSeconds(4));
-                    Check(!loggedOnUi && !editorTask.IsCompleted && task != null && TaskDrawer.IsPaneOpen,
+                    Check(!loggedOnUi && !editorTask.IsCompleted && task == null && TaskDrawer.IsPaneOpen
+                        && backgroundWork.Values.Any(entry => entry.Work.Name == Ui("Edit instance"))
+                        && reservations.Conflicts(WorkTargets.Files(store.GameDirectory(editable))),
                         "starting an instance modification keeps slow task logging off the UI thread");
                     TaskDrawer.IsPaneOpen = false;
                     await Task.Yield();
@@ -455,7 +457,8 @@ public sealed partial class MainWindow
                     RuntimeLog.Written -= HoldStatusLog;
                 }
                 await editorTask.WaitAsync(TimeSpan.FromSeconds(12));
-                Check(editable.GameVersion == targetVersion && TaskDrawer.IsPaneOpen && task == null,
+                Check(editable.GameVersion == targetVersion && TaskDrawer.IsPaneOpen && task == null
+                    && !reservations.Any && backgroundWork.Count == 0,
                     "starting an instance modification opens task progress and applies the selected version");
             }
             finally
@@ -3181,6 +3184,12 @@ public sealed partial class MainWindow
         var deleteItem = ((MenuFlyout)moreButton.Flyout).Items.OfType<MenuFlyoutItem>()
             .Single(item => item.Text == Ui("Delete version"));
         Check(deleteItem.IsEnabled, "instance menu enables deletion for the disposable version");
+        Check(!reservations.Any && !dialogOpen && !AnyGameLaunching,
+            "completed operations release the instance before deletion");
+        moreButton.Flyout.ShowAt(moreButton);
+        for (var attempt = 0; attempt < 40 && !deleteItem.IsLoaded; attempt++)
+            await Task.Delay(25);
+        Check(deleteItem.IsLoaded, "version deletion action is attached to the open menu");
         ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(deleteItem).GetPattern(PatternInterface.Invoke)).Invoke();
         for (
             var attempt = 0;

@@ -55,6 +55,12 @@ public sealed partial class MainWindow
             Speed;
     }
 
+    readonly WorkReservations reservations = new();
+    // 让进度和日志回调跟随发起任务的异步上下文，切换页面或实例后仍能找到原任务。
+    // Carry task identity across awaits so callbacks still update the originating task after navigation.
+    readonly AsyncLocal<WorkItem?> currentWork = new();
+    internal WorkItem? CurrentWork => currentWork.Value;
+
     internal WorkItem? activeWork;
     readonly List<WorkItem> recentWork = [];
     readonly DispatcherQueueTimer taskViewTimer;
@@ -135,10 +141,13 @@ public sealed partial class MainWindow
 
     void TaskDrawer_StateChanged(object sender, object args) => SyncTaskDrawerOverlay();
 
+    readonly Dictionary<WorkItem, (TextBlock Stage, ProgressBar Progress, TextBlock Metrics)> backgroundViews = new();
+
     void Tasks()
     {
         TaskDrawerBody.Children.Clear();
         taskCards.Clear();
+        backgroundViews.Clear();
         taskStage = null;
         taskMetrics = null;
         taskElapsed = null;
@@ -199,8 +208,14 @@ public sealed partial class MainWindow
         foreach (var entry in backgroundWork.Values)
         {
             var panel = new StackPanel { Spacing = 8 };
-            panel.Children.Add(Text(entry.Work.Name, 17, true));
-            panel.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 5, MinHeight = 5 });
+            panel.Children.Add(Text(Ui(entry.Work.Name), 17, true));
+            var stage = Text(Ui(entry.Work.Stage), 13);
+            var progress = new ProgressBar { IsIndeterminate = true, Height = 5, MinHeight = 5 };
+            var metrics = Text("", 12);
+            backgroundViews[entry.Work] = (stage, progress, metrics);
+            panel.Children.Add(stage);
+            panel.Children.Add(progress);
+            panel.Children.Add(metrics);
             var cancel = new Button { Content = Ui("Cancel task"), IsEnabled = !entry.Cancellation.IsCancellationRequested };
             cancel.Click += (_, _) =>
             {
@@ -248,17 +263,37 @@ public sealed partial class MainWindow
     {
         UpdateTaskCount((activeWork is { Launch: false } ? 1 : 0) + backgroundWork.Count);
         RefreshLaunchCard();
+        foreach (var entry in backgroundWork.Values)
+        {
+            var item = entry.Work;
+            SampleWork(item, entry.Cancellation.IsCancellationRequested);
+            if (!TaskDrawer.IsPaneOpen || !backgroundViews.TryGetValue(item, out var view))
+                continue;
+            view.Stage.Text = Ui(item.Stage);
+            view.Progress.IsIndeterminate = !item.Progress.HasValue;
+            view.Progress.Value = item.Progress ?? 0;
+            var received = Interlocked.Read(ref item.Bytes);
+            view.Metrics.Text = UiFormat("Elapsed: {0}", FormatDuration(Elapsed(item)))
+                + (received > 0 ? " · " + UiFormat("Speed: {0}/s · Received {1}", ByteSize(item.Speed), ByteSize(received)) : "");
+        }
         if (activeWork is not { } work)
             return;
+        SampleWork(work, task?.IsCancellationRequested == true);
+        RenderWork(work);
+    }
+
+    static void SampleWork(WorkItem work, bool cancelling)
+    {
         var stage = Interlocked.Exchange(ref work.PendingStage, null);
-        if (task?.IsCancellationRequested != true && stage != null
+        if (!cancelling && stage != null
             && stage.Phase == Volatile.Read(ref work.Phase) && work.Stage != stage.Message)
         {
             work.Stage = stage.Message;
-            work.Progress = null;
+            if (!work.Launch)
+                work.Progress = null;
         }
         var pending = Interlocked.Exchange(ref work.PendingDownloadProgress, null);
-        if (pending != null && !AnyGameLaunching && pending.Phase == Volatile.Read(ref work.Phase))
+        if (pending != null && !work.Launch && pending.Phase == Volatile.Read(ref work.Phase))
             work.Progress = pending.Value;
         var bytes = Interlocked.Read(ref work.Bytes);
         var now = work.Clock.Elapsed.TotalSeconds;
@@ -268,6 +303,11 @@ public sealed partial class MainWindow
             work.LastBytes = bytes;
             work.LastSample = now;
         }
+    }
+
+    void RenderWork(WorkItem work)
+    {
+        var bytes = Interlocked.Read(ref work.Bytes);
         if (
             !TaskDrawer.IsPaneOpen
             || taskStage == null
@@ -330,15 +370,22 @@ public sealed partial class MainWindow
         }
     }
 
-    // 窗口一次只运行一个受管任务，统一负责取消、按钮禁用和历史记录。
+    // 目标互不冲突的任务可并行，未指定目标的维护任务独占执行。
+    // Independent targets can run together. Unscoped maintenance requires exclusive access.
     internal async Task Run(
         Func<CancellationToken, Task> operation,
         string? name = null,
         bool showSuccessToast = true,
         string? backgroundKey = null,
-        bool isLaunch = false
+        bool isLaunch = false,
+        WorkTargets? targets = null
     )
     {
+        using var reservation = targets != null || backgroundKey == null
+            ? reservations.Acquire(targets, Ui("A task is already running."))
+            : null;
+        if (targets != null)
+            backgroundKey ??= Guid.NewGuid().ToString("N");
         if (backgroundKey == null ? task != null : backgroundWork.ContainsKey(backgroundKey))
             throw new InvalidOperationException(Ui("A task is already running."));
 
@@ -374,6 +421,16 @@ public sealed partial class MainWindow
             if (backgroundKey == null)
                 UpdateDownloadProgress(null);
 
+            // 先登记任务，使排队期间也能单独取消。取得名额后再次检查取消状态，防止误启动。
+            // Register the job before waiting so it can be cancelled in the queue. Recheck cancellation after admission.
+            var admission = targets == null ? null : reservations.EnterAsync(cancellation.Token);
+            var initialStage = work.Stage;
+            if (admission is { IsCompleted: false })
+                work.Stage = Ui("Queued");
+            using var slot = admission == null ? null : await admission;
+            cancellation.Token.ThrowIfCancellationRequested();
+            work.Stage = initialStage;
+            currentWork.Value = work;
             await operation(cancellation.Token);
             work.State = "已完成";
             work.Stage = work.State;
@@ -427,7 +484,10 @@ public sealed partial class MainWindow
                 SetTaskButtonsEnabled(true);
             }
             else
+            {
+                backgroundViews.Remove(work);
                 backgroundWork.Remove(backgroundKey);
+            }
             if (activeWork == null && backgroundWork.Count == 0)
                 taskViewTimer.Stop();
             ActiveFrpc?.UpdateFrpcStatus();

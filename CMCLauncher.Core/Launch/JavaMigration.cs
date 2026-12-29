@@ -278,6 +278,7 @@ public static partial class JavaManager
     /// <param name="ct">取消令牌。/ The cancellation token.</param>
     static async Task CopyJavaTree(string source, string stage, CancellationToken ct)
     {
+        await new BackgroundWork(ct);
         var directories = new Stack<string>();
         directories.Push(source);
         while (directories.TryPop(out var directory))

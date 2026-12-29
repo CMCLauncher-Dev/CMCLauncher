@@ -152,7 +152,8 @@ public sealed partial class MainWindow
                                 ),
                             ct
                         ),
-                    "Export modpack"
+                    "Export modpack",
+                    targets: WorkTargets.Files(root, destination.Path)
                 );
             },
             primary: true

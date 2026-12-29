@@ -456,6 +456,7 @@ public sealed partial class MainWindow
                 menu.Items.Add(deleteItem);
                 var launch = Action("Launch game", async (_, _) => await Launch(instance));
                 launch.Tag = "instance-launch";
+                launch.DataContext = instance;
                 launch.Content = new Viewbox
                 {
                     Width = 10,
@@ -679,7 +680,7 @@ public sealed partial class MainWindow
 
     async Task ConfirmDeleteInstance(Instance instance, FrameworkElement anchor)
     {
-        if (task != null || AnyGameLaunching || runningGames.Contains(instance, store.GameDirectory(instance)))
+        if (reservations.Any || AnyGameLaunching || runningGames.Contains(instance, store.GameDirectory(instance)))
             throw new InvalidOperationException(
                 Ui(
                     "context.instancelibrary.wait_for_the_current_task_to_finish_or_cancel_it_before_deleting"
@@ -766,7 +767,7 @@ public sealed partial class MainWindow
         }
         if (blocked || result != ContentDialogResult.Primary)
             return;
-        if (task != null || AnyGameLaunching || runningGames.Contains(instance, store.GameDirectory(instance)))
+        if (reservations.Any || AnyGameLaunching || runningGames.Contains(instance, store.GameDirectory(instance)))
             throw new InvalidOperationException(
                 Ui(
                     "context.instancelibrary.wait_for_the_current_task_to_finish_or_cancel_it_before_deleting"
@@ -778,7 +779,8 @@ public sealed partial class MainWindow
                     "context.instancelibrary.the_version_directory_has_changed_please_confirm_deletion_again"
                 )
             );
-        await DeleteInstance(instance, directory);
+        using (reservations.Acquire(null, Ui("A task is already running.")))
+            await DeleteInstance(instance, directory);
     }
 
     // 先保存配置再移入回收站；出错时恢复列表位置和选中项。
@@ -1019,7 +1021,7 @@ public sealed partial class MainWindow
                     + Path.GetExtension(iconPath)
             );
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(iconPath, destination);
+            await Task.Run(() => File.Copy(iconPath, destination));
             iconPath = destination;
         }
         if (field == "name")

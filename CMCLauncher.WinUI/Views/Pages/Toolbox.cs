@@ -238,7 +238,7 @@ public sealed partial class MainWindow
                     "Download Terracotta",
                     async (_, _) =>
                     {
-                        await Run(terracotta.Install, "Download Terracotta");
+                        await Run(terracotta.Install, "Download Terracotta", targets: WorkTargets.Terracotta);
                         Render();
                     },
                     true
@@ -532,7 +532,7 @@ public sealed partial class MainWindow
                 "Download Terracotta",
                 async (_, _) =>
                 {
-                    await Run(terracotta.Install, "Download Terracotta");
+                    await Run(terracotta.Install, "Download Terracotta", targets: WorkTargets.Terracotta);
                     Render();
                 },
                 true
@@ -560,7 +560,7 @@ public sealed partial class MainWindow
                         )
                             return;
                         await terracotta.Stop();
-                        await Run(terracotta.Remove, "Remove Terracotta");
+                        await Run(terracotta.Remove, "Remove Terracotta", targets: WorkTargets.Terracotta);
                         Render();
                     }
                 )

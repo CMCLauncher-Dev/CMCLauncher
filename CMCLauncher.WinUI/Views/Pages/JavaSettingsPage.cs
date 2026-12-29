@@ -57,7 +57,8 @@ public sealed class JavaSettingsPage : CMCPage
                             JavaManager.Register(settings, java);
                             await Store.Save();
                         },
-                        Ui("Import Java")
+                        Ui("Import Java"),
+                        targets: WorkTargets.Java
                     );
                     if (PageName == "java")
                         Render();
@@ -156,23 +157,15 @@ public sealed class JavaSettingsPage : CMCPage
                                 Store,
                                 major,
                                 ct,
-                                message =>
-                                {
-                                    if (Window.activeWork != null)
-                                    {
-                                        Window.activeWork.Stage = message;
-                                        Window.activeWork.Progress = null;
-                                        Window.RefreshTaskMetrics();
-                                    }
-                                    AddLog(message);
-                                },
+                                Window.Report,
                                 brand,
                                 installParent
                             );
                             JavaManager.Register(settings, java);
                             await Store.Save();
                         },
-                        UiFormat("Download Java {0}", major)
+                        UiFormat("Download Java {0}", major),
+                        targets: WorkTargets.JavaDownload(brand, major)
                     );
                     if (PageName == "java")
                         Render();
@@ -216,7 +209,8 @@ public sealed class JavaSettingsPage : CMCPage
                             }
                             await Store.Save();
                         },
-                        Ui("Import Java from PATH")
+                        Ui("Import Java from PATH"),
+                        targets: WorkTargets.Java
                     );
                     Render();
                 }
@@ -335,7 +329,8 @@ public sealed class JavaSettingsPage : CMCPage
                                 )
                             );
                         },
-                        Ui("Move Java")
+                        Ui("Move Java"),
+                        targets: WorkTargets.Java
                     );
                     if (PageName == "java")
                         Render();
@@ -449,7 +444,8 @@ public sealed class JavaSettingsPage : CMCPage
                 await Store.Save();
                 Window.ShowToast(Ui("Java folder deleted."));
             },
-            Ui("Delete Java folder")
+            Ui("Delete Java folder"),
+            targets: WorkTargets.Java
         );
         if (PageName == "java")
             Render();
@@ -495,7 +491,8 @@ public sealed class JavaSettingsPage : CMCPage
                 var updated = await JavaManager.UpdateJava(Core, Store, selected, ct, AddLog);
                 Window.ShowToast(Ui(updated ? "Java updated" : "No newer Java release found"));
             },
-            Ui("Update Java")
+            Ui("Update Java"),
+            targets: WorkTargets.Java
         );
         if (PageName == "java")
             Render();
@@ -521,14 +518,14 @@ public sealed class JavaSettingsPage : CMCPage
                     ct.ThrowIfCancellationRequested();
                     var path = candidates[index];
                     // 更新任务进度（"识别中 x/y"）
-                    if (Window.activeWork != null)
+                    if (Window.CurrentWork != null)
                     {
-                        Window.activeWork.Stage = UiFormat(
+                        Window.CurrentWork.Stage = UiFormat(
                             "Identifying Java {0}/{1}",
                             index + 1,
                             candidates.Count
                         );
-                        Window.activeWork.Progress = 100.0 * index / candidates.Count;
+                        Window.CurrentWork.Progress = 100.0 * index / candidates.Count;
                         Window.RefreshTaskMetrics();
                     }
                     // 跳过用户之前忽略的路径
@@ -553,7 +550,8 @@ public sealed class JavaSettingsPage : CMCPage
                 await Store.Save();
                 AddLog(UiFormat("Scan finished, detected {0} Java installation(s).", added));
             },
-            Ui("Scan Java")
+            Ui("Scan Java"),
+            targets: WorkTargets.Java
         );
         if (PageName == "java")
             Render();

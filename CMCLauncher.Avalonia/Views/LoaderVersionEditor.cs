@@ -59,7 +59,7 @@ public sealed partial class MainWindow
             {
                 session.ReportStatus(Ui("Preparing instance changes…"));
                 return Task.Run(() => session.Core.ChangeInstanceRuntime(instance, game, loader, build, ct), ct);
-            })
+            }, targets: WorkTargets.Runtime(session.Store.GameDirectory(instance)))
             && session.Selected == instance && route == "instance-settings" && revision == instanceViewRevision)
             await InstanceSettings();
 

@@ -63,7 +63,7 @@ public sealed partial class MainWindow
             await Run(async ct =>
             {
                 result = await Task.Run(() => modrinth.UpdatePack(instance, file.Path, ct), ct);
-            }, Ui("Incremental modpack update"), showSuccessToast: false);
+            }, Ui("Incremental modpack update"), showSuccessToast: false, targets: WorkTargets.Runtime(store.GameDirectory(instance)));
         }
         finally { updatingModpack = false; }
 
