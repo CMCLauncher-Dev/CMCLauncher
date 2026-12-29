@@ -147,10 +147,27 @@ public sealed partial class MainWindow
     private Button CreateMarketButton()
     {
         var button = MarketButton("Market", () => ToggleMarket());
-        var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        label.Children.Add(new FontIcon { Glyph = "\uE719", FontSize = 14 });
-        label.Children.Add(Text("Market"));
+        var icon = new FontIcon
+        {
+            Glyph = "\uE7B8",
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var text = Text("Market");
+        text.TextWrapping = TextWrapping.NoWrap;
+        text.VerticalAlignment = VerticalAlignment.Center;
+        var label = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        label.Children.Add(icon);
+        label.Children.Add(text);
         button.Content = label;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
         button.VerticalAlignment = VerticalAlignment.Stretch;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, Ui("Market"));
         button.Tag = "plugin-market-toggle";
@@ -629,7 +646,7 @@ public sealed partial class MainWindow
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var icon = new Grid { Width = 32, Height = 32, CornerRadius = new CornerRadius(6),
             Background = Brush(lightTheme ? ThemeTokens.LightBg : ThemeTokens.DarkBg) };
-        icon.Children.Add(new FontIcon { Glyph = "\uE719", FontSize = 16, Foreground = Brush(PrimaryColor) });
+        icon.Children.Add(new FontIcon { Glyph = "\uE7B8", FontSize = 16, Foreground = Brush(PrimaryColor) });
         row.Children.Add(icon);
         var identity = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         identity.Children.Add(Text(detail.NameFor(MarketLocale), 15, true));

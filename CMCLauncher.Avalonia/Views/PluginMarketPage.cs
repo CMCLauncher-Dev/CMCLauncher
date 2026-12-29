@@ -116,10 +116,23 @@ public sealed partial class MainWindow
     private Button CreateMarketButton()
     {
         var button = MarketButton("Market", () => ToggleMarket());
-        var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        label.Children.Add(IconGlyph("\uE719", 14));
-        label.Children.Add(T("Market"));
+        var icon = IconGlyph("\uE7B8", 14);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var text = T("Market");
+        text.TextWrapping = TextWrapping.NoWrap;
+        text.VerticalAlignment = VerticalAlignment.Center;
+        var label = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        label.Children.Add(icon);
+        label.Children.Add(text);
         button.Content = label;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
         button.VerticalAlignment = VerticalAlignment.Stretch;
         global::Avalonia.Automation.AutomationProperties.SetName(button, Ui("Market"));
         button.Tag = "plugin-market-toggle";
@@ -581,7 +594,7 @@ public sealed partial class MainWindow
         var row = new Grid { ColumnSpacing = 9 };
         row.ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
         var icon = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(6), Background = backgroundBrush };
-        var fallback = IconGlyph("\uE719", 16);
+        var fallback = IconGlyph("\uE7B8", 16);
         fallback.Foreground = Accent;
         fallback.HorizontalAlignment = HorizontalAlignment.Center;
         fallback.VerticalAlignment = VerticalAlignment.Center;
