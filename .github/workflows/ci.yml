@@ -6,6 +6,7 @@ on:
     tags: ['CMCL-v*', 'v*', '[0-9]*']
   pull_request:
     branches: [main]
+  # Branch dispatches validate builds without requiring release credentials; tagged dispatches still require them.
   workflow_dispatch:
 
 permissions:
@@ -53,7 +54,7 @@ jobs:
         run: |
           sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="${{ runner.environment }}" sh scripts/ci-apt-install.sh fonts-noto-cjk fonts-noto-core xvfb xauth libfontconfig1 libx11-6 libxrandr2 libxi6 libxcursor1 libxrender1 libice6 libsm6
       - name: Configure desktop build credentials
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/'))
         shell: pwsh
         env:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
@@ -419,13 +420,13 @@ jobs:
           if ($Matches['channel'] -in @('beta', 'alpha')) { $version += '-' + $Matches['channel'] + $Matches['revision'] }
           "CMC_RELEASE_VERSION=$version" >> $env:GITHUB_ENV
       - name: Configure Microsoft login
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/'))
         shell: pwsh
         env:
           MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
         run: ./scripts/configure-microsoft-client.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'microsoft-client.json')
       - name: Configure CurseForge API key
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/'))
         shell: pwsh
         env:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
@@ -491,7 +492,7 @@ jobs:
         shell: pwsh
         run: ./scripts/package-release.ps1 -PublishDirectory '${{ matrix.publish-dir }}' -ArchivePath '${{ matrix.scan-archive }}'
       - name: Check CurseForge credential exposure
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/'))
         shell: pwsh
         env:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
