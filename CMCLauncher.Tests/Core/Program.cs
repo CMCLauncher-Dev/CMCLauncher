@@ -572,6 +572,35 @@ try
         "themes in the runtime Default directory are discovered with a separate user directory"
     );
     var languages = new LocalizationCatalog(Path.Combine(root, "locales"));
+    // 无需登录即可检查名称和披风译名。/ Test names and localized cape labels without signing in.
+    Check(
+        PlayerProfile.ValidName("A_1") && PlayerProfile.ValidName("1234567890123456")
+        && new[] { "ab", "12345678901234567", "a b", "abc\n", "名字1", "a/b" }.All(n => !PlayerProfile.ValidName(n)),
+        "Java profile name boundaries and character set"
+    );
+    // 已翻译的名称不附加英文别名。/ Localized names must not append the English alias.
+    var capeLabels = new Dictionary<string, string>
+    {
+        ["Follower's"] = "追随者披风", ["Founder’s"] = "创始人披风",
+        ["Translator-Chinese"] = "Crowdin 中文翻译者披风", ["Minecraft Experience"] = "村民救援披风",
+        ["MCC 15th Year"] = "MCC 15 周年披风", ["Moonlight Trail"] = "Moonlight Trail 披风",
+        ["Aurora"] = "极光披风", ["Winter Wings"] = "冬翼披风", ["Cold Shoulder"] = "冷肩披风",
+        ["Copper"] = "铜披风", ["Menace"] = "入侵披风", ["Purple Heart"] = "紫色心形披风",
+        ["Home"] = "家园披风", ["Pan"] = "薄煎饼披风", ["Pounce"] = "扑跃披风",
+        ["Yearn"] = "渴望披风", ["Common"] = "普通披风", ["Builder"] = "建造者披风",
+    };
+    Check(
+        capeLabels.All(pair => new PlayerCape("1", pair.Key, "", false)
+            .Label(k => languages.Translate("zh_cn", k)) == pair.Value),
+        "localized cape names appear without their English aliases"
+    );
+    var cherry = new PlayerCape("1", "CherryBlossom", "", true);
+    Check(
+        cherry.Label(k => languages.Translate("zh_cn", k)) == "樱花披风"
+        && cherry.Label(k => languages.Translate("en_us", k)) == "Cherry Blossom Cape"
+        && (cherry with { Alias = "FutureCape" }).Label(k => languages.Translate("zh_cn", k)) == "FutureCape",
+        "cape labels retain unknown aliases and localize known capes"
+    );
     Check(
         languages.Languages.Select(language => language.Code).SequenceEqual(
             new[] { "en_us", "zh_cn", "zh_tw", "zh_wy", "ar_sa", "es_es", "fr_fr", "ja_jp", "ru_ru", "en_bs", "lo_ls" }

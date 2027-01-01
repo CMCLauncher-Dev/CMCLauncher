@@ -881,12 +881,12 @@ public sealed partial class MainWindow
             (
                 "Change cape",
                 "M12,2 L21,6 L21,13 C21,18 16,21 12,23 C8,21 3,18 3,13 L3,6 Z",
-                "https://www.minecraft.net/en-us/msaprofile/mygames/editskin"
+                null
             ),
             (
                 "Change player name",
                 "M4,17 L17,4 L20,4 L23,7 L23,10 L10,23 L3,24 Z M16,5 L22,11 M4,17 L10,23",
-                "https://www.minecraft.net/en-us/msaprofile/mygames/editprofile"
+                null
             ),
             (
                 "Refresh account",
@@ -915,6 +915,11 @@ public sealed partial class MainWindow
                     if (index == 0 && account != null)
                     {
                         await EditPlayerSkin(account);
+                        return;
+                    }
+                    if (index is 1 or 2 && account != null)
+                    {
+                        await EditProfile(account, rename: index == 2);
                         return;
                     }
                     if (entry.Url != null)
