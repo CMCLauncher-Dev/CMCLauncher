@@ -47,6 +47,9 @@ class LinuxPackageTests(unittest.TestCase):
             self.assertIn("pkgver = 1.2.3beta.2-1", arch)
             self.assertIn("arch = x86_64", arch)
             self.assertIn("depend = openssl-3", arch)
+            self.assertIn("depend = libgcc", arch.splitlines())
+            self.assertIn("depend = libstdc++", arch.splitlines())
+            self.assertNotIn("depend = gcc-libs", arch.splitlines())
             self.assertIn("depend = noto-fonts", arch.splitlines())
             self.assertIn("depend = noto-fonts-cjk", arch.splitlines())
             for name in ("deb", "rpm-root", "arch-root"):
